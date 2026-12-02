@@ -1,0 +1,461 @@
+/**
+ * @file AdService.ts
+ * @description Servicio centralizado para los anuncios recompensados de Mi Pequeña Panadería
+ * (duplicar ganancias 2×, ganancias offline ×2 y Tickets gratis).
+ *
+ * - En plataforma nativa Android (Capacitor + @capacitor-community/admob), inicializa y ejecuta
+ *   el SDK oficial de Google AdMob y dispara onRewardGranted() únicamente cuando el usuario
+ *   completa el anuncio recompensado.
+ * - En navegador web o vista previa, utiliza el modal simulado (AdRewardModal) manteniendo el
+ *   mismo flujo de validación, reparto del 50% y bono de referidos (+10%).
+ * - Blinda contra doble toque, solicitudes concurrentes y recompensas duplicadas.
+ */
+
+import { Capacitor, PluginListenerHandle } from '@capacitor/core';
+import { AdMob, RewardAdPluginEvents } from '@capacitor-community/admob';
+import { AdRewardType } from '../types/bakery';
+import {
+  getNetAdTicketsRange,
+  REWARD_ECONOMY_CONFIG,
+  rollNetAdTicketsReward,
+} from './referralService';
+
+// ============================================================================
+// Configuración de Google AdMob (Android) — Mi Pequeña Panadería
+// ============================================================================
+
+/** IDs oficiales de prueba de Google AdMob (Android) */
+export const ADMOB_TEST_IDS = {
+  ANDROID_APP_ID: 'ca-app-pub-3940256099942544~3347511713',
+  REWARDED_AD_UNIT_ID: 'ca-app-pub-3940256099942544/5224354917',
+} as const;
+
+/** IDs reales de producción de Google AdMob (Android) */
+export const ADMOB_PROD_IDS = {
+  ANDROID_APP_ID: 'ca-app-pub-6355988050308103~1498970725',
+  REWARDED_AD_UNIT_ID: 'ca-app-pub-6355988050308103/1878244671',
+} as const;
+
+/**
+ * Interruptor de modo de prueba:
+ * - Mientras sea `true`, se usan automáticamente los IDs oficiales de prueba de Google.
+ * - Para compilar la versión final de Android con tus IDs reales, define
+ *   `VITE_ADMOB_USE_PROD_IDS=true` en el entorno de compilación (o cambia
+ *   `DEFAULT_ADMOB_IS_TESTING` a `false`).
+ * - Recuerda también reflejar `ADMOB_PROD_IDS.ANDROID_APP_ID` en
+ *   `android/app/src/main/AndroidManifest.xml` (`com.google.android.gms.ads.APPLICATION_ID`)
+ *   al generar el APK/AAB de producción.
+ */
+const DEFAULT_ADMOB_IS_TESTING = true;
+
+const envObj = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+const rawUseProdFlag = String(envObj?.VITE_ADMOB_USE_PROD_IDS ?? '')
+  .trim()
+  .toLowerCase();
+const ENV_USE_PROD_IDS =
+  rawUseProdFlag === 'true' ? true : rawUseProdFlag === 'false' ? false : null;
+
+export const ADMOB_IS_TESTING: boolean =
+  ENV_USE_PROD_IDS !== null ? !ENV_USE_PROD_IDS : DEFAULT_ADMOB_IS_TESTING;
+
+export const ADMOB_APP_ID: string = ADMOB_IS_TESTING
+  ? ADMOB_TEST_IDS.ANDROID_APP_ID
+  : envObj?.VITE_ADMOB_ANDROID_APP_ID?.trim() || ADMOB_PROD_IDS.ANDROID_APP_ID;
+
+export const REWARDED_AD_UNIT_ID: string = ADMOB_IS_TESTING
+  ? ADMOB_TEST_IDS.REWARDED_AD_UNIT_ID
+  : envObj?.VITE_ADMOB_REWARDED_AD_UNIT_ID?.trim() || ADMOB_PROD_IDS.REWARDED_AD_UNIT_ID;
+
+/** Factor de reparto sobre la ganancia base estimada (50% = 0.5) */
+export const AD_REWARD_SHARE_FACTOR = REWARD_ECONOMY_CONFIG.PLAYER_REWARD_SHARE_FACTOR;
+
+/** Bono porcentual de Tickets para la cuenta invitadora (10% = 0.1) */
+export const AD_REFERRAL_BONUS_RATE = REWARD_ECONOMY_CONFIG.REFERRAL_INVITEE_TICKET_RATE;
+
+/** Tiempo mínimo entre anuncios consecutivos para evitar toques dobles rápidos (ms) */
+const AD_COOLDOWN_MS = 450;
+
+export interface ActiveAdMobConfig {
+  isTesting: boolean;
+  appId: string;
+  rewardedAdUnitId: string;
+  platform: string;
+  isNativeAndroid: boolean;
+  rewardShareFactor: number;
+  referralBonusRate: number;
+  netTicketsRange: { min: number; max: number };
+}
+
+export interface AdPlacementConfig {
+  id: AdRewardType;
+  adUnitId: string;
+  title: string;
+  sponsorName: string;
+  sponsorTagline: string;
+  rewardSummary: string;
+  durationSeconds: number;
+}
+
+const ticketRange = getNetAdTicketsRange();
+
+export const AD_PLACEMENTS: Record<AdRewardType, AdPlacementConfig> = {
+  double_revenue: {
+    id: 'double_revenue',
+    adUnitId: REWARDED_AD_UNIT_ID,
+    title: 'Duplicar Ganancias (2× €)',
+    sponsorName: 'Molinos del Valle Dorado',
+    sponsorTagline: 'Harina artesanal molida en piedra para panaderías exigentes.',
+    rewardSummary: `2× ganancias por ventas (2 min) + ${ticketRange.min} a ${ticketRange.max} Tickets`,
+    durationSeconds: 5,
+  },
+  free_tickets: {
+    id: 'free_tickets',
+    adUnitId: REWARDED_AD_UNIT_ID,
+    title: 'Tickets Gratis',
+    sponsorName: 'Hornos Imperiales Sol',
+    sponsorTagline: 'Calor envolvente y cocción uniforme para tu negocio.',
+    rewardSummary: `+${ticketRange.min} a +${ticketRange.max} Tickets al instante (10,000 = $1.50 USD)`,
+    durationSeconds: 5,
+  },
+  offline_double: {
+    id: 'offline_double',
+    adUnitId: REWARDED_AD_UNIT_ID,
+    title: 'Duplicar Ganancias Offline (×2)',
+    sponsorName: 'Café & Granos del Sur',
+    sponsorTagline: 'El mejor acompañante para el pan recién salido del horno.',
+    rewardSummary: `Duplica (×2) ganancias offline + ${ticketRange.min} a ${ticketRange.max} Tickets`,
+    durationSeconds: 5,
+  },
+};
+
+export interface WebAdRequest {
+  sessionId: number;
+  rewardType: AdRewardType;
+}
+
+export interface RewardedAdCompletionResult {
+  sessionId: number;
+  eventId: string;
+  rewardType: AdRewardType;
+  /** Tickets netos otorgados aplicando el reparto del 50% sobre la ganancia base */
+  ticketsGranted: number;
+  /** Factor de reparto aplicado (0.5 = 50%) */
+  rewardShareFactor: number;
+  /** Tasa de bono para la cuenta invitadora si el usuario fue referido (0.10 = 10%) */
+  referralBonusRate: number;
+  /** Origen del anuncio completado */
+  source: 'native_admob' | 'web_simulated';
+}
+
+export interface ShowRewardedAdOptions {
+  onDismissed?: () => void;
+  onFailed?: (reason: string) => void;
+}
+
+export interface AdServiceStateSnapshot {
+  isBusy: boolean;
+  isNativeAdActive: boolean;
+  webAdRequest: WebAdRequest | null;
+}
+
+type StateListener = (state: AdServiceStateSnapshot) => void;
+
+interface ActiveAdSession {
+  id: number;
+  rewardType: AdRewardType;
+  settled: boolean;
+  grantOnce: (source: 'native_admob' | 'web_simulated') => void;
+  onDismissed?: () => void;
+  onFailed?: (reason: string) => void;
+}
+
+function getRuntimePlatform(): string {
+  try {
+    return Capacitor.getPlatform();
+  } catch {
+    return 'web';
+  }
+}
+
+function isCapacitorNativeAndroid(): boolean {
+  try {
+    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  } catch {
+    return false;
+  }
+}
+
+function canUseNativeCommunityAdMob(): boolean {
+  try {
+    if (!Capacitor.isNativePlatform()) return false;
+    if (Capacitor.getPlatform() !== 'android') return false;
+    return Capacitor.isPluginAvailable('AdMob');
+  } catch {
+    return false;
+  }
+}
+
+export function getActiveAdMobConfig(): ActiveAdMobConfig {
+  return {
+    isTesting: ADMOB_IS_TESTING,
+    appId: ADMOB_APP_ID,
+    rewardedAdUnitId: REWARDED_AD_UNIT_ID,
+    platform: getRuntimePlatform(),
+    isNativeAndroid: isCapacitorNativeAndroid(),
+    rewardShareFactor: AD_REWARD_SHARE_FACTOR,
+    referralBonusRate: AD_REFERRAL_BONUS_RATE,
+    netTicketsRange: getNetAdTicketsRange(),
+  };
+}
+
+class RewardedAdService {
+  private initialized = false;
+  private initPromise: Promise<void> | null = null;
+  private preparedAdUnitId: string | null = null;
+  private sessionSeq = 1;
+  private activeSession: ActiveAdSession | null = null;
+  private isNativeAdActive = false;
+  private webAdRequest: WebAdRequest | null = null;
+  private lastFinishedAt = 0;
+  private listeners = new Set<StateListener>();
+
+  public getConfig(): ActiveAdMobConfig {
+    return getActiveAdMobConfig();
+  }
+
+  public getState(): AdServiceStateSnapshot {
+    return {
+      isBusy: this.activeSession !== null,
+      isNativeAdActive: this.isNativeAdActive,
+      webAdRequest: this.webAdRequest,
+    };
+  }
+
+  public subscribe(listener: StateListener): () => void {
+    this.listeners.add(listener);
+    listener(this.getState());
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emitState(): void {
+    const snap = this.getState();
+    this.listeners.forEach((listener) => listener(snap));
+  }
+
+  public isBusy(): boolean {
+    return this.activeSession !== null;
+  }
+
+  public isNativeAdMobAvailable(): boolean {
+    return canUseNativeCommunityAdMob();
+  }
+
+  /**
+   * Inicializa @capacitor-community/admob en plataforma nativa Android.
+   * En navegador web es una operación segura sin efectos secundarios.
+   */
+  public async initialize(): Promise<void> {
+    if (this.initialized) return;
+    if (this.initPromise) return this.initPromise;
+
+    if (!canUseNativeCommunityAdMob()) {
+      this.initialized = true;
+      return;
+    }
+
+    this.initPromise = (async () => {
+      try {
+        await AdMob.initialize({
+          initializeForTesting: ADMOB_IS_TESTING,
+        });
+        this.initialized = true;
+      } catch {
+        // Si falla la inicialización, se volverá a intentar al mostrar el anuncio
+      } finally {
+        this.initPromise = null;
+      }
+    })();
+
+    return this.initPromise;
+  }
+
+  /**
+   * Precarga la unidad de anuncio recompensado en Android nativo para reducir latencia.
+   */
+  public preloadRewardedAd(rewardType: AdRewardType): void {
+    if (!canUseNativeCommunityAdMob()) return;
+
+    const adUnitId = AD_PLACEMENTS[rewardType]?.adUnitId || REWARDED_AD_UNIT_ID;
+    void this.initialize().then(async () => {
+      try {
+        await AdMob.prepareRewardVideoAd({
+          adId: adUnitId,
+          isTesting: ADMOB_IS_TESTING,
+        });
+        this.preparedAdUnitId = adUnitId;
+      } catch {
+        this.preparedAdUnitId = null;
+      }
+    });
+  }
+
+  /**
+   * Punto de entrada único para todos los anuncios recompensados del juego.
+   * - Evita doble toque y cobros duplicados mediante bloqueo de sesión + grantOnce + cooldown.
+   * - En Android nativo usa @capacitor-community/admob con el ID de unidad configurado
+   *   (pruebas o producción según ADMOB_IS_TESTING) y solo premia cuando se completa el anuncio.
+   * - En navegador web muestra el modal simulado (AdRewardModal).
+   * - Aplica estrictamente el reparto del 50% sobre la ganancia base estimada para otorgar
+   *   únicamente los Tickets configurados (3 a 5 Tickets).
+   */
+  public showRewardedAd(
+    rewardType: AdRewardType,
+    onRewardGranted: (result: RewardedAdCompletionResult) => void,
+    options?: ShowRewardedAdOptions,
+  ): boolean {
+    const now = Date.now();
+    if (this.activeSession !== null || now - this.lastFinishedAt < AD_COOLDOWN_MS) {
+      return false;
+    }
+
+    const sessionId = this.sessionSeq++;
+    const session: ActiveAdSession = {
+      id: sessionId,
+      rewardType,
+      settled: false,
+      grantOnce: (source) => {
+        if (session.settled) return;
+        session.settled = true;
+
+        // Aplica el reparto del 50% (REWARD_ECONOMY_CONFIG.PLAYER_REWARD_SHARE_FACTOR = 0.5)
+        // sobre la ganancia base estimada, ignorando montos arbitrarios del SDK externo.
+        const ticketsGranted = rollNetAdTicketsReward();
+        const eventId = `ad_${source}_${sessionId}_${Date.now()}_${Math.random()
+          .toString(36)
+          .slice(2, 7)}`;
+
+        onRewardGranted({
+          sessionId,
+          eventId,
+          rewardType,
+          ticketsGranted,
+          rewardShareFactor: AD_REWARD_SHARE_FACTOR,
+          referralBonusRate: AD_REFERRAL_BONUS_RATE,
+          source,
+        });
+      },
+      onDismissed: options?.onDismissed,
+      onFailed: options?.onFailed,
+    };
+
+    this.activeSession = session;
+
+    if (canUseNativeCommunityAdMob()) {
+      this.isNativeAdActive = true;
+      this.webAdRequest = null;
+      this.emitState();
+      void this.runNativeAndroidRewardedAd(session);
+    } else {
+      this.isNativeAdActive = false;
+      this.webAdRequest = { sessionId, rewardType };
+      this.emitState();
+    }
+
+    return true;
+  }
+
+  /**
+   * Llamado por AdRewardModal en navegador web cuando el usuario completa el conteo y reclama.
+   */
+  public completeWebAd(sessionId: number): void {
+    const session = this.activeSession;
+    if (!session || session.id !== sessionId) return;
+
+    try {
+      session.grantOnce('web_simulated');
+    } finally {
+      this.releaseSession(sessionId);
+    }
+  }
+
+  /**
+   * Llamado por AdRewardModal (o tecla Escape) si se cierra antes de completar.
+   * Nunca otorga recompensa.
+   */
+  public dismissWebAd(sessionId: number): void {
+    const session = this.activeSession;
+    if (!session || session.id !== sessionId) return;
+
+    session.settled = true;
+    const onDismissed = session.onDismissed;
+    this.releaseSession(sessionId);
+    onDismissed?.();
+  }
+
+  private releaseSession(sessionId: number): void {
+    if (this.activeSession?.id !== sessionId) return;
+    this.activeSession = null;
+    this.isNativeAdActive = false;
+    this.webAdRequest = null;
+    this.lastFinishedAt = Date.now();
+    this.emitState();
+  }
+
+  private async runNativeAndroidRewardedAd(session: ActiveAdSession): Promise<void> {
+    const adUnitId = AD_PLACEMENTS[session.rewardType]?.adUnitId || REWARDED_AD_UNIT_ID;
+    const listenerHandles: PluginListenerHandle[] = [];
+
+    try {
+      await this.initialize();
+
+      let rewardEarned = false;
+
+      const rewardHandle = await AdMob.addListener(RewardAdPluginEvents.Rewarded, () => {
+        rewardEarned = true;
+      });
+      listenerHandles.push(rewardHandle);
+
+      if (this.preparedAdUnitId !== adUnitId) {
+        await AdMob.prepareRewardVideoAd({
+          adId: adUnitId,
+          isTesting: ADMOB_IS_TESTING,
+        });
+        this.preparedAdUnitId = adUnitId;
+      }
+
+      const rewardItem = await AdMob.showRewardVideoAd({ adId: adUnitId });
+      this.preparedAdUnitId = null;
+
+      const hasValidRewardItem =
+        Boolean(rewardItem) &&
+        typeof rewardItem === 'object' &&
+        (rewardItem.amount === undefined || Number(rewardItem.amount) > 0);
+
+      if (rewardEarned || hasValidRewardItem) {
+        session.grantOnce('native_admob');
+      } else {
+        session.settled = true;
+        session.onDismissed?.();
+      }
+    } catch (err) {
+      this.preparedAdUnitId = null;
+      session.settled = true;
+      const reason = err instanceof Error ? err.message : 'native_ad_failed';
+      session.onFailed?.(reason);
+    } finally {
+      for (const handle of listenerHandles) {
+        try {
+          await handle.remove();
+        } catch {
+          // Ignorar errores al limpiar listeners nativos
+        }
+      }
+      this.releaseSession(session.id);
+      this.preloadRewardedAd(session.rewardType);
+    }
+  }
+}
+
+export const AdService = new RewardedAdService();

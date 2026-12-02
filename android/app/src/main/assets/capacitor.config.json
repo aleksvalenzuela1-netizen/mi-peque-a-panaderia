@@ -1,0 +1,11 @@
+{
+	"appId": "com.mipequenapanaderia.app",
+	"appName": "Mi Pequeña Panadería",
+	"webDir": "dist",
+	"plugins": {
+		"AdMob": {
+			"androidAppId": "ca-app-pub-6355988050308103~1498970725",
+			"androidTestAppId": "ca-app-pub-3940256099942544~3347511713"
+		}
+	}
+}
