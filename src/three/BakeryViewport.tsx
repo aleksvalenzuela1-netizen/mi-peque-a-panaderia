@@ -13,17 +13,37 @@ import { BakerySimulation } from '../game/BakerySimulation';
 import { getWorldCityByCode, WeatherKind } from '../data/worldCities';
 import { getProductText, Language, UI_TEXT } from '../i18n/translations';
 import {
+  CORE_MOVABLE_IDS,
   CoreProductId,
-  DEFAULT_SHOP_ITEM_PLACEMENTS,
+  CustomerReaction,
+  DEFAULT_MOVABLE_PLACEMENTS,
   GamePhase,
   getBakeryExpansionMetrics,
+  getBaseMovableId,
+  getObjectFootprintCells,
+  getObjectWorldCenter,
+  getPatioGridBounds,
+  getTableSurfaceHeight,
+  getWallColorConfig,
+  GraphicsSettings,
+  isShopItemId,
+  isTabletopMovable,
+  MovableObjectId,
   PlacementValidationReason,
   ProductId,
   SHOP_ITEMS_CATALOG,
   ShopItemId,
   StationId,
 } from '../types/bakery';
-import { buildBakeryWorld, createCustomerRig, CustomerRig } from './bakeryModels';
+import {
+  buildBakeryWorld,
+  createCustomerRig,
+  createDeliveryRiderRig,
+  CustomerRig,
+  DeliveryRiderRig,
+  disposeCustomerRig,
+  disposeDeliveryRiderRig,
+} from './bakeryModels';
 import { createFloatingBadgeTexture } from './proceduralTextures';
 
 export interface BakeryCameraHandle {
@@ -39,23 +59,36 @@ export interface ViewportMoneyEvent {
   kind: 'sale' | 'tip';
 }
 
+export type PlacementCameraView = 'top' | 'iso' | 'side';
+
 export interface PlacementDraft {
-  itemId: ShopItemId;
+  itemId: MovableObjectId;
   gx: number;
   gz: number;
   rotSteps: number;
+  parentTableId?: MovableObjectId | null;
+  surfaceY?: number;
 }
 
 interface BakeryViewportProps {
   simRef: React.MutableRefObject<BakerySimulation>;
   phase: GamePhase;
   lang: Language;
+  graphicsSettings: GraphicsSettings;
+  editMode: boolean;
   placementDraft: PlacementDraft | null;
+  placementView?: PlacementCameraView;
+  hasModalOpen?: boolean;
   onSyncHud: () => void;
   onSelectStation: (station: StationId) => void;
-  onSelectPlacedItem: (itemId: ShopItemId) => void;
+  onSelectPlacedItem: (itemId: MovableObjectId, anchor?: { x: number; y: number }) => void;
+  onServeCounterCustomer?: (customerId?: string) => void;
+  onCatchThief?: () => void;
+  onSelectMovableObject: (id: MovableObjectId) => void;
   onPlacementCellPick: (gx: number, gz: number) => void;
+  onPlacementDragCommit: (id: MovableObjectId, gx: number, gz: number, rotSteps: number) => void;
   onMoneyEvent?: (evt: ViewportMoneyEvent) => void;
+  onReady?: () => void;
   cameraRef: React.RefObject<BakeryCameraHandle | null>;
 }
 
@@ -93,11 +126,13 @@ interface TitlePedestrian {
   windowX: number;
 }
 
-const DEFAULT_ISO_POS = new THREE.Vector3(13.5, 11.5, 13.5);
-const DEFAULT_TARGET = new THREE.Vector3(0, 0.7, 0.3);
+const DEFAULT_ISO_POS = new THREE.Vector3(12.6, 12.2, 12.8);
+const DEFAULT_TARGET = new THREE.Vector3(0, 0.72, -0.15);
 const TITLE_TARGET = new THREE.Vector3(0, 1.3, 1.35);
-const ALL_SHOP_ITEM_IDS: ShopItemId[] = SHOP_ITEMS_CATALOG.map((item) => item.id);
-const MAX_GRID_CELLS = 280;
+const ALL_MOVABLE_IDS: MovableObjectId[] = Object.keys(
+  DEFAULT_MOVABLE_PLACEMENTS,
+) as MovableObjectId[];
+const MAX_GRID_CELLS = 512;
 const _offsetVec = new THREE.Vector3();
 const _targetColor = new THREE.Color();
 const _whiteColor = new THREE.Color(0xffffff);
@@ -110,6 +145,20 @@ const _gridColorFree = new THREE.Color(0x34d399);
 const _gridColorHover = new THREE.Color(0xfbbf24);
 const _gridColorSelected = new THREE.Color(0x10b981);
 const _gridColorBlocked = new THREE.Color(0xf87171);
+const _invQuat = new THREE.Quaternion();
+const _skyDayColor = new THREE.Color();
+const _skyTargetColor = new THREE.Color();
+const _sunTargetColor = new THREE.Color();
+const _hemiSkyTargetColor = new THREE.Color();
+const _hemiGroundTargetColor = new THREE.Color();
+const _nightSkyColor = new THREE.Color(0x0c1324);
+const _sunsetSkyColor = new THREE.Color(0x6e3d30);
+const _dawnSkyColor = new THREE.Color(0x8a5450);
+const _nightMoonColor = new THREE.Color(0x5c7cb8);
+const _sunsetSunColor = new THREE.Color(0xff9944);
+const _dawnSunColor = new THREE.Color(0xffb885);
+const _nightHemiSkyColor = new THREE.Color(0x182442);
+const _nightHemiGroundColor = new THREE.Color(0x090e18);
 
 function dampAngle(current: number, target: number, lambda: number, dt: number): number {
   let diff = (target - current) % (Math.PI * 2);
@@ -174,37 +223,206 @@ function createSteamPuffTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+const REACTION_KINDS: CustomerReaction[] = [
+  'order',
+  'impatient',
+  'celebrate',
+  'angry',
+  'returning',
+];
+
+/**
+ * Genera una burbuja de reacción 64x64 procedural ultracompacta para compartirla
+ * entre todos los clientes (cero asignaciones de textura por NPC).
+ */
+function createReactionBubbleTexture(kind: CustomerReaction): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+
+  const palette: Record<
+    CustomerReaction,
+    { fill: string; stroke: string; accent: string }
+  > = {
+    order: { fill: '#fffaf0', stroke: '#d97706', accent: '#b45309' },
+    impatient: { fill: '#fef3c7', stroke: '#ea580c', accent: '#c2410c' },
+    celebrate: { fill: '#ecfdf5', stroke: '#10b981', accent: '#047857' },
+    angry: { fill: '#fee2e2', stroke: '#dc2626', accent: '#b91c1c' },
+    returning: { fill: '#fff1f2', stroke: '#e11d48', accent: '#be123c' },
+  };
+  const p = palette[kind];
+
+  // Burbuja redondeada con pequeña cola inferior
+  ctx.beginPath();
+  ctx.arc(32, 27, 21, 0, Math.PI * 2);
+  ctx.fillStyle = p.fill;
+  ctx.fill();
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = p.stroke;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(25, 45);
+  ctx.lineTo(32, 57);
+  ctx.lineTo(39, 45);
+  ctx.closePath();
+  ctx.fillStyle = p.fill;
+  ctx.fill();
+  ctx.strokeStyle = p.stroke;
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+  // Suavizar unión interior de la cola
+  ctx.beginPath();
+  ctx.arc(32, 27, 19, 0, Math.PI * 2);
+  ctx.fillStyle = p.fill;
+  ctx.fill();
+
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (kind === 'order') {
+    // Ícono sencillo de pan/croissant dorado
+    ctx.fillStyle = '#e59a3a';
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(32, 28, 12, 7.5, -0.22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#fffbeb';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(26, 28);
+    ctx.lineTo(29, 24);
+    ctx.moveTo(32, 29);
+    ctx.lineTo(35, 25);
+    ctx.moveTo(37, 27);
+    ctx.lineTo(39, 24);
+    ctx.stroke();
+  } else if (kind === 'impatient') {
+    // Reloj de alerta / poca paciencia
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(32, 27, 11, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(32, 21);
+    ctx.lineTo(32, 27);
+    ctx.lineTo(37, 30);
+    ctx.stroke();
+  } else if (kind === 'celebrate') {
+    // Estrella dorada + signo positivo de propina/alegría
+    ctx.fillStyle = '#f59e0b';
+    ctx.strokeStyle = '#047857';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+      const rad = i % 2 === 0 ? 12 : 5.5;
+      const px = 32 + Math.cos(ang) * rad;
+      const py = 27 + Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (kind === 'angry') {
+    // Símbolo de molestia (!)
+    ctx.fillStyle = p.accent;
+    ctx.beginPath();
+    ctx.roundRect(29, 16, 6, 14, 3);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(32, 36, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (kind === 'returning') {
+    // Corazón cálido de cliente recurrente
+    ctx.fillStyle = '#e11d48';
+    ctx.beginPath();
+    ctx.moveTo(32, 37);
+    ctx.bezierCurveTo(19, 29, 19, 19, 26, 18);
+    ctx.bezierCurveTo(29.5, 17.5, 31.5, 20.5, 32, 22);
+    ctx.bezierCurveTo(32.5, 20.5, 34.5, 17.5, 38, 18);
+    ctx.bezierCurveTo(45, 19, 45, 29, 32, 37);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
 export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   simRef,
   phase,
   lang,
+  graphicsSettings,
+  editMode,
   placementDraft,
+  placementView = 'top',
+  hasModalOpen = false,
   onSyncHud,
   onSelectStation,
   onSelectPlacedItem,
+  onServeCounterCustomer,
+  onCatchThief,
+  onSelectMovableObject,
   onPlacementCellPick,
+  onPlacementDragCommit,
   onMoneyEvent,
+  onReady,
   cameraRef,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const phaseRef = useRef<GamePhase>(phase);
   const langRef = useRef<Language>(lang);
+  const graphicsSettingsRef = useRef<GraphicsSettings>(graphicsSettings);
+  const editModeRef = useRef<boolean>(editMode);
   const placementDraftRef = useRef<PlacementDraft | null>(placementDraft);
+  const placementViewRef = useRef<PlacementCameraView>(placementView);
+  const hasModalOpenRef = useRef<boolean>(hasModalOpen);
   const onSyncHudRef = useRef(onSyncHud);
   const onSelectStationRef = useRef(onSelectStation);
   const onSelectPlacedItemRef = useRef(onSelectPlacedItem);
+  const onServeCounterCustomerRef = useRef(onServeCounterCustomer);
+  const onCatchThiefRef = useRef(onCatchThief);
+  const onSelectMovableObjectRef = useRef(onSelectMovableObject);
   const onPlacementCellPickRef = useRef(onPlacementCellPick);
+  const onPlacementDragCommitRef = useRef(onPlacementDragCommit);
   const onMoneyEventRef = useRef(onMoneyEvent);
+  const onReadyRef = useRef(onReady);
+  const applyGraphicsSettingsRef = useRef<((settings: GraphicsSettings) => void) | null>(null);
   const [contextLost, setContextLost] = useState(false);
 
   phaseRef.current = phase;
   langRef.current = lang;
+  graphicsSettingsRef.current = graphicsSettings;
+  editModeRef.current = editMode;
   placementDraftRef.current = placementDraft;
+  placementViewRef.current = placementView;
+  hasModalOpenRef.current = hasModalOpen;
   onSyncHudRef.current = onSyncHud;
   onSelectStationRef.current = onSelectStation;
   onSelectPlacedItemRef.current = onSelectPlacedItem;
+  onServeCounterCustomerRef.current = onServeCounterCustomer;
+  onCatchThiefRef.current = onCatchThief;
+  onSelectMovableObjectRef.current = onSelectMovableObject;
   onPlacementCellPickRef.current = onPlacementCellPick;
+  onPlacementDragCommitRef.current = onPlacementDragCommit;
   onMoneyEventRef.current = onMoneyEvent;
+  onReadyRef.current = onReady;
+
+  // Aplicar cambios de rendimiento en tiempo real sin reconstruir la escena 3D
+  useEffect(() => {
+    applyGraphicsSettingsRef.current?.(graphicsSettings);
+  }, [graphicsSettings]);
 
   // Estado de transición suave de cámara
   const camTransitionRef = useRef<{
@@ -285,7 +503,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     const scene = new THREE.Scene();
     const bgHex = 0xe8d9c5;
     scene.background = new THREE.Color(bgHex);
-    scene.fog = new THREE.FogExp2(bgHex, 0.017);
+    const baseFog = new THREE.FogExp2(bgHex, 0.017);
+    scene.fog = baseFog;
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envScene = new RoomEnvironment();
@@ -328,6 +547,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     let savedIsoZoom = 1.0;
     let wasPlacementActive = false;
     let restoringFromPlacement = false;
+    let placementCamTransitionActive = false;
+    let lastPlacementView: PlacementCameraView = placementViewRef.current;
 
     controls.addEventListener('start', () => {
       camTransitionRef.current.active = false;
@@ -335,22 +556,23 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       camTransitionRef.current.desiredAzimuthDelta = 0;
       camTransitionRef.current.desiredZoom = null;
       restoringFromPlacement = false;
+      placementCamTransitionActive = false;
       if (phaseRef.current === 'title' || phaseRef.current === 'intro') {
         titleOrbitPauseTimer = 2.4;
       }
     });
 
-    // 5. Iluminación rica: luz exterior diurna fresca con sombras suaves frente a luz interior cálida dorada
-    const hemiLight = new THREE.HemisphereLight(0xdcf0ff, 0xa8784e, 0.86);
+    // 5. Iluminación rica y equilibrada para distinguir claramente muebles, vitrinas y color de pared
+    const hemiLight = new THREE.HemisphereLight(0xe4f3ff, 0xb58860, 0.96);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff3d8, 2.05);
+    const keyLight = new THREE.DirectionalLight(0xfff5e0, 2.0);
     keyLight.position.set(11.5, 16.5, 9.5);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.width = 2048;
     keyLight.shadow.mapSize.height = 2048;
     keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 42;
+    keyLight.shadow.camera.far = 48;
     const d = 11.5;
     keyLight.shadow.camera.left = -d;
     keyLight.shadow.camera.right = d;
@@ -361,21 +583,21 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     keyLight.shadow.normalBias = 0.024;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xcdeaff, 0.72);
-    rimLight.position.set(-10, 8.5, -10);
+    const rimLight = new THREE.DirectionalLight(0xd4eeff, 0.85);
+    rimLight.position.set(-10, 9.5, -10);
     scene.add(rimLight);
 
-    // Luz cálida ambiental interior (contraste acogedor respecto a la calle soleada)
-    const interiorWarmLight = new THREE.PointLight(0xffc069, 2.35, 11.5, 1.75);
-    interiorWarmLight.position.set(0.2, 3.0, 0.6);
+    // Luz interior blanco-cálida limpia para que cada mueble y tono de pared conserve su color real
+    const interiorWarmLight = new THREE.PointLight(0xffe9c8, 2.55, 16.5, 1.35);
+    interiorWarmLight.position.set(0, 3.25, -0.25);
     scene.add(interiorWarmLight);
 
     // Luz focal cálida sobre las vitrinas iluminadas de pan
-    const vitrineGlowLight = new THREE.PointLight(0xffd780, 1.65, 6.8, 2);
-    vitrineGlowLight.position.set(-0.6, 2.0, 0.9);
+    const vitrineGlowLight = new THREE.PointLight(0xfff0c8, 1.85, 8.5, 1.8);
+    vitrineGlowLight.position.set(-0.6, 2.05, 0.9);
     scene.add(vitrineGlowLight);
 
-    const ovenGlowLight = new THREE.PointLight(0xff7f24, 1.95, 8.5, 2);
+    const ovenGlowLight = new THREE.PointLight(0xff842b, 1.95, 8.5, 2);
     ovenGlowLight.position.set(-2.0, 1.65, -2.2);
     scene.add(ovenGlowLight);
 
@@ -387,9 +609,29 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       renderer.compile(scene, camera);
     }
 
-    // 7. Mapas de entidades dinámicas (clientes, sprites flotantes, piscina de vapor)
+    // 7. Mapas de entidades dinámicas (clientes, sprites flotantes, piscina de vapor y burbujas compartidas)
     const customerRigs = new Map<string, CustomerRig>();
+    const deliveryPool: DeliveryRiderRig[] = [
+      createDeliveryRiderRig(0xf97316),
+      createDeliveryRiderRig(0x0ea5e9),
+    ];
+    deliveryPool.forEach((rig) => {
+      rig.group.visible = false;
+      scene.add(rig.group);
+    });
     const floatingSprites: FloatingSprite[] = [];
+    const reactionTextures = {} as Record<CustomerReaction, THREE.CanvasTexture>;
+    const reactionMaterials = {} as Record<CustomerReaction, THREE.SpriteMaterial>;
+    REACTION_KINDS.forEach((kind) => {
+      const tex = createReactionBubbleTexture(kind);
+      reactionTextures[kind] = tex;
+      reactionMaterials[kind] = new THREE.SpriteMaterial({
+        map: tex,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+      });
+    });
     const steamTex = createSteamPuffTexture();
     const STEAM_POOL_SIZE = 28;
     const steamPool: SteamPuff[] = [];
@@ -421,13 +663,14 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     let steamCursor = 0;
 
     function emitOvenSteam(ovenIndex: number) {
+      if (!graphicsSettingsRef.current.particlesEnabled) return;
       const slot = steamPool[steamCursor];
       steamCursor = (steamCursor + 1) % STEAM_POOL_SIZE;
-      const baseX = ovenIndex === 0 ? -3.2 : -0.7;
+      const ovenPos = simRef.current.getOvenWorldPos(ovenIndex);
       const isChimney = Math.random() < 0.65;
-      const x = baseX + (Math.random() - 0.5) * 0.34;
+      const x = ovenPos.x + (Math.random() - 0.5) * 0.34;
       const y = isChimney ? 2.55 : 1.55;
-      const z = isChimney ? -3.32 + (Math.random() - 0.5) * 0.16 : -2.62 + (Math.random() - 0.5) * 0.14;
+      const z = ovenPos.z + (isChimney ? -0.18 : 0.35) + (Math.random() - 0.5) * 0.14;
 
       slot.active = true;
       slot.age = 0;
@@ -515,6 +758,138 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     scene.add(weatherPoints);
     let activeWeather: WeatherKind = 'clear';
     let lastImmediateCountry = '';
+    let activeWeatherCount = WEATHER_COUNT;
+    let maxTitlePedestrians = titlePedestrians.length;
+    let maxFloatingSprites = 14;
+
+    const clearTransientEffects = () => {
+      for (let i = floatingSprites.length - 1; i >= 0; i--) {
+        const fs = floatingSprites[i];
+        scene.remove(fs.sprite);
+        fs.sprite.material.dispose();
+        fs.tex.dispose();
+      }
+      floatingSprites.length = 0;
+      for (let i = 0; i < steamPool.length; i++) {
+        steamPool[i].active = false;
+        steamPool[i].sprite.visible = false;
+        steamPool[i].mat.opacity = 0;
+      }
+    };
+
+    // Aplicador en tiempo real de los ajustes de rendimiento (portada y partida sincronizadas)
+    const applyGraphicsSettings = (settings: GraphicsSettings) => {
+      const baseDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+      const scaledDpr = Math.max(0.45, baseDpr * settings.resolutionScale);
+      renderer.setPixelRatio(scaledDpr);
+      renderer.setSize(
+        Math.max(1, container.clientWidth),
+        Math.max(1, container.clientHeight),
+      );
+
+      const wantShadows = !isSoftwareGl && settings.shadowsEnabled;
+      const targetShadowSize =
+        settings.quality === 'low' ? 512 : settings.quality === 'medium' ? 1024 : 2048;
+      const targetShadowRadius =
+        settings.quality === 'low' ? 1 : settings.quality === 'medium' ? 2 : 3.5;
+
+      const shadowsChanged = renderer.shadowMap.enabled !== wantShadows;
+      const shadowSizeChanged =
+        keyLight.shadow.mapSize.width !== targetShadowSize ||
+        keyLight.shadow.mapSize.height !== targetShadowSize;
+
+      renderer.shadowMap.enabled = wantShadows;
+      renderer.shadowMap.autoUpdate = wantShadows;
+      keyLight.castShadow = wantShadows;
+      keyLight.shadow.radius = targetShadowRadius;
+
+      if (!wantShadows || shadowSizeChanged) {
+        if (keyLight.shadow.map) {
+          keyLight.shadow.map.dispose();
+          keyLight.shadow.map = null;
+        }
+        keyLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
+      }
+      if (wantShadows) {
+        renderer.shadowMap.needsUpdate = true;
+      }
+
+      const targetEnv = settings.quality === 'low' ? null : envRT.texture;
+      const envChanged = scene.environment !== targetEnv;
+      scene.environment = targetEnv;
+
+      if (shadowsChanged || envChanged) {
+        scene.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            if (Array.isArray(obj.material)) {
+              obj.material.forEach((m) => {
+                m.needsUpdate = true;
+              });
+            } else if (obj.material) {
+              obj.material.needsUpdate = true;
+            }
+          }
+        });
+      }
+
+      if (settings.quality === 'low') {
+        rimLight.visible = false;
+        vitrineGlowLight.visible = false;
+        ovenGlowLight.visible = false;
+        hemiLight.intensity = 1.18;
+        scene.fog = null;
+        renderer.toneMappingExposure = 1.14;
+        activeWeatherCount = 32;
+        maxTitlePedestrians = 2;
+        maxFloatingSprites = 6;
+      } else if (settings.quality === 'medium') {
+        rimLight.visible = true;
+        vitrineGlowLight.visible = false;
+        ovenGlowLight.visible = true;
+        hemiLight.intensity = 0.98;
+        scene.fog = baseFog;
+        renderer.toneMappingExposure = 1.18;
+        activeWeatherCount = 64;
+        maxTitlePedestrians = 4;
+        maxFloatingSprites = 10;
+      } else {
+        rimLight.visible = true;
+        vitrineGlowLight.visible = true;
+        ovenGlowLight.visible = true;
+        hemiLight.intensity = 0.96;
+        scene.fog = baseFog;
+        renderer.toneMappingExposure = 1.18;
+        activeWeatherCount = WEATHER_COUNT;
+        maxTitlePedestrians = titlePedestrians.length;
+        maxFloatingSprites = 14;
+      }
+
+      weatherGeo.setDrawRange(0, activeWeatherCount);
+
+      // Recortar sprites flotantes excedentes si el usuario baja la calidad en caliente
+      while (floatingSprites.length > maxFloatingSprites) {
+        const oldest = floatingSprites.shift();
+        if (oldest) {
+          scene.remove(oldest.sprite);
+          oldest.sprite.material.dispose();
+          oldest.tex.dispose();
+        }
+      }
+
+      if (!settings.particlesEnabled) {
+        weatherPoints.visible = false;
+        for (let i = 0; i < steamPool.length; i++) {
+          steamPool[i].active = false;
+          steamPool[i].sprite.visible = false;
+          steamPool[i].mat.opacity = 0;
+        }
+      } else {
+        weatherPoints.visible = activeWeather !== 'clear';
+      }
+    };
+
+    applyGraphicsSettingsRef.current = applyGraphicsSettings;
+    applyGraphicsSettings(graphicsSettingsRef.current);
 
     // 7c. Cuadrícula de colocación vista cenital (InstancedMesh reutilizable + marco de selección)
     const gridTileGeo = new THREE.PlaneGeometry(0.9, 0.9);
@@ -559,41 +934,168 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     const getCachedCellValidity = (
       gx: number,
       gz: number,
-      itemId: ShopItemId,
+      itemId: MovableObjectId,
+      rotSteps: number,
     ): PlacementValidationReason => {
       const sim = simRef.current;
-      const key = `${sim.placementVersion}:${sim.level}:${itemId}`;
+      const key = `${sim.placementVersion}:${sim.expansionLevel}:${sim.patioLeftUnlocked ? 1 : 0}:${sim.patioRightUnlocked ? 1 : 0}:${itemId}:${rotSteps}`;
       if (cachedGridValidityKey !== key) {
         cachedGridValidityKey = key;
         cachedGridValidity.clear();
-        const metrics = getBakeryExpansionMetrics(sim.level);
-        for (let z = metrics.minGz; z <= metrics.maxGz; z++) {
-          for (let x = metrics.minGx; x <= metrics.maxGx; x++) {
-            cachedGridValidity.set(`${x},${z}`, sim.validatePlacementCell(x, z, itemId));
+        const zones: Array<{ minGx: number; maxGx: number; minGz: number; maxGz: number }> = [
+          getBakeryExpansionMetrics(sim.expansionLevel),
+        ];
+        if (sim.patioLeftUnlocked) zones.push(getPatioGridBounds(sim.expansionLevel, 'left'));
+        if (sim.patioRightUnlocked) zones.push(getPatioGridBounds(sim.expansionLevel, 'right'));
+        for (const b of zones) {
+          for (let z = b.minGz; z <= b.maxGz; z++) {
+            for (let x = b.minGx; x <= b.maxGx; x++) {
+              cachedGridValidity.set(`${x},${z}`, sim.validatePlacementCell(x, z, itemId, rotSteps));
+            }
           }
         }
       }
       return cachedGridValidity.get(`${gx},${gz}`) ?? 'out_of_bounds';
     };
 
-    // Raycasting para seleccionar estaciones, objetos colocados y celdas de cuadrícula
+    const pickGridCellFromPlaneHit = (
+      px: number,
+      pz: number,
+      clampNearest: boolean,
+    ): { gx: number; gz: number } | null => {
+      const sim = simRef.current;
+      const gx = Math.round(px);
+      const gz = Math.round(pz);
+      if (sim.getGridZone(gx, gz) !== null) {
+        return { gx, gz };
+      }
+      if (!clampNearest) return null;
+      const zones: Array<{ minGx: number; maxGx: number; minGz: number; maxGz: number }> = [
+        getBakeryExpansionMetrics(sim.expansionLevel),
+      ];
+      if (sim.patioLeftUnlocked) zones.push(getPatioGridBounds(sim.expansionLevel, 'left'));
+      if (sim.patioRightUnlocked) zones.push(getPatioGridBounds(sim.expansionLevel, 'right'));
+      let best: { gx: number; gz: number } | null = null;
+      let bestDist = Infinity;
+      for (const b of zones) {
+        const cx = Math.max(b.minGx, Math.min(b.maxGx, gx));
+        const cz = Math.max(b.minGz, Math.min(b.maxGz, gz));
+        const d = Math.hypot(cx - px, cz - pz);
+        if (d < bestDist) {
+          bestDist = d;
+          best = { gx: cx, gz: cz };
+        }
+      }
+      return best;
+    };
+
+    // Raycasting para seleccionar estaciones, objetos movibles, arrastrar en Modo Edición y celdas de cuadrícula
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     let pointerDownPos = { x: 0, y: 0 };
+    let activeDrag: {
+      pointerId: number;
+      itemId: MovableObjectId;
+      rotSteps: number;
+      curGx: number;
+      curGz: number;
+      didMove: boolean;
+    } | null = null;
 
-    const updateNdcFromEvent = (e: PointerEvent) => {
+    const updateNdcFromEvent = (e: PointerEvent): boolean => {
       const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return false;
       pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      return true;
     };
 
+    const releaseDragCapture = (pointerId: number) => {
+      try {
+        if (renderer.domElement.hasPointerCapture?.(pointerId)) {
+          renderer.domElement.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // Ignorar si el puntero ya fue liberado por el navegador móvil
+      }
+    };
+
+    const getVisibleMovableRoots = () =>
+      world.movableClickTargets.filter((obj) => obj.visible);
+
     const onPointerDown = (e: PointerEvent) => {
+      // Evitar conflicto si ya hay un arrastre activo con otro dedo (multi-touch)
+      if (activeDrag && activeDrag.pointerId !== e.pointerId) return;
       pointerDownPos = { x: e.clientX, y: e.clientY };
+
+      if (phaseRef.current !== 'playing') return;
+      const isEditing = editModeRef.current || placementDraftRef.current !== null;
+      if (!isEditing) return;
+
+      if (!updateNdcFromEvent(e)) return;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const visibleMovables = getVisibleMovableRoots();
+      if (visibleMovables.length === 0) return;
+
+      const hits = raycaster.intersectObjects(visibleMovables, true);
+      if (hits.length > 0) {
+        const movableId = hits[0].object.userData.movableId as MovableObjectId | undefined;
+        if (movableId && simRef.current.isMovableObjectActive(movableId)) {
+          const curDraft = placementDraftRef.current;
+          const tf =
+            curDraft && curDraft.itemId === movableId
+              ? curDraft
+              : simRef.current.getMovablePlacement(movableId);
+          activeDrag = {
+            pointerId: e.pointerId,
+            itemId: movableId,
+            rotSteps: tf.rotSteps,
+            curGx: tf.gx,
+            curGz: tf.gz,
+            didMove: false,
+          };
+          try {
+            renderer.domElement.setPointerCapture?.(e.pointerId);
+          } catch {
+            // Opcional en entornos táctiles sin captura sintética
+          }
+          controls.enabled = false;
+          if (!curDraft || curDraft.itemId !== movableId) {
+            onSelectMovableObjectRef.current(movableId);
+          }
+        }
+      }
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      const draft = placementDraftRef.current;
-      if (!draft || phaseRef.current !== 'playing') {
+      if (phaseRef.current !== 'playing') {
+        hoveredCell.active = false;
+        return;
+      }
+
+      if (activeDrag) {
+        if (e.pointerId !== activeDrag.pointerId) return;
+        if (!updateNdcFromEvent(e)) return;
+        raycaster.setFromCamera(pointerNdc, camera);
+        if (raycaster.ray.intersectPlane(_gridPlane, _planeHit)) {
+          const picked = pickGridCellFromPlaneHit(_planeHit.x, _planeHit.z, true);
+          if (picked) {
+            hoveredCell.gx = picked.gx;
+            hoveredCell.gz = picked.gz;
+            hoveredCell.active = true;
+            if (picked.gx !== activeDrag.curGx || picked.gz !== activeDrag.curGz) {
+              activeDrag.curGx = picked.gx;
+              activeDrag.curGz = picked.gz;
+              activeDrag.didMove = true;
+              onPlacementCellPickRef.current(picked.gx, picked.gz);
+            }
+          }
+        }
+        return;
+      }
+
+      const isEditing = editModeRef.current || placementDraftRef.current !== null;
+      if (!isEditing) {
         hoveredCell.active = false;
         return;
       }
@@ -601,20 +1103,13 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       if (ts - lastHoverTs < 30) return;
       lastHoverTs = ts;
 
-      updateNdcFromEvent(e);
+      if (!updateNdcFromEvent(e)) return;
       raycaster.setFromCamera(pointerNdc, camera);
       if (raycaster.ray.intersectPlane(_gridPlane, _planeHit)) {
-        const gx = Math.round(_planeHit.x);
-        const gz = Math.round(_planeHit.z);
-        const metrics = getBakeryExpansionMetrics(simRef.current.level);
-        if (
-          gx >= metrics.minGx &&
-          gx <= metrics.maxGx &&
-          gz >= metrics.minGz &&
-          gz <= metrics.maxGz
-        ) {
-          hoveredCell.gx = gx;
-          hoveredCell.gz = gz;
+        const picked = pickGridCellFromPlaneHit(_planeHit.x, _planeHit.z, false);
+        if (picked) {
+          hoveredCell.gx = picked.gx;
+          hoveredCell.gz = picked.gz;
           hoveredCell.active = true;
           return;
         }
@@ -622,58 +1117,186 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       hoveredCell.active = false;
     };
 
+    const finishDragIfActive = (pointerId?: number) => {
+      if (!activeDrag) return false;
+      if (pointerId !== undefined && activeDrag.pointerId !== pointerId) return false;
+      const finished = activeDrag;
+      activeDrag = null;
+      releaseDragCapture(finished.pointerId);
+      controls.enabled = true;
+      if (finished.didMove) {
+        const latestDraft = placementDraftRef.current;
+        const rot = latestDraft && latestDraft.itemId === finished.itemId
+          ? latestDraft.rotSteps
+          : finished.rotSteps;
+        const valid =
+          simRef.current.validatePlacementCell(
+            finished.curGx,
+            finished.curGz,
+            finished.itemId,
+            rot,
+          ) === 'ok';
+        if (valid) {
+          onPlacementDragCommitRef.current(finished.itemId, finished.curGx, finished.curGz, rot);
+        }
+      }
+      return true;
+    };
+
     const onPointerUp = (e: PointerEvent) => {
+      if (activeDrag) {
+        if (e.pointerId === activeDrag.pointerId) {
+          finishDragIfActive(e.pointerId);
+        }
+        return;
+      }
       if (phaseRef.current !== 'playing') return;
       const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       if (moved > 8) return; // Fue un arrastre de cámara
 
-      updateNdcFromEvent(e);
+      if (!updateNdcFromEvent(e)) return;
       raycaster.setFromCamera(pointerNdc, camera);
 
-      const draft = placementDraftRef.current;
-      if (draft) {
-        if (raycaster.ray.intersectPlane(_gridPlane, _planeHit)) {
-          const gx = Math.round(_planeHit.x);
-          const gz = Math.round(_planeHit.z);
-          const reason = getCachedCellValidity(gx, gz, draft.itemId);
-          if (reason === 'ok' || reason === 'blocks_path') {
-            onPlacementCellPickRef.current(gx, gz);
+      const isEditing = editModeRef.current || placementDraftRef.current !== null;
+      if (isEditing) {
+        // Primero comprobar si el jugador tocó otro objeto movible para seleccionarlo
+        const visibleMovables = getVisibleMovableRoots();
+        if (visibleMovables.length > 0) {
+          const hits = raycaster.intersectObjects(visibleMovables, true);
+          if (hits.length > 0) {
+            const movableId = hits[0].object.userData.movableId as MovableObjectId | undefined;
+            if (movableId && simRef.current.isMovableObjectActive(movableId)) {
+              onSelectMovableObjectRef.current(movableId);
+              return;
+            }
+          }
+        }
+        // Si ya hay un objeto seleccionado, tocar una casilla del suelo (interior o patio) lo mueve allí
+        const draft = placementDraftRef.current;
+        if (draft && raycaster.ray.intersectPlane(_gridPlane, _planeHit)) {
+          const picked = pickGridCellFromPlaneHit(_planeHit.x, _planeHit.z, true);
+          if (picked) {
+            onPlacementCellPickRef.current(picked.gx, picked.gz);
           }
         }
         return;
       }
 
-      // 1) Comprobar si el jugador tocó un objeto/máquina/adorno 3D ya colocado
-      const visibleShopRoots = world.shopItemClickTargets.filter((obj) => obj.visible);
-      if (visibleShopRoots.length > 0) {
-        const shopHits = raycaster.intersectObjects(visibleShopRoots, true);
-        if (shopHits.length > 0) {
-          const itemId = shopHits[0].object.userData.shopItemId as ShopItemId | undefined;
-          if (itemId && simRef.current.ownedShopItems.has(itemId)) {
-            onSelectPlacedItemRef.current(itemId);
+      // Modo juego normal: sin edición activa, jamás se mueven objetos por accidente
+      // 0) Comprobar si el jugador tocó directamente al ladrón 3D para atraparlo
+      if (world.thiefGroup.visible) {
+        const thiefHits = raycaster.intersectObject(world.thiefGroup, true);
+        if (thiefHits.length > 0) {
+          onCatchThiefRef.current?.();
+          return;
+        }
+      }
+
+      // 1) Comprobar si el jugador tocó a un cliente esperando en caja para cobrarle manualmente
+      const waitingPaying = simRef.current.customers.filter((c) => c.state === 'paying');
+      if (waitingPaying.length > 0) {
+        const waitingRoots: Array<{ id: string; group: THREE.Object3D }> = [];
+        for (const c of waitingPaying) {
+          const rig = customerRigs.get(c.id);
+          if (rig && rig.group.visible) {
+            waitingRoots.push({ id: c.id, group: rig.group });
+          }
+        }
+        if (waitingRoots.length > 0) {
+          const custHits = raycaster.intersectObjects(
+            waitingRoots.map((w) => w.group),
+            true,
+          );
+          if (custHits.length > 0) {
+            let obj: THREE.Object3D | null = custHits[0].object;
+            let matchedId: string | undefined;
+            while (obj) {
+              const found = waitingRoots.find((w) => w.group === obj);
+              if (found) {
+                matchedId = found.id;
+                break;
+              }
+              obj = obj.parent;
+            }
+            onServeCounterCustomerRef.current?.(matchedId);
             return;
           }
         }
       }
 
-      // 2) Comprobar estaciones fijas (horno, vitrina, caja, harina, mesas)
+      // 2) Comprobar si el jugador tocó CUALQUIER objeto 3D colocado (mesa, silla, horno, vitrina, adorno, máquina)
+      const visibleMovables = getVisibleMovableRoots();
+      if (visibleMovables.length > 0) {
+        const movableHits = raycaster.intersectObjects(visibleMovables, true);
+        if (movableHits.length > 0) {
+          const hitObj = movableHits[0].object;
+          const movableId = (hitObj.userData.movableId ??
+            hitObj.userData.shopItemId) as MovableObjectId | undefined;
+          if (movableId && simRef.current.isMovableObjectActive(movableId)) {
+            // Si toca la caja registradora habiendo clientes esperando cobro manual, cobra al instante
+            if (
+              movableId === 'station_register' &&
+              waitingPaying.length > 0 &&
+              !simRef.current.staff.cashierActive
+            ) {
+              onServeCounterCustomerRef.current?.();
+              return;
+            }
+            const rect = renderer.domElement.getBoundingClientRect();
+            const tf = simRef.current.getMovablePlacement(movableId);
+            const center = getObjectWorldCenter(movableId, tf);
+            const proj = new THREE.Vector3(center.x, 1.35, center.z).project(camera);
+            const screenX = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
+            const screenY = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+            onSelectPlacedItemRef.current(movableId, { x: screenX, y: screenY });
+            return;
+          }
+        }
+      }
+
+      // 3) Comprobar estaciones (horno, vitrina, caja, harina, mesas) para abrir su pestaña
       const hits = raycaster.intersectObjects(world.clickTargets, true);
       if (hits.length > 0) {
         const station = hits[0].object.userData.station as StationId | undefined;
         if (station) {
+          if (
+            station === 'register' &&
+            waitingPaying.length > 0 &&
+            !simRef.current.staff.cashierActive
+          ) {
+            onServeCounterCustomerRef.current?.();
+            return;
+          }
           onSelectStationRef.current(station);
         }
       }
     };
 
+    const cancelActiveDrag = () => {
+      if (activeDrag) {
+        const pid = activeDrag.pointerId;
+        activeDrag = null;
+        releaseDragCapture(pid);
+        controls.enabled = true;
+      }
+      hoveredCell.active = false;
+    };
+
+    const onPointerCancel = (e?: PointerEvent) => {
+      if (e && activeDrag && e.pointerId !== activeDrag.pointerId) return;
+      cancelActiveDrag();
+    };
+
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointercancel', onPointerCancel);
+    window.addEventListener('blur', cancelActiveDrag);
 
     // Resize listener
     const handleResize = () => {
       if (!container) return;
-      const w = container.clientWidth;
+      const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
       const asp = w / h;
       camera.left = (-frustumSize * asp) / 2;
@@ -681,20 +1304,26 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       camera.top = frustumSize / 2;
       camera.bottom = -frustumSize / 2;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      applyGraphicsSettings(graphicsSettingsRef.current);
     };
     window.addEventListener('resize', handleResize);
 
-    // 8. Loop principal 60fps + afterDraw para SwiftShader
+    // 8. Loop principal 30/60 FPS + afterDraw para SwiftShader + pausa automática en segundo plano
     let frameId = 0;
     let disposed = false;
+    let isPageHidden = typeof document !== 'undefined' ? document.hidden : false;
     let lastTime = performance.now();
+    let lastRenderMs = 0;
     let hudSyncAccum = 0;
     let steamAccum0 = 0;
-    let steamAccum1 = 0;
     let prevPhase: GamePhase = phaseRef.current;
     let curExtraHalfW = -1;
     let curExtraBackZ = -1;
+    let lastRenderedSignKey = '';
+    let lastAppliedWallColor = '';
+    let lastPatioL: boolean | null = null;
+    let lastPatioR: boolean | null = null;
+    let lastParking: boolean | null = null;
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -716,7 +1345,27 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       frameId = window.setTimeout(poll, 5);
     }
 
-    function spawnFloatingBadge(text: string, bg: string, fg: string, x: number, y: number, z: number) {
+    function spawnFloatingBadge(
+      text: string,
+      bg: string,
+      fg: string,
+      x: number,
+      y: number,
+      z: number,
+      essential = true,
+    ) {
+      if (!graphicsSettingsRef.current.particlesEnabled && !essential) return;
+      const cap = graphicsSettingsRef.current.particlesEnabled
+        ? maxFloatingSprites
+        : Math.min(4, maxFloatingSprites);
+      while (floatingSprites.length >= cap) {
+        const oldest = floatingSprites.shift();
+        if (oldest) {
+          scene.remove(oldest.sprite);
+          oldest.sprite.material.dispose();
+          oldest.tex.dispose();
+        }
+      }
       const tex = createFloatingBadgeTexture(text, bg, fg);
       const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
       const sprite = new THREE.Sprite(mat);
@@ -727,9 +1376,36 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       floatingSprites.push({ sprite, age: 0, maxAge: 1.5, vy: 0.9, tex });
     }
 
-    function tick() {
+    const handleVisibilityChange = () => {
       if (disposed) return;
+      isPageHidden = document.hidden;
+      if (isPageHidden) {
+        cancelActiveDrag();
+        cancelAnimationFrame(frameId);
+        clearTimeout(frameId);
+        frameId = 0;
+      } else {
+        lastTime = performance.now();
+        lastRenderMs = 0;
+        if (frameId === 0) {
+          frameId = requestAnimationFrame(tick);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    function tick() {
+      if (disposed || isPageHidden) {
+        frameId = 0;
+        return;
+      }
       const now = performance.now();
+      const fpsLimit = graphicsSettingsRef.current.fpsLimit;
+      if (!isSoftwareGl && fpsLimit <= 30 && lastRenderMs > 0 && now - lastRenderMs < 31.5) {
+        frameId = requestAnimationFrame(tick);
+        return;
+      }
+      lastRenderMs = now;
       const rawDt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
 
@@ -737,15 +1413,23 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       const curPhase = phaseRef.current;
 
       if (
-        (prevPhase === 'title' || prevPhase === 'intro') &&
+        (prevPhase === 'title' || prevPhase === 'naming' || prevPhase === 'intro') &&
         curPhase === 'playing'
       ) {
         camTransitionRef.current.active = true;
         camTransitionRef.current.resetToDefault = true;
         camTransitionRef.current.desiredAzimuthDelta = 0;
         camTransitionRef.current.desiredZoom = 1.0;
+      } else if (prevPhase !== 'title' && curPhase === 'title') {
+        // Limpiar efectos transitorios y arrastres al volver a portada
+        clearTransientEffects();
+        cancelActiveDrag();
       }
       prevPhase = curPhase;
+
+      if (activeDrag && (curPhase !== 'playing' || (!editModeRef.current && placementDraftRef.current === null))) {
+        cancelActiveDrag();
+      }
 
       // Ocultar siempre el letrero 3D sobre el techo para evitar doble título con la placa tipográfica
       world.title3DGroup.visible = false;
@@ -753,7 +1437,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       // Avanzar simulación solo cuando estamos jugando
       if (curPhase === 'playing') {
         sim.update(rawDt);
-      } else if (curPhase === 'title' || curPhase === 'intro') {
+      } else if (curPhase === 'title' || curPhase === 'naming' || curPhase === 'intro') {
         if (titleOrbitPauseTimer > 0) {
           titleOrbitPauseTimer = Math.max(0, titleOrbitPauseTimer - rawDt);
         } else {
@@ -761,7 +1445,12 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           controls.target.x = THREE.MathUtils.damp(controls.target.x, TITLE_TARGET.x, 4.5, rawDt);
           controls.target.y = THREE.MathUtils.damp(controls.target.y, TITLE_TARGET.y, 4.5, rawDt);
           controls.target.z = THREE.MathUtils.damp(controls.target.z, TITLE_TARGET.z, 4.5, rawDt);
-          camera.zoom = THREE.MathUtils.damp(camera.zoom, curPhase === 'title' ? 0.92 : 0.86, 4.5, rawDt);
+          camera.zoom = THREE.MathUtils.damp(
+            camera.zoom,
+            curPhase === 'title' || curPhase === 'naming' ? 0.92 : 0.86,
+            4.5,
+            rawDt,
+          );
           camera.updateProjectionMatrix();
 
           _offsetVec.copy(camera.position).sub(controls.target);
@@ -777,13 +1466,14 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         }
       }
 
-      // Peatones ambientales paseando suavemente por las aceras en la pantalla de portada
-      const showTitleWalkers = curPhase === 'title';
+      // Peatones ambientales paseando suavemente por las aceras en la pantalla de portada (escalados por calidad)
+      const showTitleWalkers = curPhase === 'title' || curPhase === 'naming';
       const nowSec = now * 0.001;
       for (let i = 0; i < titlePedestrians.length; i++) {
         const tp = titlePedestrians[i];
-        tp.rig.group.visible = showTitleWalkers;
-        if (!showTitleWalkers) continue;
+        const visibleForQuality = showTitleWalkers && i < maxTitlePedestrians;
+        tp.rig.group.visible = visibleForQuality;
+        if (!visibleForQuality) continue;
 
         const isPaused = tp.pauseTimer > 0;
         tp.rig.walkAmp = THREE.MathUtils.damp(tp.rig.walkAmp, isPaused ? 0 : 1, 9, rawDt);
@@ -856,18 +1546,33 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         if (tp.rig.vipStar) {
           tp.rig.vipStar.rotation.y += rawDt * 2.0;
         }
+        if (tp.rig.vipBadge) {
+          tp.rig.vipBadge.visible = false;
+        }
       }
 
-      // Transición de cámara cenital para el modo colocación en cuadrícula
+      // Transición de cámara cenital para Modo Edición / Colocación en cuadrícula
       const activeDraft = curPhase === 'playing' ? placementDraftRef.current : null;
-      const isPlacementActive = activeDraft !== null;
-      const expMetrics = getBakeryExpansionMetrics(sim.level);
+      const isPlacementActive =
+        curPhase === 'playing' && (editModeRef.current || activeDraft !== null);
+      const expMetrics = getBakeryExpansionMetrics(sim.expansionLevel);
 
-      // Expansión progresiva suave del local 3D según nivel actual
+      const syncExpansionLightingAndShadows = (hw: number, bz: number) => {
+        const shadowSpan = 11.5 + Math.max(hw, bz * 0.85);
+        keyLight.shadow.camera.left = -shadowSpan;
+        keyLight.shadow.camera.right = shadowSpan;
+        keyLight.shadow.camera.top = shadowSpan;
+        keyLight.shadow.camera.bottom = -shadowSpan;
+        keyLight.shadow.camera.updateProjectionMatrix();
+        interiorWarmLight.position.set(0, 3.25, -0.25 - bz * 0.45);
+      };
+
+      // Expansión progresiva suave del local 3D al comprar etapas de ampliación
       if (curExtraHalfW < 0) {
         curExtraHalfW = expMetrics.extraHalfW;
         curExtraBackZ = expMetrics.extraBackZ;
         world.updateExpansion(curExtraHalfW, curExtraBackZ);
+        syncExpansionLightingAndShadows(curExtraHalfW, curExtraBackZ);
       } else {
         const nextW = THREE.MathUtils.damp(curExtraHalfW, expMetrics.extraHalfW, 4.5, rawDt);
         const nextD = THREE.MathUtils.damp(curExtraBackZ, expMetrics.extraBackZ, 4.5, rawDt);
@@ -875,6 +1580,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           curExtraHalfW = nextW;
           curExtraBackZ = nextD;
           world.updateExpansion(curExtraHalfW, curExtraBackZ);
+          syncExpansionLightingAndShadows(curExtraHalfW, curExtraBackZ);
         }
       }
 
@@ -884,10 +1590,14 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         savedIsoZoom = camera.zoom;
         camTransitionRef.current.active = false;
         restoringFromPlacement = false;
-        controls.enableRotate = false;
-        controls.minPolarAngle = 0.01;
+        lastPlacementView = placementViewRef.current;
+        placementCamTransitionActive = true;
+      } else if (isPlacementActive && placementViewRef.current !== lastPlacementView) {
+        lastPlacementView = placementViewRef.current;
+        placementCamTransitionActive = true;
       } else if (!isPlacementActive && wasPlacementActive) {
         restoringFromPlacement = true;
+        placementCamTransitionActive = false;
         controls.enableRotate = true;
         controls.minPolarAngle = 0.35;
         hoveredCell.active = false;
@@ -895,21 +1605,69 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       wasPlacementActive = isPlacementActive;
 
       if (isPlacementActive) {
-        const topTargetZ = expMetrics.centerZ;
-        const topCamZ = topTargetZ + 0.14;
-        const desiredTopZoom = THREE.MathUtils.clamp(
-          11.8 / Math.max(expMetrics.floorWidth * 0.62, expMetrics.floorDepth + 1.8),
-          0.62,
-          0.98,
-        );
-        camera.position.x = THREE.MathUtils.damp(camera.position.x, 0, 7.5, rawDt);
-        camera.position.y = THREE.MathUtils.damp(camera.position.y, 22, 7.5, rawDt);
-        camera.position.z = THREE.MathUtils.damp(camera.position.z, topCamZ, 7.5, rawDt);
-        controls.target.x = THREE.MathUtils.damp(controls.target.x, 0, 7.5, rawDt);
-        controls.target.y = THREE.MathUtils.damp(controls.target.y, 0.1, 7.5, rawDt);
-        controls.target.z = THREE.MathUtils.damp(controls.target.z, topTargetZ, 7.5, rawDt);
-        camera.zoom = THREE.MathUtils.damp(camera.zoom, desiredTopZoom, 7.5, rawDt);
-        camera.updateProjectionMatrix();
+        const curView = placementViewRef.current;
+        controls.enableRotate = curView !== 'top';
+        controls.minPolarAngle = curView === 'top' ? 0.01 : 0.25;
+
+        if (placementCamTransitionActive) {
+          const targetZ = expMetrics.centerZ;
+          const targetCenterX =
+            (sim.patioRightUnlocked ? 2.6 : 0) - (sim.patioLeftUnlocked ? 2.6 : 0);
+          const totalEditWidth =
+            expMetrics.floorWidth +
+            (sim.patioLeftUnlocked ? 5.6 : 0) +
+            (sim.patioRightUnlocked ? 5.6 : 0);
+          const desiredTopZoom = THREE.MathUtils.clamp(
+            11.8 / Math.max(totalEditWidth * 0.58, expMetrics.floorDepth + 1.8),
+            0.46,
+            0.98,
+          );
+          const desiredAngledZoom = THREE.MathUtils.clamp(
+            12.0 / Math.max(totalEditWidth * 0.66, expMetrics.floorDepth + 2.4),
+            0.5,
+            1.04,
+          );
+
+          let goalPosX = targetCenterX;
+          let goalPosY = 22;
+          let goalPosZ = targetZ + 0.14;
+          let goalTargetY = 0.1;
+          let goalZoom = desiredTopZoom;
+
+          if (curView === 'iso') {
+            goalPosX = targetCenterX + 12.2;
+            goalPosY = 11.8;
+            goalPosZ = targetZ + 12.2;
+            goalTargetY = 0.55;
+            goalZoom = desiredAngledZoom;
+          } else if (curView === 'side') {
+            goalPosX = targetCenterX - 13.6;
+            goalPosY = 8.6;
+            goalPosZ = targetZ + 9.2;
+            goalTargetY = 0.55;
+            goalZoom = desiredAngledZoom;
+          }
+
+          camera.position.x = THREE.MathUtils.damp(camera.position.x, goalPosX, 7.5, rawDt);
+          camera.position.y = THREE.MathUtils.damp(camera.position.y, goalPosY, 7.5, rawDt);
+          camera.position.z = THREE.MathUtils.damp(camera.position.z, goalPosZ, 7.5, rawDt);
+          controls.target.x = THREE.MathUtils.damp(controls.target.x, targetCenterX, 7.5, rawDt);
+          controls.target.y = THREE.MathUtils.damp(controls.target.y, goalTargetY, 7.5, rawDt);
+          controls.target.z = THREE.MathUtils.damp(controls.target.z, targetZ, 7.5, rawDt);
+          camera.zoom = THREE.MathUtils.damp(camera.zoom, goalZoom, 7.5, rawDt);
+          camera.updateProjectionMatrix();
+
+          if (
+            Math.hypot(
+              camera.position.x - goalPosX,
+              camera.position.y - goalPosY,
+              camera.position.z - goalPosZ,
+            ) < 0.08 &&
+            Math.abs(camera.zoom - goalZoom) < 0.01
+          ) {
+            placementCamTransitionActive = false;
+          }
+        }
       } else if (restoringFromPlacement && curPhase === 'playing') {
         camera.position.x = THREE.MathUtils.damp(camera.position.x, savedIsoPos.x, 7.5, rawDt);
         camera.position.y = THREE.MathUtils.damp(camera.position.y, savedIsoPos.y, 7.5, rawDt);
@@ -929,7 +1687,13 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
 
       // Transiciones suaves de cámara desde controles HUD/teclado
       const ct = camTransitionRef.current;
-      if (ct.active && !isPlacementActive && curPhase !== 'title' && curPhase !== 'intro') {
+      if (
+        ct.active &&
+        !isPlacementActive &&
+        curPhase !== 'title' &&
+        curPhase !== 'naming' &&
+        curPhase !== 'intro'
+      ) {
         if (ct.resetToDefault) {
           camera.position.x = THREE.MathUtils.damp(camera.position.x, DEFAULT_ISO_POS.x, 7, rawDt);
           camera.position.y = THREE.MathUtils.damp(camera.position.y, DEFAULT_ISO_POS.y, 7, rawDt);
@@ -972,43 +1736,104 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         }
       }
 
+      // Sincronizar patios contiguos y estacionamiento con las compras del jugador
+      if (
+        lastPatioL !== sim.patioLeftUnlocked ||
+        lastPatioR !== sim.patioRightUnlocked ||
+        lastParking !== sim.parkingUnlocked
+      ) {
+        lastPatioL = sim.patioLeftUnlocked;
+        lastPatioR = sim.patioRightUnlocked;
+        lastParking = sim.parkingUnlocked;
+        world.setOutdoorZones(
+          sim.patioLeftUnlocked,
+          sim.patioRightUnlocked,
+          sim.parkingUnlocked,
+        );
+      }
+
       // Limitar paneo de OrbitControls dentro del vecindario expandido
-      if (curPhase !== 'title' && !isPlacementActive) {
-        const panX = 4.5 + Math.max(0, curExtraHalfW);
+      if (curPhase !== 'title' && curPhase !== 'naming' && !isPlacementActive) {
+        const patioPanBonus = sim.patioLeftUnlocked || sim.patioRightUnlocked ? 4.4 : 0;
+        const panX = 4.5 + Math.max(0, curExtraHalfW) + patioPanBonus;
         const panMinZ = -3.5 - Math.max(0, curExtraBackZ);
+        const panMaxZ = sim.parkingUnlocked ? 7.6 : 5.2;
         controls.target.x = THREE.MathUtils.clamp(controls.target.x, -panX, panX);
-        controls.target.z = THREE.MathUtils.clamp(controls.target.z, panMinZ, 5.2);
+        controls.target.z = THREE.MathUtils.clamp(controls.target.z, panMinZ, panMaxZ);
         controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.2, 1.9);
       }
       controls.update();
 
-      // Actualizar visibilidad y colores de la cuadrícula de colocación sobre el suelo
-      if (isPlacementActive && activeDraft) {
+      // Actualizar visibilidad y colores de la cuadrícula de edición/colocación (interior + patios)
+      if (isPlacementActive) {
         gridMesh.visible = true;
+        const draftFootprintKeys = new Set<string>();
+        let draftReason: PlacementValidationReason = 'ok';
+        if (activeDraft) {
+          const fpCells = getObjectFootprintCells(activeDraft.itemId, activeDraft);
+          for (let f = 0; f < fpCells.length; f++) {
+            draftFootprintKeys.add(`${fpCells[f].gx},${fpCells[f].gz}`);
+          }
+          draftReason = getCachedCellValidity(
+            activeDraft.gx,
+            activeDraft.gz,
+            activeDraft.itemId,
+            activeDraft.rotSteps,
+          );
+        }
+
+        const gridZones: Array<{ minGx: number; maxGx: number; minGz: number; maxGz: number }> = [
+          expMetrics,
+        ];
+        if (sim.patioLeftUnlocked) gridZones.push(getPatioGridBounds(sim.expansionLevel, 'left'));
+        if (sim.patioRightUnlocked) gridZones.push(getPatioGridBounds(sim.expansionLevel, 'right'));
+
         let idx = 0;
-        for (let gz = expMetrics.minGz; gz <= expMetrics.maxGz; gz++) {
-          for (let gx = expMetrics.minGx; gx <= expMetrics.maxGx; gx++) {
-            if (idx >= MAX_GRID_CELLS) break;
-            _gridDummy.position.set(gx, 0.085, gz);
-            _gridDummy.rotation.set(0, 0, 0);
-            _gridDummy.scale.set(1, 1, 1);
-            _gridDummy.updateMatrix();
-            gridMesh.setMatrixAt(idx, _gridDummy.matrix);
+        for (const zb of gridZones) {
+          for (let gz = zb.minGz; gz <= zb.maxGz; gz++) {
+            for (let gx = zb.minGx; gx <= zb.maxGx; gx++) {
+              if (idx >= MAX_GRID_CELLS) break;
+              _gridDummy.position.set(gx, 0.085, gz);
+              _gridDummy.rotation.set(0, 0, 0);
+              _gridDummy.scale.set(1, 1, 1);
+              _gridDummy.updateMatrix();
+              gridMesh.setMatrixAt(idx, _gridDummy.matrix);
 
-            const isSelected = gx === activeDraft.gx && gz === activeDraft.gz;
-            const reason = getCachedCellValidity(gx, gz, activeDraft.itemId);
-            const isHovered = hoveredCell.active && hoveredCell.gx === gx && hoveredCell.gz === gz;
+              const cellKey = `${gx},${gz}`;
+              const isHovered = hoveredCell.active && hoveredCell.gx === gx && hoveredCell.gz === gz;
 
-            if (isSelected) {
-              gridMesh.setColorAt(idx, reason === 'ok' ? _gridColorSelected : _gridColorBlocked);
-            } else if (reason !== 'ok') {
-              gridMesh.setColorAt(idx, _gridColorBlocked);
-            } else if (isHovered) {
-              gridMesh.setColorAt(idx, _gridColorHover);
-            } else {
-              gridMesh.setColorAt(idx, _gridColorFree);
+              if (activeDraft) {
+                const inFootprint = draftFootprintKeys.has(cellKey);
+                const cellReason = getCachedCellValidity(
+                  gx,
+                  gz,
+                  activeDraft.itemId,
+                  activeDraft.rotSteps,
+                );
+                if (inFootprint) {
+                  gridMesh.setColorAt(
+                    idx,
+                    draftReason === 'ok' ? _gridColorSelected : _gridColorBlocked,
+                  );
+                } else if (cellReason !== 'ok') {
+                  gridMesh.setColorAt(idx, _gridColorBlocked);
+                } else if (isHovered) {
+                  gridMesh.setColorAt(idx, _gridColorHover);
+                } else {
+                  gridMesh.setColorAt(idx, _gridColorFree);
+                }
+              } else {
+                const occupied = sim.isCellOccupied(gx, gz);
+                if (occupied) {
+                  gridMesh.setColorAt(idx, _gridColorBlocked);
+                } else if (isHovered) {
+                  gridMesh.setColorAt(idx, _gridColorHover);
+                } else {
+                  gridMesh.setColorAt(idx, _gridColorFree);
+                }
+              }
+              idx++;
             }
-            idx++;
           }
         }
         gridMesh.count = idx;
@@ -1016,16 +1841,39 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         if (gridMesh.instanceColor) {
           gridMesh.instanceColor.needsUpdate = true;
         }
-        const draftReason = getCachedCellValidity(
-          activeDraft.gx,
-          activeDraft.gz,
-          activeDraft.itemId,
-        );
-        selectionRingMat.color.setHex(draftReason === 'ok' ? 0xfef08a : 0xef4444);
-        selectionRing.visible = true;
-        selectionRing.position.set(activeDraft.gx, 0.1, activeDraft.gz);
-        const ringPulse = 1 + Math.sin(nowSec * 5.5) * 0.05;
-        selectionRing.scale.set(ringPulse, 1, ringPulse);
+
+        if (activeDraft) {
+          const fpCells = getObjectFootprintCells(activeDraft.itemId, activeDraft);
+          let minX = Infinity;
+          let maxX = -Infinity;
+          let minZ = Infinity;
+          let maxZ = -Infinity;
+          for (let f = 0; f < fpCells.length; f++) {
+            if (fpCells[f].gx < minX) minX = fpCells[f].gx;
+            if (fpCells[f].gx > maxX) maxX = fpCells[f].gx;
+            if (fpCells[f].gz < minZ) minZ = fpCells[f].gz;
+            if (fpCells[f].gz > maxZ) maxZ = fpCells[f].gz;
+          }
+          const spanX = Math.max(1, maxX - minX + 1);
+          const spanZ = Math.max(1, maxZ - minZ + 1);
+          const worldCenter = getObjectWorldCenter(activeDraft.itemId, activeDraft);
+          selectionRingMat.color.setHex(draftReason === 'ok' ? 0x34d399 : 0xef4444);
+          selectionRing.visible = true;
+          let ringY = 0.1;
+          if (isTabletopMovable(activeDraft.itemId)) {
+            const draftTableId = sim.findTableSurfaceAtCell(
+              activeDraft.gx,
+              activeDraft.gz,
+              activeDraft.itemId,
+            );
+            ringY = draftTableId ? getTableSurfaceHeight(draftTableId) + 0.02 : 0.78;
+          }
+          selectionRing.position.set(worldCenter.x, ringY, worldCenter.z);
+          const ringPulse = 1 + Math.sin(nowSec * 5.5) * 0.04;
+          selectionRing.scale.set(spanX * ringPulse, 1, spanZ * ringPulse);
+        } else {
+          selectionRing.visible = false;
+        }
       } else {
         gridMesh.visible = false;
         selectionRing.visible = false;
@@ -1040,17 +1888,88 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         lastImmediateCountry = sim.currentCountryCode;
       }
 
+      // Ciclo horario continuo (0.00 a 24.00h): transiciones atmosféricas ricas y nítidas
+      const hour = sim.getInGameHour ? sim.getInGameHour() : 12;
+
+      let nightMix = 0;
+      let sunsetMix = 0;
+      let dawnMix = 0;
+
+      if (hour >= 20 || hour < 5.33) {
+        // Noche profunda y madrugada (20:00 - 05:20)
+        nightMix = 1.0;
+      } else if (hour >= 5.33 && hour < 7.0) {
+        // Amanecer / Dawn (05:20 - 07:00): transición suave de noche a día
+        const t = (hour - 5.33) / (7.0 - 5.33);
+        const smoothT = t * t * (3 - 2 * t);
+        nightMix = 1.0 - smoothT;
+        dawnMix = Math.sin(t * Math.PI);
+      } else if (hour >= 7.0 && hour < 16.5) {
+        // Día completo (07:00 - 16:30)
+        nightMix = 0.0;
+      } else if (hour >= 16.5 && hour < 20.0) {
+        // Tarde y ocaso (16:30 - 20:00): transición gradual de día a noche
+        const t = (hour - 16.5) / (20.0 - 16.5);
+        const smoothT = t * t * (3 - 2 * t);
+        nightMix = smoothT;
+        sunsetMix = Math.sin(t * Math.PI);
+      }
+
+      // Potencia de las luces de la ciudad (farolas, ventanas cálidas de edificios, coches, furgoneta)
+      const lampPower = Math.min(1, Math.max(0, nightMix * 1.1 + sunsetMix * 0.42));
+
+      // Sincronizar materiales emisivos de iluminación nocturna de la vía pública y vehículos
+      if (world.lampGlowMat) {
+        world.lampGlowMat.emissiveIntensity = THREE.MathUtils.lerp(0.05, 3.8, lampPower);
+      }
+      if (world.lampPoolMat) {
+        world.lampPoolMat.opacity = THREE.MathUtils.lerp(0.0, 0.85, lampPower);
+      }
+      if (world.warmWindowMat) {
+        world.warmWindowMat.emissiveIntensity = THREE.MathUtils.lerp(0.06, 1.85, lampPower);
+      }
+      if (world.vehicleHeadlightMat) {
+        world.vehicleHeadlightMat.emissiveIntensity = THREE.MathUtils.lerp(0.08, 3.4, lampPower);
+      }
+      if (world.vehicleHeadlightBeamMat) {
+        world.vehicleHeadlightBeamMat.opacity = THREE.MathUtils.lerp(0.0, 0.82, lampPower);
+      }
+      if (world.vehicleTaillightMat) {
+        world.vehicleTaillightMat.emissiveIntensity = THREE.MathUtils.lerp(0.08, 2.8, lampPower);
+      }
+
+      // Tráfico animado de vehículos retro en la calzada
+      if (world.updateTraffic) {
+        world.updateTraffic(rawDt, sim.speed);
+      }
+
+      // Color de cielo y niebla modulados por la hora
+      setLivelyColor(_skyDayColor, cityTheme.skyHex, 0.14, 0.02);
+      _skyTargetColor.copy(_skyDayColor);
+      if (sunsetMix > 0.001) {
+        _skyTargetColor.lerp(_sunsetSkyColor, sunsetMix * 0.85);
+      }
+      if (dawnMix > 0.001) {
+        _skyTargetColor.lerp(_dawnSkyColor, dawnMix * 0.82);
+      }
+      if (nightMix > 0.001) {
+        _skyTargetColor.lerp(_nightSkyColor, nightMix);
+      }
+
       if (scene.background instanceof THREE.Color) {
-        setLivelyColor(_targetColor, cityTheme.skyHex, 0.14, 0.02);
-        scene.background.lerp(_targetColor, blend);
+        scene.background.lerp(_skyTargetColor, blend);
       }
       if (scene.fog instanceof THREE.FogExp2) {
-        setLivelyColor(_targetColor, cityTheme.skyHex, 0.14, 0.02);
-        scene.fog.color.lerp(_targetColor, blend);
-        scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, cityTheme.fogDensity * 0.9, blend);
+        scene.fog.color.lerp(_skyTargetColor, blend);
+        const targetFogDensity = cityTheme.fogDensity * (0.9 + nightMix * 0.35);
+        scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, targetFogDensity, blend);
       }
-      setLivelyColor(_targetColor, cityTheme.plasterHex, 0.08, 0.02);
-      world.plasterMat.color.lerp(_targetColor, blend);
+      // Color de pared elegido por el jugador (15 pinturas con aplicación instantánea)
+      const wallCfg = getWallColorConfig(sim.wallColorId);
+      if (lastAppliedWallColor !== wallCfg.id) {
+        lastAppliedWallColor = wallCfg.id;
+        world.plasterMat.color.setHex(wallCfg.hexNum);
+      }
       // Mantener la textura de ladrillo artesanal viva y luminosa mezclando suavemente el tinte regional
       setLivelyColor(_targetColor, cityTheme.brickHex, 0.18, 0.08);
       _targetColor.lerp(_whiteColor, 0.52);
@@ -1059,6 +1978,10 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       world.pastelRoofMat.color.lerp(_targetColor, blend);
       setLivelyColor(_targetColor, cityTheme.roofAltHex, 0.16, 0.03);
       world.pastelSlateRoofMat.color.lerp(_targetColor, blend);
+      setLivelyColor(_targetColor, cityTheme.roofAltHex, 0.28, -0.06);
+      world.cityShutterMat.color.lerp(_targetColor, blend);
+      setLivelyColor(_targetColor, cityTheme.plasterHex, 0.08, 0.05);
+      world.cityTrimMat.color.lerp(_targetColor, blend);
       setLivelyColor(_targetColor, cityTheme.foliageHex, 0.24, 0.04);
       world.treeCrownMat.color.lerp(_targetColor, blend);
       for (let mIdx = 0; mIdx < world.neighborWallMats.length; mIdx++) {
@@ -1070,21 +1993,45 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         );
         world.neighborWallMats[mIdx].color.lerp(_targetColor, blend);
       }
-      setLivelyColor(_targetColor, cityTheme.sunHex, 0.1, 0.01);
-      keyLight.color.lerp(_targetColor, blend);
-      keyLight.intensity = THREE.MathUtils.lerp(
-        keyLight.intensity,
-        Math.min(2.25, cityTheme.sunIntensity * 1.12),
-        blend,
-      );
-      setLivelyColor(_targetColor, cityTheme.hemiSkyHex, 0.14, 0.02);
-      hemiLight.color.lerp(_targetColor, blend);
-      setLivelyColor(_targetColor, cityTheme.hemiGroundHex, 0.16, 0.04);
-      hemiLight.groundColor.lerp(_targetColor, blend);
 
+      // Luz solar / lunar (Key Light)
+      setLivelyColor(_sunTargetColor, cityTheme.sunHex, 0.1, 0.01);
+      if (sunsetMix > 0.001) {
+        _sunTargetColor.lerp(_sunsetSunColor, sunsetMix * 0.8);
+      }
+      if (dawnMix > 0.001) {
+        _sunTargetColor.lerp(_dawnSunColor, dawnMix * 0.7);
+      }
+      if (nightMix > 0.001) {
+        _sunTargetColor.lerp(_nightMoonColor, nightMix);
+      }
+      keyLight.color.lerp(_sunTargetColor, blend);
+      const daySunIntensity = Math.min(2.25, cityTheme.sunIntensity * 1.12);
+      const nightMoonIntensity = 0.32;
+      const targetSunIntensity = THREE.MathUtils.lerp(daySunIntensity, nightMoonIntensity, nightMix);
+      keyLight.intensity = THREE.MathUtils.lerp(keyLight.intensity, targetSunIntensity, blend);
+
+      // Luz ambiental hemisférica (cielo y suelo)
+      setLivelyColor(_hemiSkyTargetColor, cityTheme.hemiSkyHex, 0.14, 0.02);
+      setLivelyColor(_hemiGroundTargetColor, cityTheme.hemiGroundHex, 0.16, 0.04);
+      if (nightMix > 0.001) {
+        _hemiSkyTargetColor.lerp(_nightHemiSkyColor, nightMix);
+        _hemiGroundTargetColor.lerp(_nightHemiGroundColor, nightMix);
+      }
+      hemiLight.color.lerp(_hemiSkyTargetColor, blend);
+      hemiLight.groundColor.lerp(_hemiGroundTargetColor, blend);
+      const baseHemi = graphicsSettingsRef.current.quality === 'low' ? 1.18 : 0.98;
+      const targetHemiIntensity = THREE.MathUtils.lerp(baseHemi, 0.30, nightMix);
+      hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, targetHemiIntensity, blend);
+
+      if (rimLight) {
+        const targetRimIntensity = THREE.MathUtils.lerp(0.85, 0.22, nightMix);
+        rimLight.intensity = THREE.MathUtils.lerp(rimLight.intensity, targetRimIntensity, blend);
+      }
+
+      const particlesOn = graphicsSettingsRef.current.particlesEnabled;
       if (activeWeather !== cityTheme.weather) {
         activeWeather = cityTheme.weather;
-        weatherPoints.visible = activeWeather !== 'clear';
         if (activeWeather === 'petals') {
           weatherMat.color.setHex(0xffc2d4);
           weatherMat.size = 0.28;
@@ -1103,12 +2050,13 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           weatherMat.opacity = 0.55;
         }
       }
+      weatherPoints.visible = particlesOn && activeWeather !== 'clear';
 
       if (weatherPoints.visible) {
         const posAttr = weatherGeo.getAttribute('position') as THREE.BufferAttribute;
         const arr = posAttr.array as Float32Array;
         const timeSec = now * 0.001;
-        for (let i = 0; i < WEATHER_COUNT; i++) {
+        for (let i = 0; i < activeWeatherCount; i++) {
           const i3 = i * 3;
           const seed = weatherSeeds[i];
           if (activeWeather === 'rain') {
@@ -1143,13 +2091,18 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         posAttr.needsUpdate = true;
       }
 
-      // A) Hornos y brasas
-      const oven0Busy = sim.activeBatches.some((b) => b.ovenIndex === 0);
-      const oven1Busy = sim.activeBatches.some((b) => b.ovenIndex === 1);
+      // A) Hornos y brasas (soporta de 1 a 4 Hornos Artesanales unificados)
+      const anyOvenBusy = sim.activeBatches.length > 0;
       const pulse = 0.8 + Math.sin(now * 0.008) * 0.25;
-      world.ovenEmbers[0].emissiveIntensity = oven0Busy ? 1.75 * pulse : 0.28;
-      world.ovenEmbers[1].emissiveIntensity = oven1Busy ? 1.75 * pulse : 0.28;
-      ovenGlowLight.intensity = oven0Busy || oven1Busy ? 2.45 * pulse : 0.75;
+      const emberBoost = 1 + nightMix * 0.35;
+      if (world.ovenEmbers[0]) {
+        world.ovenEmbers[0].emissiveIntensity = (anyOvenBusy ? 1.75 * pulse : 0.28) * emberBoost;
+      }
+      if (world.ovenEmbers[1]) {
+        world.ovenEmbers[1].emissiveIntensity = (anyOvenBusy ? 1.75 * pulse : 0.28) * emberBoost;
+      }
+      const baseOvenIntensity = anyOvenBusy ? 2.45 * pulse : 0.75;
+      ovenGlowLight.intensity = baseOvenIntensity * THREE.MathUtils.lerp(1.0, 1.35, nightMix);
 
       world.ovenUpperDecks.forEach((deck) => {
         deck.visible = sim.upgrades.ovenSpeed >= 2;
@@ -1158,21 +2111,16 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       // Vapor blanco suave saliendo de cada horno activo mientras hornea un lote
       if (phaseRef.current === 'playing' && sim.speed > 0) {
         const steamStep = rawDt * Math.min(2.0, 0.8 + sim.speed * 0.4);
-        if (oven0Busy) {
+        if (anyOvenBusy) {
           steamAccum0 += steamStep;
           if (steamAccum0 >= 0.22) {
             steamAccum0 = 0;
-            emitOvenSteam(0);
+            for (let bIdx = 0; bIdx < sim.activeBatches.length; bIdx++) {
+              emitOvenSteam(sim.activeBatches[bIdx].ovenIndex);
+            }
           }
         }
-        if (oven1Busy) {
-          steamAccum1 += steamStep;
-          if (steamAccum1 >= 0.22) {
-            steamAccum1 = 0;
-            emitOvenSteam(1);
-          }
-        }
-      } else if (curPhase === 'title') {
+      } else if (curPhase === 'title' || curPhase === 'naming') {
         // Vapor acogedor y espaciado en la portada para dar vida al horno
         titleSteamAccum += rawDt;
         if (titleSteamAccum >= 0.78) {
@@ -1200,38 +2148,85 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         s.visible = idx < visibleSacks;
       });
 
-      // D) Cartel luminoso Abierto / Cerrado y parpadeo cálido suave de marquesina
+      // D) Cartel luminoso Abierto / Cerrado, marquesina y letrero personalizado del local
+      const desiredSignKey = `${sim.bakeryName}::${langRef.current}`;
+      if (desiredSignKey !== lastRenderedSignKey) {
+        lastRenderedSignKey = desiredSignKey;
+        world.updateBakerySignName(sim.bakeryName, langRef.current);
+      }
       const openHex = sim.isOpen ? 0x16b97c : 0xe54842;
       world.openSignMat.color.setHex(openHex);
-      world.openSignMat.emissive.setHex(openHex);
-      world.marqueeBulbMat.emissiveIntensity = 1.48 + Math.sin(nowSec * 3.4) * 0.22;
-      interiorWarmLight.intensity = sim.isOpen ? 2.35 : 1.35;
-      vitrineGlowLight.intensity = sim.isOpen ? 1.65 : 0.85;
+      const marqueeNightBoost = THREE.MathUtils.lerp(1.0, 1.35, lampPower);
+      world.marqueeBulbMat.emissiveIntensity = (1.48 + Math.sin(nowSec * 3.4) * 0.22) * marqueeNightBoost;
+      const interiorNightBoost = THREE.MathUtils.lerp(1.0, 1.38, nightMix);
+      interiorWarmLight.intensity = (sim.isOpen ? 2.55 : 1.45) * interiorNightBoost;
+      vitrineGlowLight.intensity = (sim.isOpen ? 1.85 : 0.95) * interiorNightBoost;
+      interiorWarmLight.color.setHex(nightMix > 0.35 ? 0xffdfaa : 0xffe9c8);
 
-      // E) Mesas café adicionales y decoraciones 3D de Tienda Dorada
-      world.extraTables.forEach((tbl, idx) => {
-        tbl.visible = sim.upgrades.cafeSeating >= idx + 2;
-      });
+      // E) Arco floral (fachada) y sincronización unificada de TODOS los objetos movibles de la panadería
       world.decorFloralArch.visible = sim.unlockedRewards.has('decorFloralArch');
-      world.decorBrassLamp.visible = sim.unlockedRewards.has('decorBrassLamp');
-      world.decorGoldenMonument.visible = sim.unlockedRewards.has('decorGoldenMonument');
 
-      // E2) Todos los objetos, adornos y maquinaria 3D de la Tienda sincronizados en cuadrícula
-      for (let i = 0; i < ALL_SHOP_ITEM_IDS.length; i++) {
-        const id = ALL_SHOP_ITEM_IDS[i];
-        const grp = world.shopItemGroups[id];
+      for (let i = 0; i < ALL_MOVABLE_IDS.length; i++) {
+        const id = ALL_MOVABLE_IDS[i];
         const isDraftItem = activeDraft !== null && activeDraft.itemId === id;
-        const isOwned = sim.ownedShopItems.has(id);
-        grp.visible = isOwned || isDraftItem;
+        const isActive = sim.isMovableObjectActive(id);
+        let grp = world.movableGroups[id];
+        if (!grp && (isActive || isDraftItem)) {
+          const baseId = getBaseMovableId(id);
+          const baseGroup = world.movableGroups[baseId];
+          if (baseGroup) {
+            grp = baseGroup.clone(true);
+            grp.traverse((child) => {
+              child.userData = {
+                ...child.userData,
+                movableId: id,
+                ...(isShopItemId(id) ? { shopItemId: id } : {}),
+              };
+            });
+            world.movableGroups[id] = grp;
+            world.movableClickTargets.push(grp);
+            if (isShopItemId(id)) {
+              world.shopItemClickTargets.push(grp);
+            }
+            scene.add(grp);
+          }
+        }
+        if (!grp) continue;
+        grp.visible = isActive || isDraftItem;
         if (!grp.visible) continue;
 
-        const tf = isDraftItem
-          ? activeDraft
-          : sim.placedItems[id] ?? DEFAULT_SHOP_ITEM_PLACEMENTS[id];
-        const liftY = isDraftItem ? 0.13 + Math.sin(nowSec * 6.0) * 0.035 : 0.07;
-        grp.position.set(tf.gx, liftY, tf.gz);
-        grp.rotation.y = tf.rotSteps * (Math.PI / 2);
+        const tf = isDraftItem ? activeDraft : sim.getMovablePlacement(id);
+        const worldCenter = getObjectWorldCenter(id, tf);
+        let baseY =
+          isShopItemId(id) ||
+          id === 'station_plant_a' ||
+          id === 'station_plant_b' ||
+          id === 'station_plant_c' ||
+          id === 'decorBrassLamp' ||
+          id === 'decorGoldenMonument'
+            ? 0.07
+            : 0.04;
+        if (isTabletopMovable(id)) {
+          const parentTableId =
+            sim.findTableSurfaceAtCell(tf.gx, tf.gz, id) ?? tf.parentTableId ?? null;
+          const surfaceY = parentTableId
+            ? getTableSurfaceHeight(parentTableId)
+            : (tf.surfaceY ?? 0.78);
+          baseY = surfaceY + 0.01;
+        }
+        const liftY = isDraftItem ? baseY + 0.09 + Math.sin(nowSec * 6.0) * 0.035 : baseY;
+        grp.position.set(worldCenter.x, liftY, worldCenter.z);
+        grp.rotation.y = worldCenter.rotY;
       }
+
+      // Actualizar luces focales de hornos y vitrinas siguiendo sus posiciones actuales
+      const oven0Pos = sim.getOvenWorldPos(0);
+      ovenGlowLight.position.set(oven0Pos.x + 1.1, 1.65, oven0Pos.z + 0.8);
+      const disp0Center = getObjectWorldCenter(
+        'machArtisanDisplay',
+        sim.getMovablePlacement('machArtisanDisplay'),
+      );
+      vitrineGlowLight.position.set(disp0Center.x + 0.8, 2.0, disp0Center.z + 0.15);
 
       if (world.machineDoughMixer.visible && sim.speed > 0) {
         world.machineDoughHook.rotation.y += rawDt * 4.2 * sim.speed;
@@ -1243,22 +2238,134 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       // F) Personal 3D (Maestro Panadero & PanBot)
       world.bakerGroup.visible = sim.staff.bakerActive;
       if (sim.staff.bakerActive) {
-        world.bakerGroup.position.set(sim.staff.bakerX, 0, sim.staff.bakerZ);
-        world.bakerGroup.rotation.y = sim.staff.bakerRotY;
-        const swing = Math.sin(sim.staff.bakerWalkPhase) * 0.32;
-        world.bakerLeftLeg.rotation.x = swing;
-        world.bakerRightLeg.rotation.x = -swing;
+        const bakerSitting = sim.staff.bakerTask === 'sitting';
+        const bakerTargetY = bakerSitting ? -0.14 : 0;
+        world.bakerGroup.position.x = sim.staff.bakerX;
+        world.bakerGroup.position.y = THREE.MathUtils.damp(
+          world.bakerGroup.position.y,
+          bakerTargetY,
+          10,
+          rawDt,
+        );
+        world.bakerGroup.position.z = sim.staff.bakerZ;
+        world.bakerGroup.rotation.y = dampAngle(
+          world.bakerGroup.rotation.y,
+          sim.staff.bakerRotY,
+          10,
+          rawDt,
+        );
+        if (bakerSitting) {
+          world.bakerLeftLeg.rotation.x = THREE.MathUtils.damp(
+            world.bakerLeftLeg.rotation.x,
+            -1.22,
+            10,
+            rawDt,
+          );
+          world.bakerRightLeg.rotation.x = THREE.MathUtils.damp(
+            world.bakerRightLeg.rotation.x,
+            -1.22,
+            10,
+            rawDt,
+          );
+        } else {
+          const swing =
+            sim.staff.bakerTask === 'idle'
+              ? 0
+              : Math.sin(sim.staff.bakerWalkPhase) * 0.32;
+          world.bakerLeftLeg.rotation.x = THREE.MathUtils.damp(
+            world.bakerLeftLeg.rotation.x,
+            swing,
+            10,
+            rawDt,
+          );
+          world.bakerRightLeg.rotation.x = THREE.MathUtils.damp(
+            world.bakerRightLeg.rotation.x,
+            -swing,
+            10,
+            rawDt,
+          );
+        }
       }
 
       world.panBotGroup.visible = sim.staff.cashierActive;
       if (sim.staff.cashierActive) {
-        world.panBotGroup.position.y = Math.sin(sim.staff.cashierBobPhase) * 0.04;
-        world.panBotAntennaTip.color.setHex(sim.staff.cashierWorking ? 0xf59e0b : 0x38bdf8);
-        world.panBotAntennaTip.emissive.setHex(sim.staff.cashierWorking ? 0xf59e0b : 0x38bdf8);
+        const bobAmp = sim.staff.cashierTask === 'delivering' ? 0.065 : 0.035;
+        world.panBotGroup.position.set(
+          sim.staff.cashierX,
+          Math.abs(Math.sin(sim.staff.cashierBobPhase)) * bobAmp,
+          sim.staff.cashierZ,
+        );
+        world.panBotGroup.rotation.y = dampAngle(
+          world.panBotGroup.rotation.y,
+          sim.staff.cashierRotY,
+          10,
+          rawDt,
+        );
+        const workingHex =
+          sim.staff.cashierTask === 'delivering'
+            ? 0x10b981
+            : sim.staff.cashierWorking
+              ? 0xf59e0b
+              : 0x38bdf8;
+        world.panBotAntennaTip.color.setHex(workingHex);
+        world.panBotAntennaTip.emissive.setHex(workingHex);
+      }
+
+      // Velador / Guardia Nocturno NPC (patrulla visible 21:00–05:00 o al interceptar ladrón)
+      world.nightGuardGroup.visible = sim.staff.guardActive && sim.staff.guardOnDuty;
+      if (world.nightGuardGroup.visible) {
+        world.nightGuardGroup.position.set(sim.staff.guardX, 0, sim.staff.guardZ);
+        world.nightGuardGroup.rotation.y = dampAngle(
+          world.nightGuardGroup.rotation.y,
+          sim.staff.guardRotY,
+          12,
+          rawDt,
+        );
+        const gSwing =
+          sim.staff.guardTask === 'idle'
+            ? 0
+            : Math.sin(sim.staff.guardWalkPhase) * (sim.staff.guardTask === 'intercepting' ? 0.55 : 0.34);
+        world.nightGuardLeftLeg.rotation.x = THREE.MathUtils.damp(
+          world.nightGuardLeftLeg.rotation.x,
+          gSwing,
+          10,
+          rawDt,
+        );
+        world.nightGuardRightLeg.rotation.x = THREE.MathUtils.damp(
+          world.nightGuardRightLeg.rotation.x,
+          -gSwing,
+          10,
+          rawDt,
+        );
+        const isAlert = sim.staff.guardTask === 'intercepting';
+        world.nightGuardFlashlightMat.emissive.setHex(isAlert ? 0xf97316 : 0xfde047);
+        world.nightGuardFlashlightMat.emissiveIntensity = isAlert ? 2.2 : 1.3;
+      }
+
+      // Ladrón nocturno 3D (visible mientras intenta robar)
+      const activeThief = sim.activeThief;
+      world.thiefGroup.visible = Boolean(activeThief && activeThief.state === 'stealing');
+      if (world.thiefGroup.visible && activeThief) {
+        const tdx = activeThief.targetX - activeThief.x;
+        const tdz = activeThief.targetZ - activeThief.z;
+        world.thiefGroup.position.set(activeThief.x, 0, activeThief.z);
+        if (Math.hypot(tdx, tdz) > 0.1) {
+          world.thiefGroup.rotation.y = dampAngle(
+            world.thiefGroup.rotation.y,
+            Math.atan2(tdx, tdz),
+            10,
+            rawDt,
+          );
+        }
+        const tSwing = Math.sin(nowSec * 9) * 0.42;
+        world.thiefLeftLeg.rotation.x = tSwing;
+        world.thiefRightLeg.rotation.x = -tSwing;
       }
 
       // G) Sincronizar clientes 3D activos con animaciones articuladas suaves y bolsa de pan al salir
       const activeIds = new Set<string>();
+      const showGameplayCustomers = curPhase !== 'title' && curPhase !== 'naming';
+      const hideFloatingOverlays = curPhase !== 'playing' || hasModalOpenRef.current;
       sim.customers.forEach((c) => {
         activeIds.add(c.id);
         let rig = customerRigs.get(c.id);
@@ -1269,15 +2376,18 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           scene.add(rig.group);
           customerRigs.set(c.id, rig);
         }
+        rig.group.visible = showGameplayCustomers;
+        if (!showGameplayCustomers) return;
 
-        const isSitting = c.state === 'sitting';
-        const targetY = isSitting ? -0.14 : 0;
+        const hasPendingPath = Boolean(c.path && c.path.length > 1);
+        const distToTarget = hasPendingPath ? 999 : Math.hypot(c.targetX - c.x, c.targetZ - c.z);
+        const isSitting = c.state === 'sitting' && distToTarget <= 0.24;
+        const targetY = isSitting ? (c.seatYOffset ?? -0.14) : 0;
         rig.group.position.x = c.x;
         rig.group.position.y = THREE.MathUtils.damp(rig.group.position.y, targetY, 10, rawDt);
         rig.group.position.z = c.z;
         rig.group.rotation.y = dampAngle(rig.group.rotation.y, c.rotY, 10, rawDt);
 
-        const distToTarget = Math.hypot(c.targetX - c.x, c.targetZ - c.z);
         const isMoving = distToTarget > 0.14 && !isSitting;
         const isPayingAtCounter = c.state === 'paying' && distToTarget <= 0.16;
         const isWaitingInQueue = c.state === 'queuing' && !isMoving;
@@ -1292,8 +2402,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         const strideBounce = Math.abs(Math.sin(c.walkPhase)) * 0.042 * rig.walkAmp;
         const idleBreath = Math.sin(nowSec * 2.6 + rig.animSeed) * 0.01;
 
-        rig.carriedBread.visible = holdsUnpackedBread;
-        rig.bakeryBag.visible = hasPaidBag;
+        rig.carriedBread.visible = holdsUnpackedBread || (isSitting && !c.waitingForBake);
+        rig.bakeryBag.visible = hasPaidBag && !isSitting;
 
         // Piernas: caminata suave desde la cadera, postura sentada o golpecito impaciente
         if (isSitting) {
@@ -1307,8 +2417,14 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           rig.rightLeg.rotation.x = -stride * 0.5;
         }
 
-        // Brazos: balanceo natural al caminar, sosteniendo pan o llevando bolsa kraft
-        if (holdsUnpackedBread) {
+        // Brazos: balanceo natural al caminar, degustando sentado, sosteniendo pan o llevando bolsa kraft
+        if (isSitting) {
+          const eatMotion = c.waitingForBake
+            ? -0.35 + Math.sin(nowSec * 2.2 + rig.animSeed) * 0.05
+            : -0.78 + Math.sin(nowSec * 4.2 + rig.animSeed) * 0.12;
+          rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -0.42, 9, rawDt);
+          rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, eatMotion, 9, rawDt);
+        } else if (holdsUnpackedBread) {
           const carryAngle = -0.68 + Math.sin(nowSec * 3.5 + rig.animSeed) * 0.04;
           rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, carryAngle, 9, rawDt);
           rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, carryAngle, 9, rawDt);
@@ -1325,14 +2441,14 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, stride * 0.38, 10, rawDt);
         }
 
-        // Cabeza y torso expresivos según estado (pagando, mirando vitrina, esperando o caminando)
+        // Cabeza y torso expresivos según estado (pagando, sentado degustando, mirando vitrina, esperando o caminando)
         let targetHeadY = 0;
         let targetHeadX = 0;
         let extraBodyY = 0;
         let targetBodyZ = stride * 0.04;
 
         if (isPayingAtCounter) {
-          rig.payBadge.visible = true;
+          rig.payBadge.visible = !hideFloatingOverlays;
           rig.payBadge.rotation.y += rawDt * 4.5;
           const pulse = 1 + Math.sin(now * 0.012) * 0.14;
           rig.payBadge.scale.setScalar(pulse);
@@ -1342,7 +2458,12 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           targetBodyZ = Math.sin(nowSec * 3.2 + rig.animSeed) * 0.03;
         } else {
           rig.payBadge.visible = false;
-          if (isBrowsing) {
+          if (isSitting) {
+            targetHeadX = c.waitingForBake
+              ? Math.sin(nowSec * 1.8 + rig.animSeed) * 0.06
+              : 0.08 + Math.sin(nowSec * 4.2 + rig.animSeed) * 0.07;
+            targetHeadY = Math.sin(nowSec * 1.5 + rig.animSeed) * 0.16;
+          } else if (isBrowsing) {
             targetHeadY = Math.sin(nowSec * 2.3 + rig.animSeed) * 0.32;
             targetHeadX = 0.14;
           } else if (isWaitingInQueue) {
@@ -1362,28 +2483,100 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         rig.headGroup.rotation.x = THREE.MathUtils.damp(rig.headGroup.rotation.x, targetHeadX, 7, rawDt);
 
         if (rig.vipStar) {
-          rig.vipStar.rotation.y += rawDt * 2.4;
+          rig.vipStar.visible = !hideFloatingOverlays;
+          if (!hideFloatingOverlays) {
+            rig.vipStar.rotation.y += rawDt * 2.4;
+          }
         }
 
-        if (c.mood === 'impatient') {
-          rig.moodBadge.visible = true;
-          rig.moodMat.color.setHex(0xf59e0b);
-          rig.moodBadge.rotation.y += rawDt * 3;
-        } else if (c.mood === 'angry') {
-          rig.moodBadge.visible = true;
-          rig.moodMat.color.setHex(0xdc2626);
-          rig.moodBadge.rotation.y += rawDt * 4;
-        } else {
-          rig.moodBadge.visible = false;
+        if (rig.vipBadge) {
+          rig.vipBadge.visible = !hideFloatingOverlays;
+          if (!hideFloatingOverlays) {
+            rig.vipBadge.position.y = 2.58 + Math.sin(nowSec * 3.4 + rig.animSeed) * 0.045;
+          }
         }
+
+        // Indicador ligero de paciencia sobre clientes con pedido activo (browsing / queuing / paying)
+        const showPatienceBar =
+          !hideFloatingOverlays &&
+          (c.state === 'browsing' || c.state === 'queuing' || c.state === 'paying');
+        if (showPatienceBar) {
+          const patienceRatio = Math.max(
+            0,
+            Math.min(1, 1 - c.waitTimer / Math.max(1, c.maxPatience)),
+          );
+          rig.patienceGroup.visible = true;
+          _invQuat.copy(rig.group.quaternion).invert();
+          rig.patienceGroup.quaternion.copy(_invQuat).multiply(camera.quaternion);
+          const barScale = Math.max(0.02, patienceRatio);
+          rig.patienceFill.scale.x = barScale;
+          rig.patienceFill.position.x = -(1 - barScale) * 0.25;
+          if (patienceRatio >= 0.52) {
+            rig.patienceFillMat.color.setHex(0x22c55e);
+          } else if (patienceRatio >= 0.28) {
+            rig.patienceFillMat.color.setHex(0xf59e0b);
+          } else {
+            rig.patienceFillMat.color.setHex(0xef4444);
+          }
+        } else {
+          rig.patienceGroup.visible = false;
+        }
+
+        // Burbuja ligera de reacción compartida sobre la cabeza (sin crear texturas por NPC)
+        const activeReaction: CustomerReaction | null =
+          c.reaction ??
+          (c.mood === 'angry'
+            ? 'angry'
+            : c.mood === 'impatient' && showPatienceBar
+              ? 'impatient'
+              : showPatienceBar
+                ? 'order'
+                : null);
+
+        if (!hideFloatingOverlays && activeReaction && !isPayingAtCounter) {
+          if (rig.reactionKind !== activeReaction) {
+            rig.reactionBubble.material = reactionMaterials[activeReaction];
+            rig.reactionKind = activeReaction;
+          }
+          rig.reactionBubble.visible = true;
+          const baseBubbleY = c.tier === 'regular' ? 1.84 : 2.22;
+          const bob = Math.sin(nowSec * 4.2 + rig.animSeed) * 0.032;
+          rig.reactionBubble.position.y = baseBubbleY + bob;
+          const bubbleScale =
+            activeReaction === 'celebrate' || activeReaction === 'returning' ? 0.48 : 0.42;
+          rig.reactionBubble.scale.set(bubbleScale, bubbleScale, 1);
+        } else {
+          rig.reactionBubble.visible = false;
+        }
+
+        // Ocultar rombo redundante cuando se muestra la burbuja limpia de reacción
+        rig.moodBadge.visible = false;
       });
 
       customerRigs.forEach((rig, id) => {
         if (!activeIds.has(id)) {
+          disposeCustomerRig(rig);
           scene.remove(rig.group);
           customerRigs.delete(id);
         }
       });
+
+      // G2) Sincronizar piscina ligera de repartidores 3D en zona de estacionamiento
+      for (let i = 0; i < deliveryPool.length; i++) {
+        const rig = deliveryPool[i];
+        const rider =
+          curPhase === 'playing' && sim.parkingUnlocked ? sim.deliveryRiders[i] : undefined;
+        if (!rider) {
+          rig.group.visible = false;
+          continue;
+        }
+        rig.group.visible = true;
+        rig.group.position.set(rider.x, 0.02, rider.z);
+        rig.group.rotation.y = dampAngle(rig.group.rotation.y, rider.rotY, 12, rawDt);
+        rig.frontWheel.rotation.x = rider.wheelPhase;
+        rig.rearWheel.rotation.x = rider.wheelPhase;
+        rig.cargoBox.visible = rider.phase === 'leaving';
+      }
 
       // H) Consumir eventos pendientes de simulación para sprites flotantes y monedas voladoras
       const curLang = langRef.current;
@@ -1394,9 +2587,10 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       while (sim.pendingEvents.length > 0) {
         const evt = sim.pendingEvents.shift()!;
         if (evt.type === 'sale' && evt.amount !== undefined) {
+          const isFeaturedSale = evt.eventKey === 'featured_sale';
           spawnFloatingBadge(
-            `+€${evt.amount.toFixed(2)}`,
-            '#0f9f67',
+            isFeaturedSale ? `+$${evt.amount.toFixed(2)} ★+35%` : `+$${evt.amount.toFixed(2)}`,
+            isFeaturedSale ? '#d97706' : '#0f9f67',
             '#fffdf7',
             evt.x,
             evt.y,
@@ -1414,9 +2608,10 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             });
           }
         } else if (evt.type === 'tip' && evt.amount !== undefined) {
+          const tipPrefix = evt.eventKey === 'fast_tip' ? tViewport.fastTip : tViewport.tip;
           spawnFloatingBadge(
-            `${tViewport.tip} +€${evt.amount.toFixed(2)}`,
-            '#d97706',
+            `${tipPrefix} +$${evt.amount.toFixed(2)}`,
+            evt.eventKey === 'fast_tip' ? '#059669' : '#d97706',
             '#fffdf5',
             evt.x,
             evt.y,
@@ -1441,7 +2636,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
               ? `+${count} ${getProductText(pid, curLang).shortName}`
               : evt.label ?? '';
           if (bakeLabel) {
-            spawnFloatingBadge(bakeLabel, '#eb6e24', '#fffcf5', evt.x, evt.y, evt.z);
+            spawnFloatingBadge(bakeLabel, '#eb6e24', '#fffcf5', evt.x, evt.y, evt.z, false);
           }
         } else if (evt.type === 'angry') {
           const angryLabel =
@@ -1456,7 +2651,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             spawnFloatingBadge(angryLabel, '#dc2626', '#fff5f5', evt.x, evt.y, evt.z);
           }
         } else if (evt.type === 'restock' && evt.label) {
-          spawnFloatingBadge(evt.label, '#0d9488', '#f0fdfa', evt.x, evt.y, evt.z);
+          spawnFloatingBadge(evt.label, '#0d9488', '#f0fdfa', evt.x, evt.y, evt.z, false);
         } else if (evt.type === 'vip_ticket') {
           const tickets = Number(evt.eventParams?.tickets ?? evt.amount ?? 1);
           const ticketLabel = `+${tickets} ${tickets > 1 ? tCommon.ticketPlural : tCommon.ticketSingular}`;
@@ -1472,11 +2667,12 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         }
       }
 
-      // Actualizar sprites flotantes y vapor
+      // Actualizar sprites flotantes y vapor (ocultar badges flotantes al abrir cualquier modal)
       for (let i = floatingSprites.length - 1; i >= 0; i--) {
         const fs = floatingSprites[i];
         fs.age += rawDt;
         fs.sprite.position.y += fs.vy * rawDt;
+        fs.sprite.visible = !hideFloatingOverlays;
         fs.sprite.material.opacity = Math.max(0, 1 - fs.age / fs.maxAge);
         if (fs.age >= fs.maxAge) {
           scene.remove(fs.sprite);
@@ -1516,6 +2712,10 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       }
 
       renderer.render(scene, camera);
+      if (!didNotifyReady) {
+        didNotifyReady = true;
+        onReadyRef.current?.();
+      }
 
       if (isSoftwareGl) {
         afterDraw(tick);
@@ -1524,8 +2724,11 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       }
     }
 
+    let didNotifyReady = false;
     if (isSoftwareGl) {
       renderer.render(scene, camera);
+      didNotifyReady = true;
+      onReadyRef.current?.();
       afterDraw(tick);
     } else {
       frameId = requestAnimationFrame(tick);
@@ -1535,25 +2738,43 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      applyGraphicsSettingsRef.current = null;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', cancelActiveDrag);
       window.removeEventListener('resize', handleResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
+      if (keyLight.shadow.map) {
+        keyLight.shadow.map.dispose();
+        keyLight.shadow.map = null;
+      }
       controls.dispose();
       titlePedestrians.forEach((tp) => {
+        disposeCustomerRig(tp.rig);
         scene.remove(tp.rig.group);
-        tp.rig.group.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) {
-            obj.geometry.dispose();
-            if (Array.isArray(obj.material)) {
-              obj.material.forEach((m) => m.dispose());
-            } else {
-              obj.material.dispose();
-            }
-          }
-        });
+      });
+      customerRigs.forEach((rig) => {
+        disposeCustomerRig(rig);
+        scene.remove(rig.group);
+      });
+      customerRigs.clear();
+      deliveryPool.forEach((rig) => {
+        disposeDeliveryRiderRig(rig);
+        scene.remove(rig.group);
+      });
+      floatingSprites.forEach((fs) => {
+        scene.remove(fs.sprite);
+        fs.sprite.material.dispose();
+        fs.tex.dispose();
+      });
+      floatingSprites.length = 0;
+      REACTION_KINDS.forEach((kind) => {
+        reactionMaterials[kind].dispose();
+        reactionTextures[kind].dispose();
       });
       gridTileGeo.dispose();
       gridTileMat.dispose();

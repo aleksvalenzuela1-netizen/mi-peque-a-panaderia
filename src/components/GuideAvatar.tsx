@@ -99,20 +99,7 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
   }, [isOpen]);
 
   if (!isOpen) {
-    return (
-      <div className="pointer-events-none fixed top-14 left-3 z-20">
-        <button
-          type="button"
-          onClick={onOpen}
-          className="pointer-events-auto flex cursor-pointer items-center gap-1.5 rounded-xl border-2 border-[#eca646]/65 bg-[#fffcf5]/95 px-2.5 py-1.5 text-xs font-bold text-[#4a2010] shadow-md transition-colors hover:bg-[#fff2dc]"
-          title={t.buttonTitle}
-          aria-label={t.buttonTitle}
-        >
-          <HelpCircle className="h-3.5 w-3.5 text-[#0d9488]" />
-          <span>{t.button}</span>
-        </button>
-      </div>
-    );
+    return null;
   }
 
   const handleQuickAction = () => {
@@ -126,7 +113,7 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
   };
 
   return (
-    <div className="pointer-events-none fixed top-14 right-3 left-3 z-20 flex items-start justify-start">
+    <div className="pointer-events-none fixed top-10 left-1.5 right-1.5 z-20 flex items-start justify-start">
       <AnimatePresence mode="wait">
         <motion.aside
           key="guide-avatar-card"
@@ -134,7 +121,7 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -8, scale: 0.96 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="pointer-events-auto flex max-w-[368px] items-start gap-2.5 rounded-2xl border-2 border-[#eca646]/70 bg-[#fffcf5]/97 p-3 text-[#361c10] shadow-xl"
+          className="pointer-events-auto flex max-w-[308px] items-start gap-2 rounded-xl border-2 border-[#eca646]/70 bg-[#fffcf5]/97 p-2 text-[#361c10] shadow-lg"
           aria-label={t.buttonTitle}
         >
           <CharacterPortrait
@@ -146,12 +133,12 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
           />
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-1.5">
+            <div className="flex items-start justify-between gap-1">
               <div className="min-w-0">
-                <div className="font-mono-tabular truncate text-[10px] font-bold text-[#0d9488]">
+                <div className="font-mono-tabular truncate text-[9px] font-bold text-[#0d9488]">
                   {current.kicker}
                 </div>
-                <h3 className="truncate text-xs font-bold text-[#361c10] sm:text-sm">
+                <h3 className="truncate text-[11.5px] font-bold text-[#361c10] sm:text-xs">
                   {current.title}
                 </h3>
               </div>
@@ -160,11 +147,11 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
                 <button
                   type="button"
                   onClick={() => playGuideVoice(current.speech)}
-                  className="cursor-pointer rounded-lg p-1 text-[#0d9488] transition-colors hover:bg-[#e6fcf8] hover:text-[#0f766e]"
+                  className="cursor-pointer rounded-md p-0.5 text-[#0d9488] transition-colors hover:bg-[#e6fcf8] hover:text-[#0f766e]"
                   title={text.dialogue.replayAria}
                   aria-label={text.dialogue.replayAria}
                 >
-                  <Volume2 className="h-3.5 w-3.5" />
+                  <Volume2 className="h-3 w-3" />
                 </button>
                 <button
                   type="button"
@@ -172,16 +159,16 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
                     voiceEngine.stopSpeech();
                     onMinimize();
                   }}
-                  className="cursor-pointer rounded-lg p-1 text-[#7a4526] transition-colors hover:bg-[#ffefd4] hover:text-[#361c10]"
+                  className="cursor-pointer rounded-md p-0.5 text-[#7a4526] transition-colors hover:bg-[#ffefd4] hover:text-[#361c10]"
                   title={t.minimizeTitle}
                   aria-label={t.minimizeTitle}
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-3 w-3" />
                 </button>
               </div>
             </div>
 
-            <p className="mt-1.5 text-xs leading-relaxed text-[#5c321a]">
+            <p className="mt-1 text-[11px] leading-snug text-[#5c321a]">
               {current.speech}
             </p>
 
@@ -189,14 +176,14 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
               <button
                 type="button"
                 onClick={handleQuickAction}
-                className="mt-2 cursor-pointer text-[11px] font-bold text-[#0d9488] hover:underline"
+                className="mt-1.5 cursor-pointer text-[10px] font-bold text-[#0d9488] hover:underline"
               >
                 {current.actionLabel} →
               </button>
             )}
 
             {/* Navegación entre los 3 pasos */}
-            <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#ecc38b]/45 pt-2">
+            <div className="mt-2 flex items-center justify-between gap-1.5 border-t border-[#ecc38b]/45 pt-1.5">
               <div className="flex items-center gap-1" aria-hidden="true">
                 {STEP_META.map((item, idx) => (
                   <button

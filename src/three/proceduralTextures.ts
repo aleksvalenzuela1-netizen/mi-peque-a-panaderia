@@ -33,8 +33,8 @@ export function createBakeryTileTexture(maxAnisotropy: number): THREE.CanvasText
 
   const half = size / 2;
   const palette = [
-    ['#fff7e6', '#fae9c8'],
-    ['#f09352', '#e07b3a'],
+    ['#fcf7ec', '#f3ead7'],
+    ['#d7c19e', '#c9af88'],
   ];
 
   for (let y = 0; y < 2; y++) {
@@ -54,22 +54,22 @@ export function createBakeryTileTexture(maxAnisotropy: number): THREE.CanvasText
 
       // Brillo interior sutil de cerámica esmaltada
       ctx.fillStyle = isWarm
-        ? 'rgba(255, 240, 210, 0.14)'
-        : 'rgba(255, 255, 255, 0.25)';
+        ? 'rgba(255, 248, 232, 0.16)'
+        : 'rgba(255, 255, 255, 0.28)';
       ctx.fillRect(x * half + 10, y * half + 10, half - 20, half - 20);
 
       // Marco fino interior del azulejo
       ctx.strokeStyle = isWarm
-        ? 'rgba(130, 56, 20, 0.18)'
-        : 'rgba(212, 168, 112, 0.22)';
+        ? 'rgba(122, 82, 48, 0.16)'
+        : 'rgba(196, 162, 118, 0.22)';
       ctx.lineWidth = 3;
       ctx.strokeRect(x * half + 12, y * half + 12, half - 24, half - 24);
     }
   }
 
   // Juntas de mortero cálido
-  ctx.strokeStyle = 'rgba(116, 72, 42, 0.34)';
-  ctx.lineWidth = 7;
+  ctx.strokeStyle = 'rgba(104, 72, 46, 0.28)';
+  ctx.lineWidth = 6;
   ctx.strokeRect(0, 0, size, size);
   ctx.beginPath();
   ctx.moveTo(half, 0);
@@ -94,11 +94,11 @@ export function createBakeryTileTexture(maxAnisotropy: number): THREE.CanvasText
     ctx.save();
     ctx.translate(dx, dy);
     ctx.rotate(Math.PI / 4);
-    ctx.fillStyle = idx === 0 ? '#18a89a' : '#f4b942';
-    ctx.fillRect(-13, -13, 26, 26);
+    ctx.fillStyle = idx === 0 ? '#18a89a' : '#dfa43a';
+    ctx.fillRect(-11, -11, 22, 22);
     ctx.strokeStyle = '#fff9eb';
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(-13, -13, 26, 26);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-11, -11, 22, 22);
     ctx.restore();
   });
 
@@ -254,7 +254,89 @@ export function createAwningTexture(maxAnisotropy: number): THREE.CanvasTexture 
   return finalizeColorTexture(canvas, 2, 1, maxAnisotropy);
 }
 
-/** Letrero luminoso principal de fachada ("MI PEQUEÑA PANADERÍA") */
+function drawFittedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  centerX: number,
+  centerY: number,
+  maxWidth: number,
+  baseSizePx: number,
+  minSizePx: number,
+  fontTemplate: (sizePx: number) => string,
+): void {
+  let size = baseSizePx;
+  ctx.font = fontTemplate(size);
+  while (size > minSizePx && ctx.measureText(text).width > maxWidth) {
+    size -= 2;
+    ctx.font = fontTemplate(size);
+  }
+  ctx.fillText(text, centerX, centerY, maxWidth);
+}
+
+/** Pinta el letrero luminoso principal de fachada sobre un canvas existente */
+export function paintGlowingSignCanvas(
+  canvas: HTMLCanvasElement,
+  title: string,
+  subtitle: string,
+): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+  bgGrad.addColorStop(0, '#4f1e0c');
+  bgGrad.addColorStop(0.5, '#371307');
+  bgGrad.addColorStop(1, '#260b04');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Marco luminoso doble en dorado miel
+  ctx.strokeStyle = '#ffe066';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(7, 7, w - 14, h - 14);
+  ctx.strokeStyle = 'rgba(255, 236, 172, 0.65)';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(17, 17, w - 34, h - 34);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Resplandor cálido y contorno nítido para máxima legibilidad
+  let titleSize = 42;
+  ctx.font = `bold ${titleSize}px Georgia, serif`;
+  while (titleSize > 22 && ctx.measureText(title).width > w - 56) {
+    titleSize -= 2;
+    ctx.font = `bold ${titleSize}px Georgia, serif`;
+  }
+  ctx.shadowColor = '#ffb72b';
+  ctx.shadowBlur = 12;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#1e0802';
+  ctx.lineWidth = 6;
+  ctx.strokeText(title, w / 2, 56, w - 56);
+  ctx.fillStyle = '#fff8dc';
+  ctx.fillText(title, w / 2, 56, w - 56);
+
+  ctx.shadowBlur = 5;
+  ctx.fillStyle = '#6ef2de';
+  drawFittedText(
+    ctx,
+    subtitle,
+    w / 2,
+    106,
+    w - 64,
+    21,
+    14,
+    (sz) => `bold ${sz}px sans-serif`,
+  );
+
+  ctx.shadowBlur = 0;
+}
+
+/** Letrero luminoso principal de fachada */
 export function createGlowingSignTexture(
   title: string,
   subtitle: string,
@@ -263,45 +345,70 @@ export function createGlowingSignTexture(
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 144;
-  const ctx = canvas.getContext('2d')!;
-
-  const bgGrad = ctx.createLinearGradient(0, 0, 0, 144);
-  bgGrad.addColorStop(0, '#6a2c14');
-  bgGrad.addColorStop(0.5, '#4c1d0c');
-  bgGrad.addColorStop(1, '#391408');
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, 512, 144);
-
-  // Marco luminoso doble en dorado miel
-  ctx.strokeStyle = '#ffd55a';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(8, 8, 496, 128);
-  ctx.strokeStyle = 'rgba(255, 232, 160, 0.55)';
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(18, 18, 476, 108);
-
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  // Resplandor cálido detrás del texto
-  ctx.shadowColor = '#ffb72b';
-  ctx.shadowBlur = 14;
-  ctx.fillStyle = '#fff5d1';
-  ctx.font = 'bold 34px Georgia, serif';
-  ctx.fillText(title, 256, 58);
-
-  ctx.shadowBlur = 6;
-  ctx.fillStyle = '#5eead4';
-  ctx.font = 'bold 20px sans-serif';
-  ctx.fillText(subtitle, 256, 104);
-
-  ctx.shadowBlur = 0;
+  paintGlowingSignCanvas(canvas, title, subtitle);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = maxAnisotropy;
   tex.needsUpdate = true;
   return tex;
+}
+
+/** Pinta el letrero de madera/pizarra interior sobre un canvas existente */
+export function paintChalkboardCanvas(
+  canvas: HTMLCanvasElement,
+  title: string,
+  lines: string[],
+): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, '#1d3632');
+  grad.addColorStop(1, '#142623');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.strokeStyle = '#f8be43';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, w - 14, h - 14);
+
+  ctx.strokeStyle = 'rgba(94, 234, 212, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(20, 20, w - 40, h - 40);
+
+  ctx.fillStyle = '#ffeb99';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  let boardTitleSize = 38;
+  ctx.font = `bold ${boardTitleSize}px Georgia, serif`;
+  while (boardTitleSize > 20 && ctx.measureText(title).width > w - 64) {
+    boardTitleSize -= 2;
+    ctx.font = `bold ${boardTitleSize}px Georgia, serif`;
+  }
+  ctx.strokeStyle = '#0d1a18';
+  ctx.lineWidth = 5;
+  ctx.lineJoin = 'round';
+  ctx.strokeText(title, w / 2, 62, w - 64);
+  ctx.fillText(title, w / 2, 62, w - 64);
+
+  ctx.strokeStyle = '#ff8575';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(76, 80);
+  ctx.lineTo(436, 80);
+  ctx.stroke();
+
+  const lineColors = ['#fffdf7', '#ffe8b8', '#9cf7e9'];
+  ctx.font = '600 24px sans-serif';
+  lines.forEach((line, idx) => {
+    ctx.fillStyle = lineColors[idx % lineColors.length];
+    ctx.fillText(line, w / 2, 122 + idx * 38, w - 68);
+  });
 }
 
 /** Letrero de madera/pizarra para el menú interior con detalles coloridos */
@@ -313,40 +420,7 @@ export function createChalkboardTexture(
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-
-  const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#1d3632');
-  grad.addColorStop(1, '#142623');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 256);
-
-  ctx.strokeStyle = '#f8be43';
-  ctx.lineWidth = 14;
-  ctx.strokeRect(7, 7, 498, 242);
-
-  ctx.strokeStyle = 'rgba(94, 234, 212, 0.35)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(20, 20, 472, 216);
-
-  ctx.fillStyle = '#ffe585';
-  ctx.font = 'bold 34px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(title, 256, 60);
-
-  ctx.strokeStyle = '#ff7b6b';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(82, 78);
-  ctx.lineTo(430, 78);
-  ctx.stroke();
-
-  const lineColors = ['#fffaf0', '#ffe3a8', '#8bf2e2'];
-  ctx.font = '600 24px sans-serif';
-  lines.forEach((line, idx) => {
-    ctx.fillStyle = lineColors[idx % lineColors.length];
-    ctx.fillText(line, 256, 120 + idx * 38);
-  });
+  paintChalkboardCanvas(canvas, title, lines);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -384,7 +458,7 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Textura para sprites flotantes de eventos (+€, Sin stock, +Pan) */
+/** Textura para sprites flotantes de eventos (+$, Sin stock, +Pan) */
 export function createFloatingBadgeTexture(
   text: string,
   bgHex: string,
@@ -424,7 +498,7 @@ export function createStreetTexture(maxAnisotropy: number): THREE.CanvasTexture 
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#65626a';
+  ctx.fillStyle = '#262930';
   ctx.fillRect(0, 0, 512, 256);
 
   for (let i = 0; i < 650; i++) {
@@ -503,15 +577,15 @@ export function create3DTitleTexture(maxAnisotropy: number): THREE.CanvasTexture
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#140b05';
-  ctx.font = 'bold 64px Georgia, serif';
-  ctx.fillText('MI PEQUEÑA PANADERÍA', 514, 132);
+  ctx.font = 'bold 74px Georgia, serif';
+  ctx.fillText('MIGA MÍA', 514, 132);
 
   const textGrad = ctx.createLinearGradient(0, 50, 0, 150);
   textGrad.addColorStop(0, '#fff4d6');
   textGrad.addColorStop(0.5, '#f2c166');
   textGrad.addColorStop(1, '#c9822b');
   ctx.fillStyle = textGrad;
-  ctx.fillText('MI PEQUEÑA PANADERÍA', 512, 128);
+  ctx.fillText('MIGA MÍA', 512, 128);
 
   ctx.fillStyle = '#f2dec0';
   ctx.font = '600 28px sans-serif';
@@ -520,6 +594,53 @@ export function create3DTitleTexture(maxAnisotropy: number): THREE.CanvasTexture
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = maxAnisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Textura radial suave para los charcos de luz de las farolas en acera y asfalto */
+export function createRadialLightPoolTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+    grad.addColorStop(0, 'rgba(255, 236, 140, 0.95)');
+    grad.addColorStop(0.32, 'rgba(255, 215, 90, 0.65)');
+    grad.addColorStop(0.68, 'rgba(255, 180, 50, 0.22)');
+    grad.addColorStop(1, 'rgba(255, 160, 30, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Textura de haz de luz proyectado hacia adelante para faros de vehículos */
+export function createHeadlightBeamTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(64, 8, 4, 64, 68, 58);
+    grad.addColorStop(0, 'rgba(255, 252, 200, 0.95)');
+    grad.addColorStop(0.35, 'rgba(255, 235, 140, 0.55)');
+    grad.addColorStop(0.75, 'rgba(255, 205, 80, 0.16)');
+    grad.addColorStop(1, 'rgba(255, 180, 50, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(64, 6);
+    ctx.lineTo(124, 122);
+    ctx.lineTo(4, 122);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }

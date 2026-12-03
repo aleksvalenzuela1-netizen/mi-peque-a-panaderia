@@ -1,209 +1,229 @@
 /**
  * @file BakerySimulation.ts
- * @description Núcleo de simulación económica y de agentes autónomos para la panadería.
- * Mantiene el estado mutable en memoria para ejecutarse a 60fps sin re-renderizar React,
- * y emite snapshots ligeros para la UI cuando corresponde.
+ * @description Simulación lógica completa de "Miga Mia" / "Boulangerie Sol":
+ * - Flujo continuo de clientes y navegación con umbral de puerta único
+ * - Colocación exacta de objetos, sobremesa (tabletop) y presets de diseño clonados
+ * - Sistema de contratación y asignación de personal con rasgos aleatorios
+ * - Sistema antirrobo aleatorio y alertas en tiempo real
+ * - Ciclo de 24 horas continuo (6 min por día) con resumen diario a las 00:00
+ * - Investigación de recetas y bebidas de especialidad con maestría por niveles (Nv. 1-5)
+ * - Encargos especiales / catering masivo para eventos de la ciudad
+ * - Persistencia por usuario y por ciudad con retrocompatibilidad
  */
 
-import { soundEngine } from '../audio/soundEngine';
 import {
   ACHIEVEMENTS_CATALOG,
   AchievementItem,
   ActiveBoosts,
   AdRewardType,
   BAKERY_LAYOUT,
+  BakeryExpansionMetrics,
   BakerySaveData,
   BakerySnapshot,
+  canPlaceMovableInPatio,
+  CATERING_UNLOCK_LEVEL,
+  CateringOrder,
+  CateringOrderItem,
+  CityDuelConfig,
+  CityPlacementSaveState,
+  CORE_MOVABLE_IDS,
+  CORE_PRODUCT_IDS,
+  CoreMovableId,
+  COUNTRY_RECIPE_IDS,
   CountryRecipeId,
   CustomerEntity,
+  CustomerReaction,
+  CustomerState,
   CustomerTier,
+  DEFAULT_CORE_PLACEMENTS,
+  DEFAULT_MOVABLE_PLACEMENTS,
   DEFAULT_SHOP_ITEM_PLACEMENTS,
-  EconomyMetrics,
+  DeliveryRiderEntity,
+  EndOfDaySummary,
+  EXPANSION_STAGES,
   FLOUR_PACK_COST,
   FLOUR_PACK_KG,
+  FurnitureLayoutPreset,
   getBakeryExpansionMetrics,
+  getBaseMovableId,
   getCountryRecipeId,
   getDisplaySpotForProduct,
+  getMovableInstanceNumber,
+  getMovableItemBonusPct,
+  getMovableItemUpgradeCost,
+  getMovableItemUpgradeStatInfo,
+  getNextArtisanMachineUnlockLevel,
+  getObjectFootprintCells,
+  getObjectWorldCenter,
+  getPatioGridBounds,
+  getShopItemAllInstanceIds,
+  getShopItemLevelCap,
+  getTableSurfaceHeight,
   getXpRequiredForLevel,
-  GOLDEN_SHOP_CATALOG,
   GoldenRewardId,
-  isFixedOccupiedCell,
-  isStructuralBlockingCell,
+  GOLDEN_SHOP_CATALOG,
+  hasOwnedShopBaseItem,
+  HiredStaffMember,
+  INITIAL_CORE_PLACEMENTS,
+  isDoorReservedCell,
+  isProductEligibleForOrders,
+  isProgressiveArtisanMachine,
+  isShopItemId,
+  isTableSurfaceMovable,
+  isTabletopMovable,
+  LAYOUT_PRESET_SLOTS,
+  LayoutPresetSlotId,
+  MAX_CITY_LEVEL,
+  MAX_EXPANSION_LEVEL,
+  MAX_MOVABLE_ITEM_LEVEL,
   MissionItem,
+  MovableItemStatKind,
+  MovableObjectId,
   NoticeSpec,
   OvenBatch,
+  PARKING_COST,
+  PATIO_COSTS,
+  PatioSide,
   PlacedItemTransform,
   PlacementValidationReason,
+  PRESTIGE_BONUS_PER_CITY_PCT,
   ProductId,
   PRODUCTS_CATALOG,
   ProductState,
+  SALON_SEATING_UNLOCK_LEVEL,
+  SecurityUpgradeId,
+  SessionMissionItem,
+  ShopItemId,
+  SHOP_ITEMS_CATALOG,
+  SIDE_MISSIONS_TEMPLATES,
   SimEvent,
   SimSpeed,
+  SpecialtyProductId,
+  SPECIALTY_PRODUCT_IDS,
+  STAFF_SECURITY_UNLOCK_LEVEL,
+  StaffRole,
   StaffVisualState,
-  SHOP_ITEMS_CATALOG,
-  ShopItemId,
-  SIDE_MISSIONS_TEMPLATES,
+  STORE_ITEM_FEE_USD,
   STORY_MISSIONS_TEMPLATES,
+  TakeawayComboOrder,
+  ThiefEntity,
   UpgradeId,
   UPGRADES_CATALOG,
+  WallColorId,
+  WALL_COLORS_CATALOG,
 } from '../types/bakery';
+import { BAKERY_CAST } from '../data/bakeryCast';
 import {
   buildCityChallengeForWorld,
-  getWorldCityByCode,
-  pickNextRandomUnvisitedCity,
+  getUnlockedCitiesForLevel,
   STARTING_COUNTRY_CODE,
+  WORLD_CITIES,
 } from '../data/worldCities';
-import { formatNoticeSpec, getProductText, getUpgradeText } from '../i18n/translations';
-import {
-  getNetAdDoubleRevenueSeconds,
-  getNetAdTicketsRange,
-  getNetOfflineAdMultiplier,
-  REWARD_ECONOMY_CONFIG,
-  rollNetAdTicketsReward,
-} from '../services/referralService';
+import { WorldTravelSummary } from '../components/WorldTravelOverlay';
+import { StorySceneChoiceEffect } from '../types/story';
 
-const COAT_PALETTE = [0x2e8bc0, 0xe85d56, 0x29a874, 0x8c5cc4, 0xeda02b, 0x1ca8a3];
-const HAIR_PALETTE = [0x2a1d17, 0x5c3c24, 0xb8864b, 0x7b3322, 0xc9c2b8];
+const MAX_CUSTOMERS = 10;
+const MAX_DELIVERY_RIDERS = 2;
+const SECONDS_PER_FULL_DAY = 360; // 6 minutos reales = 24 horas en el juego
+const OPERATING_COST_INTERVAL = 30; // Cada 30s de simulación
 
-const NAV_DOOR_CELL = { gx: 0, gz: 3 } as const;
-const NAV_REGISTER_CELL = { gx: 3, gz: 2 } as const;
-const NAV_DISPLAY_FRONT_CELLS = [
-  { gx: -2, gz: 2 },
-  { gx: -1, gz: 2 },
-  { gx: 0, gz: 2 },
-  { gx: 1, gz: 2 },
-] as const;
-const INSIDE_Z_LIMIT = 3.65;
-const MIN_NPC_SEPARATION = 0.74;
-const DOORWAY_CLEAR_RADIUS = 0.78;
-const STUCK_RECOVER_SECONDS = 2.2;
-const STUCK_EXIT_SECONDS = 5.0;
-
-/** Slots escalonados (una celda distinta por cliente) para la fila hacia caja sin tapar la puerta */
-const STAGGERED_QUEUE_SLOTS: ReadonlyArray<{ gx: number; gz: number; x: number; z: number }> = [
-  { gx: 3, gz: 3, x: 2.85, z: 3.0 },
-  { gx: 2, gz: 3, x: 1.95, z: 3.12 },
-  { gx: 2, gz: 2, x: 1.98, z: 2.18 },
-  { gx: 1, gz: 3, x: 1.05, z: 3.16 },
-  { gx: 4, gz: 3, x: 3.85, z: 3.02 },
-  { gx: -1, gz: 3, x: -1.0, z: 3.16 },
-  { gx: 1, gz: 2, x: 1.05, z: 2.16 },
-  { gx: -2, gz: 3, x: -2.0, z: 3.16 },
+const STAFF_TRAITS: Array<{ name: string; bonusPercent: number }> = [
+  { name: 'Rápido', bonusPercent: 8 },
+  { name: 'Eficiente', bonusPercent: 10 },
+  { name: 'Carismático', bonusPercent: 12 },
+  { name: 'Experto', bonusPercent: 15 },
+  { name: 'Puntual', bonusPercent: 6 },
+  { name: 'Meticuloso', bonusPercent: 9 },
 ];
-
-/** Puntos escalonados en la acera frente a la puerta para que los clientes que llegan no se apilen */
-const EXTERIOR_APPROACH_SLOTS: ReadonlyArray<{ x: number; z: number }> = [
-  { x: 0.0, z: 5.55 },
-  { x: -0.95, z: 5.75 },
-  { x: 0.95, z: 5.75 },
-  { x: -1.85, z: 6.15 },
-  { x: 1.85, z: 6.15 },
-  { x: -0.5, z: 6.45 },
-  { x: 0.5, z: 6.45 },
-];
-
-const CARDINAL_DIRS = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-] as const;
-
-const EIGHT_DIRS = [
-  [1, 0, 1],
-  [-1, 0, 1],
-  [0, 1, 1],
-  [0, -1, 1],
-  [1, 1, 1.4142],
-  [1, -1, 1.4142],
-  [-1, 1, 1.4142],
-  [-1, -1, 1.4142],
-] as const;
-
-let nextEntityId = 1;
-const uid = (prefix: string) => `${prefix}_${nextEntityId++}`;
 
 export class BakerySimulation {
-  public isOpen = true;
-  public speed: SimSpeed = 1;
-  public money = 220;
-  public goldenTickets = 0;
-  public level = 1;
-  public xp = 0;
-  public duelReady = false;
-  public duelTriggerNonce = 0;
-  public currentCountryCode = STARTING_COUNTRY_CODE;
-  public visitedCountries: string[] = [STARTING_COUNTRY_CODE];
-  public conqueredCountries: string[] = [];
-  public flourKg = 30;
-  public maxFlourKg = 80;
-  public popularity = 56; // 0 a 100
+  // --- Metadatos y progresión ---
+  bakeryName = 'Miga Mia';
+  currentCountryCode: string = STARTING_COUNTRY_CODE;
+  visitedCountries: string[] = [STARTING_COUNTRY_CODE];
+  conqueredCountries: string[] = [];
+  seenUnlockedCountries: string[] = [STARTING_COUNTRY_CODE];
 
-  public unlockedRewards = new Set<GoldenRewardId>();
-  public ownedShopItems = new Set<ShopItemId>();
-  public placedItems: Partial<Record<ShopItemId, PlacedItemTransform>> = {};
-  public activeBoosts: ActiveBoosts = {
-    doubleRevenue: 0,
-    turboOven: 0,
-    vipMagnet: 0,
-  };
+  level = 1;
+  xp = 0;
+  cityMastered = false;
+  money = 250;
+  goldenTickets = 5;
+  flourKg = 25;
+  maxFlourKg = 60;
+  popularity = 65;
+  bakeryRating = 3.2;
 
-  public upgrades: Record<UpgradeId, number> = {
-    ovenSpeed: 1,
-    displayCapacity: 1,
+  isOpen = true;
+  speed: SimSpeed = 1;
+  expansionLevel = 0;
+  patioLeftUnlocked = false;
+  patioRightUnlocked = false;
+  parkingUnlocked = false;
+  wallColorId: WallColorId = 'cream_vanilla';
+  unlockedWallColors: Set<WallColorId> = new Set(['cream_vanilla']);
+
+  // --- Mejoras y Tienda ---
+  upgrades: Record<UpgradeId, number> = {
+    ovenSpeed: 0,
+    displayCapacity: 0,
     bakerAssistant: 0,
     cashierBot: 0,
     autoRestock: 0,
     tartaRecipe: 0,
-    cafeSeating: 1,
+    cafeSeating: 0,
   };
+  unlockedRewards: Set<GoldenRewardId> = new Set();
+  ownedShopItems: Set<ShopItemId> = new Set();
+  storedShopItems: ShopItemId[] = [];
+  storedMovableObjects: MovableObjectId[] = [];
+  placedObjects: Map<MovableObjectId, PlacedItemTransform> = new Map();
+  cityItemLevels: Record<string, Partial<Record<MovableObjectId, number>>> = {};
+  cityLayouts: Record<string, CityPlacementSaveState> = {};
+  layoutPresets: Partial<Record<LayoutPresetSlotId, FurnitureLayoutPreset>> = {};
+  activeLayoutPreset: LayoutPresetSlotId | null = null;
+  placementVersion = 1;
 
-  public products: Record<ProductId, ProductState> = (() => {
-    const initial = {} as Record<ProductId, ProductState>;
-    const starterStock: Partial<Record<ProductId, number>> = {
-      baguette: 6,
-      croissant: 4,
-      hogaza: 3,
-    };
-    const starterTarget: Partial<Record<ProductId, number>> = {
-      baguette: 8,
-      croissant: 6,
-      hogaza: 5,
-      brioche: 6,
-      tarta: 4,
-      canela: 5,
-    };
-    (Object.keys(PRODUCTS_CATALOG) as ProductId[]).forEach((pid) => {
-      const cfg = PRODUCTS_CATALOG[pid];
-      initial[pid] = {
-        id: pid,
-        stock: starterStock[pid] ?? 0,
-        price: cfg.fairPrice,
-        unlocked: cfg.unlockedByDefault,
-        totalSold: 0,
-        autoBakeEnabled: true,
-        targetStock: starterTarget[pid] ?? 5,
-      };
-    });
-    return initial;
-  })();
+  // --- Productos y Recetas ---
+  products: Record<ProductId, ProductState> = {} as Record<ProductId, ProductState>;
+  activeBatches: OvenBatch[] = [];
+  batchCounter = 0;
+  dailyFeaturedProductId: ProductId = 'croissant';
 
-  private cloneProducts(): Record<ProductId, ProductState> {
-    const copy = {} as Record<ProductId, ProductState>;
-    (Object.keys(PRODUCTS_CATALOG) as ProductId[]).forEach((pid) => {
-      copy[pid] = { ...this.products[pid] };
-    });
-    return copy;
-  }
+  // --- Encargos Especiales / Catering ---
+  cateringOrder: CateringOrder | null = null;
+  cateringSpawnTimer = 45;
 
-  public activeBatches: OvenBatch[] = [];
-  public customers: CustomerEntity[] = [];
-  public pendingEvents: SimEvent[] = [];
-  public lastNotice: string | null = null;
-  public lastNoticeSpec: NoticeSpec | null = null;
-  public placementVersion = 0;
+  // --- Pedidos para llevar (Takeaway) ---
+  activeTakeawayOrder: TakeawayComboOrder | null = null;
+  takeawaySpawnTimer = 40;
 
-  public staff: StaffVisualState = {
+  // --- Personal y Seguridad Antirrobo ---
+  hiredStaff: HiredStaffMember[] = [];
+  securityUpgrades: Record<SecurityUpgradeId, number> = {
+    alarm: 0,
+    cameras: 0,
+    reinforced_locks: 0,
+    guard: 0,
+  };
+  activeThief: ThiefEntity | null = null;
+  thiefSpawnTimer = 75;
+
+  // --- Reloj de 24 horas y ciclo día/noche ---
+  clockSeconds = 120; // 08:00 AM al inicio
+  dayNumber = 1;
+  dayGrossSales = 0;
+  dayStaffWages = 0;
+  dayTheftLosses = 0;
+  dayIngredientCosts = 0;
+  lastDaySummary: EndOfDaySummary | null = null;
+  lastDaySummaryNonce = 0;
+
+  // --- Entidades en pantalla ---
+  customers: CustomerEntity[] = [];
+  deliveryRiders: DeliveryRiderEntity[] = [];
+  pendingEvents: SimEvent[] = [];
+  staff: StaffVisualState = {
     bakerActive: false,
     bakerX: BAKERY_LAYOUT.bakerHome.x,
     bakerZ: BAKERY_LAYOUT.bakerHome.z,
@@ -213,11 +233,30 @@ export class BakerySimulation {
     cashierActive: false,
     cashierX: BAKERY_LAYOUT.cashierSpot.x,
     cashierZ: BAKERY_LAYOUT.cashierSpot.z,
+    cashierRotY: 0,
     cashierWorking: false,
     cashierBobPhase: 0,
+    cashierWalkPhase: 0,
+    cashierTask: 'idle',
+    guardActive: false,
+    guardOnDuty: false,
+    guardX: -3.4,
+    guardZ: 5.15,
+    guardRotY: Math.PI / 2,
+    guardTask: 'idle',
+    guardWalkPhase: 0,
   };
 
-  public economy: EconomyMetrics = {
+  private bakerAiPhase: 'idle' | 'to_oven' | 'baking' | 'to_display' = 'idle';
+  private bakerTargetOvenIdx = 0;
+  private bakerTargetProduct: ProductId | null = null;
+  private bakerPendingRestock = false;
+  private bakerWaitTimer = 0;
+  private cashierTargetCustomerId: string | null = null;
+  private guardPatrolDir = 1;
+
+  // --- Métricas económicas y misiones ---
+  economy = {
     totalRevenue: 0,
     totalIngredientCost: 0,
     totalOperatingCost: 0,
@@ -233,498 +272,2439 @@ export class BakerySimulation {
     dayNumber: 1,
     currentHappyStreak: 0,
     bestHappyStreak: 0,
+    totalBreadsBaked: 0,
+    patioGuestsServed: 0,
+    deliveriesCompleted: 0,
+    takeawayOrdersCompleted: 0,
   };
 
-  private storyMissions: MissionItem[] = STORY_MISSIONS_TEMPLATES.map((m) => ({
-    ...m,
-    progress: 0,
-    claimed: false,
-  }));
-  private sideMissions: MissionItem[] = SIDE_MISSIONS_TEMPLATES.map((m) => ({
-    ...m,
-    progress: 0,
-    claimed: false,
-  }));
-  private dailyMissions: MissionItem[] = this.createDailyMissionsForDay(1);
-  private dailyBaseStats = {
-    breadSold: 0,
-    batchesBaked: 0,
-    flourBought: 0,
-    vipServed: 0,
+  storyMissions: MissionItem[] = [];
+  dailyMissions: MissionItem[] = [];
+  sideMissions: MissionItem[] = [];
+  achievements: AchievementItem[] = [];
+  sessionMissions: SessionMissionItem[] = [];
+
+  // --- Duelo y avisos ---
+  duelTriggerNonce = 0;
+  rushHourNonce = 0;
+  vipReviewNonce = 0;
+  lastVipReview = null;
+  lastNotice: string | null = null;
+  lastNoticeSpec: NoticeSpec | null = null;
+
+  activeBoosts: ActiveBoosts = {
+    doubleRevenue: 0,
+    turboOven: 0,
+    vipMagnet: 0,
   };
-  private claimedAchievements = new Set<string>();
 
-  private spawnCooldown = 1.6;
-  private operatingTickTimer = 0;
-  private bakerAutoTimer = 0;
-  private occupiedSeats = new Set<number>();
-  private xpRemainder = 0;
+  comboStreak = 0;
+  comboMultiplier = 1;
+  rushHourActive = false;
+  rushHourRemaining = 0;
+  rushHourDuration = 25;
+  rushHourCooldown = 120;
 
-  // --- Propiedades derivadas de nivel y mejoras ---
+  private customerSpawnTimer = 1.5;
+  private deliverySpawnTimer = 15;
+  private operatingCostTimer = OPERATING_COST_INTERVAL;
 
-  public getMaxOvenSlots(): number {
-    const lv = this.upgrades.ovenSpeed;
-    const base = lv >= 5 ? 4 : lv >= 3 ? 3 : 2;
-    return base + (this.ownedShopItems.has('machineConvectionOven') ? 1 : 0);
+  constructor() {
+    this.initDefaultProducts();
+    this.initDefaultPlacements();
+    this.initMissionsAndAchievements();
+    this.syncLevelUnlocks();
+    this.updateDailyFeaturedProduct();
   }
 
-  public getOvenSpeedMultiplier(): number {
-    let mult = 1 + (this.upgrades.ovenSpeed - 1) * 0.07;
-    if (this.ownedShopItems.has('toolThermalPeels')) mult += 0.06;
-    if (this.ownedShopItems.has('machineConvectionOven')) mult += 0.08;
-    if (this.ownedShopItems.has('machineDoughSheeter')) mult += 0.05;
-    return this.activeBoosts.turboOven > 0 ? mult * 2 : mult;
+  /**
+   * Comprueba si un producto/receta/bebida puede ser solicitado por clientes,
+   * pedidos para llevar, catering o misiones: exige nivel alcanzado, receta
+   * desbloqueada/investigada y máquina requerida comprada.
+   */
+  isProductOrderable(pid: ProductId): boolean {
+    return isProductEligibleForOrders(
+      pid,
+      this.level,
+      this.products[pid],
+      this.ownedShopItems,
+      this.currentCountryCode,
+    );
   }
 
-  public getMaxStockPerProduct(): number {
-    const table = [8, 9, 10, 11, 13];
-    const base = table[Math.min(this.upgrades.displayCapacity - 1, table.length - 1)];
-    return base + (this.ownedShopItems.has('machineCoolingRack') ? 2 : 0);
+  getPrestigeBonusPct(): number {
+    return this.conqueredCountries.length * PRESTIGE_BONUS_PER_CITY_PCT;
   }
 
-  public getMaxSeats(): number {
-    return Math.min(this.upgrades.cafeSeating, BAKERY_LAYOUT.seats.length);
+  canRelocateCity(): boolean {
+    return this.level >= MAX_CITY_LEVEL && this.cityMastered;
   }
 
-  public getOperatingCostPerCycle(): number {
-    // Costo operativo base (luz/renta) + salario por empleado contratado cada 20s
-    const baseRent = 6;
-    const bakerWage = this.upgrades.bakerAssistant * 3.5;
-    const botEnergy = this.upgrades.cashierBot * 2.5;
-    return Math.round((baseRent + bakerWage + botEnergy) * 10) / 10;
+  getOrderableProductIds(): ProductId[] {
+    return (Object.keys(this.products) as ProductId[]).filter((pid) =>
+      this.isProductOrderable(pid),
+    );
   }
 
-  public getXpToNextLevel(lv = this.level): number {
-    return getXpRequiredForLevel(lv);
+  private syncLevelUnlocks(): void {
+    // Desbloquear panes base progresivos al alcanzar su nivel (ej. Brioche Nv.2, Rol de Canela Nv.4)
+    for (const pid of CORE_PRODUCT_IDS) {
+      if (pid === 'tarta') continue; // Tarta requiere mejora Recetario Gourmet (Nv. 5)
+      const cfg = PRODUCTS_CATALOG[pid];
+      const pState = this.products[pid];
+      if (!cfg || !pState) continue;
+      const reqLevel = cfg.unlockLevel ?? 1;
+      if (!pState.unlocked && this.level >= reqLevel) {
+        pState.unlocked = true;
+        pState.researched = true;
+        pState.stock = Math.max(pState.stock, cfg.batchSize);
+      }
+    }
+
+    // Si ya compró la mejora Recetario Gourmet y cumple nivel 5, asegurar Tarta desbloqueada
+    if ((this.upgrades.tartaRecipe ?? 0) > 0 && this.level >= (PRODUCTS_CATALOG.tarta.unlockLevel ?? 5)) {
+      this.products.tarta.unlocked = true;
+      this.products.tarta.researched = true;
+    }
+
+    // Nunca permitir catering antes del Nivel 4 ni con productos que el jugador no pueda producir
+    if (this.level < CATERING_UNLOCK_LEVEL) {
+      this.cateringOrder = null;
+    } else if (
+      this.cateringOrder &&
+      this.cateringOrder.items.some((it) => !this.isProductOrderable(it.productId))
+    ) {
+      this.cateringOrder = null;
+    }
+
+    // Nunca permitir pedidos para llevar con productos bloqueados o sin máquina
+    if (
+      this.activeTakeawayOrder &&
+      this.activeTakeawayOrder.items.some((it) => !this.isProductOrderable(it.productId))
+    ) {
+      this.activeTakeawayOrder = null;
+    }
+
+    // Nunca destacar un producto no elegible
+    if (!this.isProductOrderable(this.dailyFeaturedProductId)) {
+      this.updateDailyFeaturedProduct();
+    }
+
+    // Nunca mantener un ladrón activo antes del Nivel 3 (cuando desbloquea seguridad)
+    if (this.level < STAFF_SECURITY_UNLOCK_LEVEL) {
+      this.activeThief = null;
+    }
   }
 
-  private setNotice(key: string, params?: Record<string, string | number>) {
-    const spec: NoticeSpec = { key, params };
-    this.lastNoticeSpec = spec;
-    this.lastNotice = formatNoticeSpec(spec, 'es');
+  private isMissionEligibleForCurrentLevel(mission: MissionItem): boolean {
+    if (mission.metric === 'machinesBought' && this.level < 2) {
+      return false;
+    }
+    return true;
   }
 
-  private createDailyMissionsForDay(day: number): MissionItem[] {
-    const scale = Math.max(0, day - 1);
-    return [
+  private syncMissionsProgress(): void {
+    const ownedShopCount = this.ownedShopItems.size;
+    let ornamentsCount = 0;
+    let machinesCount = 0;
+    for (const id of this.ownedShopItems) {
+      const base = getBaseMovableId(id);
+      const cfg = SHOP_ITEMS_CATALOG.find((it) => it.id === base);
+      if (cfg?.category === 'ornament') ornamentsCount++;
+      if (cfg?.category === 'machine') machinesCount++;
+    }
+
+    const computeMetric = (metric: MissionItem['metric']): number => {
+      switch (metric) {
+        case 'breadSold':
+          return this.economy.customersServed;
+        case 'batchesBaked':
+          return this.economy.batchesBaked;
+        case 'upgradesBought':
+          return this.economy.upgradesBought;
+        case 'flourBought':
+          return this.economy.flourPacksBought;
+        case 'vipServed':
+          return this.economy.vipServed;
+        case 'levelReached':
+          return this.level;
+        case 'baguettesSold':
+          return this.products.baguette?.totalSold ?? 0;
+        case 'croissantsSold':
+          return this.products.croissant?.totalSold ?? 0;
+        case 'happyStreak':
+          return this.economy.bestHappyStreak;
+        case 'shopItemsBought':
+          return ownedShopCount;
+        case 'ornamentsBought':
+          return ornamentsCount;
+        case 'machinesBought':
+          return machinesCount;
+        default:
+          return 0;
+      }
+    };
+
+    for (const list of [this.storyMissions, this.sideMissions, this.dailyMissions]) {
+      for (const m of list) {
+        if (!m.claimed) {
+          m.progress = Math.min(m.target, computeMetric(m.metric));
+        }
+      }
+    }
+
+    for (const sm of this.sessionMissions) {
+      if (sm.completed) continue;
+      if (sm.kind === 'serve_orders') {
+        sm.progress = Math.min(sm.target, this.economy.customersServed);
+      } else if (sm.kind === 'bake_batches') {
+        sm.progress = Math.min(sm.target, this.economy.batchesBaked);
+      } else if (sm.kind === 'reach_combo') {
+        sm.progress = Math.min(sm.target, this.comboStreak);
+      }
+    }
+  }
+
+  // ==========================================
+  // INICIALIZACIÓN
+  // ==========================================
+
+  private initDefaultProducts(): void {
+    const pids = Object.keys(PRODUCTS_CATALOG) as ProductId[];
+    for (const pid of pids) {
+      const cfg = PRODUCTS_CATALOG[pid];
+      const isSpec = SPECIALTY_PRODUCT_IDS.includes(pid as SpecialtyProductId);
+      this.products[pid] = {
+        id: pid,
+        stock: cfg.unlockedByDefault ? 8 : 0,
+        price: cfg.fairPrice,
+        unlocked: cfg.unlockedByDefault,
+        totalSold: 0,
+        autoBakeEnabled: cfg.unlockedByDefault,
+        targetStock: 8,
+        researched: !isSpec,
+        masteryLevel: 1,
+        masteryXp: 0,
+        masteryXpNext: 100,
+      };
+    }
+  }
+
+  private initDefaultPlacements(): void {
+    this.placedObjects.clear();
+    for (const [id, tf] of Object.entries(INITIAL_CORE_PLACEMENTS)) {
+      if (!tf) continue;
+      this.placedObjects.set(id as MovableObjectId, {
+        ...tf,
+        itemId: id as MovableObjectId,
+        instanceId: id,
+        parentTableId: null,
+      });
+    }
+    this.ensureStarterArtisanEquipment();
+  }
+
+  /**
+   * Unifica hornos y vitrinas heredados (station_oven_0/1, station_display_0/1)
+   * hacia machArtisanOven / machArtisanDisplay sin perder posición ni nivel,
+   * y garantiza exactamente 1 Horno Artesanal y 1 Vitrina Artesanal al iniciar.
+   */
+  private ensureStarterArtisanEquipment(): void {
+    const city = this.currentCountryCode;
+    const migrateLegacy = (
+      legacyId: CoreMovableId,
+      targetId: ShopItemId,
+    ): void => {
+      const legacyTf = this.placedObjects.get(legacyId);
+      if (legacyTf) {
+        this.placedObjects.delete(legacyId);
+        this.ownedShopItems.add(targetId);
+        if (!this.placedObjects.has(targetId)) {
+          this.placedObjects.set(targetId, {
+            ...legacyTf,
+            itemId: targetId,
+            instanceId: targetId,
+          });
+        }
+      }
+      if (this.storedMovableObjects.includes(legacyId)) {
+        this.storedMovableObjects = this.storedMovableObjects.filter((x) => x !== legacyId);
+        this.ownedShopItems.add(targetId);
+        if (!this.placedObjects.has(targetId) && !this.storedShopItems.includes(targetId)) {
+          this.storedShopItems.push(targetId);
+        }
+      }
+      const legacyLv = this.cityItemLevels[city]?.[legacyId];
+      if (legacyLv && legacyLv > 1) {
+        if (!this.cityItemLevels[city]) this.cityItemLevels[city] = {};
+        this.cityItemLevels[city][targetId] = Math.max(
+          this.cityItemLevels[city][targetId] ?? 1,
+          legacyLv,
+        );
+        delete this.cityItemLevels[city][legacyId];
+      }
+    };
+
+    migrateLegacy('station_oven_0', 'machArtisanOven');
+    migrateLegacy('station_oven_1', 'machArtisanOven__2' as ShopItemId);
+    migrateLegacy('station_display_0', 'machArtisanDisplay');
+    migrateLegacy('station_display_1', 'machArtisanDisplay__2' as ShopItemId);
+
+    // Garantizar al menos 1 Horno Artesanal inicial
+    if (this.getOwnedArtisanOvenIds().length === 0) {
+      this.ownedShopItems.add('machArtisanOven');
+    }
+    const ownedOvens = this.getOwnedArtisanOvenIds();
+    const hasPlacedOven = ownedOvens.some((id) => this.placedObjects.has(id));
+    if (!hasPlacedOven) {
+      const firstOven = ownedOvens[0] ?? 'machArtisanOven';
+      this.storedShopItems = this.storedShopItems.filter((id) => id !== firstOven);
+      const tf =
+        this.findAvailablePlacementForObject(firstOven) ??
+        DEFAULT_SHOP_ITEM_PLACEMENTS.machArtisanOven;
+      this.placedObjects.set(firstOven, {
+        ...tf,
+        itemId: firstOven,
+        instanceId: firstOven,
+        parentTableId: null,
+      });
+    }
+
+    // Garantizar al menos 1 Vitrina Artesanal inicial
+    if (this.getOwnedArtisanDisplayIds().length === 0) {
+      this.ownedShopItems.add('machArtisanDisplay');
+    }
+    const ownedDisplays = this.getOwnedArtisanDisplayIds();
+    const hasPlacedDisplay = ownedDisplays.some((id) => this.placedObjects.has(id));
+    if (!hasPlacedDisplay) {
+      const firstDisp = ownedDisplays[0] ?? 'machArtisanDisplay';
+      this.storedShopItems = this.storedShopItems.filter((id) => id !== firstDisp);
+      const tf =
+        this.findAvailablePlacementForObject(firstDisp) ??
+        DEFAULT_SHOP_ITEM_PLACEMENTS.machArtisanDisplay;
+      this.placedObjects.set(firstDisp, {
+        ...tf,
+        itemId: firstDisp,
+        instanceId: firstDisp,
+        parentTableId: null,
+      });
+    }
+  }
+
+  getOwnedArtisanOvenIds(): ShopItemId[] {
+    return getShopItemAllInstanceIds('machArtisanOven').filter((id) =>
+      this.ownedShopItems.has(id),
+    );
+  }
+
+  getOwnedArtisanDisplayIds(): ShopItemId[] {
+    return getShopItemAllInstanceIds('machArtisanDisplay').filter((id) =>
+      this.ownedShopItems.has(id),
+    );
+  }
+
+  private syncUnlockedCoreObjects(): void {
+    // Limpiar decoraciones VIP si realmente no fueron desbloqueadas con Billetes Dorados
+    const vipRewardObjects: CoreMovableId[] = ['decorBrassLamp', 'decorGoldenMonument'];
+    for (const vipId of vipRewardObjects) {
+      const rewardKey = vipId as GoldenRewardId;
+      if (this.unlockedRewards.has(rewardKey)) {
+        if (!this.placedObjects.has(vipId) && !this.storedMovableObjects.includes(vipId)) {
+          const tf = this.findAvailablePlacementForObject(vipId);
+          if (tf) {
+            this.setMovableObjectPlacement(vipId, tf);
+          } else {
+            this.storedMovableObjects.push(vipId);
+          }
+        }
+      } else {
+        this.placedObjects.delete(vipId);
+        this.storedMovableObjects = this.storedMovableObjects.filter((id) => id !== vipId);
+      }
+    }
+
+    const conditionalCore: Array<{ id: CoreMovableId; unlocked: boolean }> = [
+      { id: 'station_table_1', unlocked: (this.upgrades.cafeSeating ?? 0) >= 1 },
+      { id: 'station_table_2', unlocked: (this.upgrades.cafeSeating ?? 0) >= 2 },
+      { id: 'station_plant_b', unlocked: this.expansionLevel >= 1 },
+      { id: 'station_plant_c', unlocked: this.expansionLevel >= 2 },
+    ];
+
+    for (const entry of conditionalCore) {
+      if (
+        entry.unlocked &&
+        !this.placedObjects.has(entry.id) &&
+        !this.storedMovableObjects.includes(entry.id)
+      ) {
+        const tf = this.findAvailablePlacementForObject(entry.id);
+        if (tf) {
+          this.setMovableObjectPlacement(entry.id, tf);
+        }
+      }
+    }
+  }
+
+  private initMissionsAndAchievements(): void {
+    this.storyMissions = STORY_MISSIONS_TEMPLATES.map((t) => ({
+      ...t,
+      progress: 0,
+      claimed: false,
+    }));
+    this.sideMissions = SIDE_MISSIONS_TEMPLATES.map((t) => ({
+      ...t,
+      progress: 0,
+      claimed: false,
+    }));
+    this.initDailyMissionsForDay(this.dayNumber);
+    this.achievements = ACHIEVEMENTS_CATALOG.map((a) => ({
+      ...a,
+      progress: 0,
+      claimed: false,
+    }));
+    this.sessionMissions = [
       {
-        id: `daily_sell_${day}`,
+        id: 'sess_1',
+        slotIndex: 0,
+        kind: 'serve_orders',
+        target: 10,
+        progress: 0,
+        rewardKind: 'coins',
+        rewardMoney: 120,
+        completed: false,
+      },
+      {
+        id: 'sess_2',
+        slotIndex: 1,
+        kind: 'bake_batches',
+        target: 4,
+        progress: 0,
+        rewardKind: 'turbo_oven',
+        rewardMoney: 80,
+        rewardBoostSeconds: 60,
+        completed: false,
+      },
+    ];
+  }
+
+  private initDailyMissionsForDay(day: number): void {
+    const safeDay = Math.max(1, Math.floor(day));
+    const scale = Math.min(3, 1 + Math.floor((safeDay - 1) / 3));
+    this.dailyMissions = [
+      {
+        id: `daily_sell_${safeDay}`,
         type: 'daily',
-        title: `Meta del Día ${day}: Ventas`,
-        description: `Vende ${12 + scale * 4} panes durante la jornada.`,
+        title: `Meta del Día ${safeDay}: Ventas`,
+        description: `Vende ${8 * scale} panes durante la jornada.`,
         metric: 'breadSold',
-        target: 12 + scale * 4,
+        target: 8 * scale,
         progress: 0,
-        rewardMoney: 130 + scale * 28,
-        rewardXp: Math.max(1, Math.round((35 + scale * 5) * 0.35)),
+        rewardMoney: 95 * scale,
+        rewardXp: 12,
         rewardTickets: 0,
         claimed: false,
       },
       {
-        id: `daily_bake_${day}`,
+        id: `daily_bake_${safeDay}`,
         type: 'daily',
-        title: `Hornadas del Día ${day}`,
-        description: `Hornea ${4 + Math.min(4, scale)} lotes de pan hoy.`,
+        title: `Hornadas del Día ${safeDay}`,
+        description: `Hornea ${4 * scale} lotes de pan hoy.`,
         metric: 'batchesBaked',
-        target: 4 + Math.min(4, scale),
+        target: 4 * scale,
         progress: 0,
-        rewardMoney: 95 + scale * 18,
-        rewardXp: 9,
+        rewardMoney: 85 * scale,
+        rewardXp: 10,
         rewardTickets: 0,
         claimed: false,
       },
       {
-        id: `daily_flour_${day}`,
+        id: `daily_flour_${safeDay}`,
         type: 'daily',
-        title: `Despensa Lista (Día ${day})`,
-        description: 'Compra 2 sacos de harina fresca hoy.',
+        title: `Abasto del Día ${safeDay}`,
+        description: `Compra ${2 * scale} sacos de harina.`,
         metric: 'flourBought',
-        target: 2,
+        target: 2 * scale,
         progress: 0,
-        rewardMoney: 95,
-        rewardXp: 9,
+        rewardMoney: 75 * scale,
+        rewardXp: 10,
         rewardTickets: 0,
         claimed: false,
       },
     ];
   }
 
-  private addXp(amount: number) {
-    if (amount <= 0) return;
-    const total = this.xpRemainder + amount;
-    const whole = Math.floor(total);
-    this.xpRemainder = total - whole;
-    if (whole <= 0) return;
+  // ==========================================
+  // INVESTIGACIÓN DE RECETAS & MAESTRÍA
+  // ==========================================
 
-    const req = this.getXpToNextLevel(this.level);
-    const nextCap = req + Math.floor(this.getXpToNextLevel(this.level + 1) * 0.5);
-    this.xp = Math.min(nextCap, this.xp + whole);
+  researchRecipe(productId: ProductId): boolean {
+    const pState = this.products[productId];
+    if (!pState) return false;
+    if (pState.researched) return false;
 
-    if (this.xp >= req && !this.duelReady) {
-      this.duelReady = true;
-      this.duelTriggerNonce += 1;
-      soundEngine.playLevelUp();
-      const challenge = buildCityChallengeForWorld(this.level, this.currentCountryCode);
-      this.setNotice('duel_ready', {
-        cityName: challenge.cityName,
-        countryCode: this.currentCountryCode,
-        level: this.level,
+    const cfg = PRODUCTS_CATALOG[productId];
+    const reqLevel = cfg.unlockLevel ?? 1;
+    if (this.level < reqLevel) {
+      this.setNotice(`Requiere Nivel ${reqLevel} para investigar ${cfg.name}`);
+      return false;
+    }
+
+    if (cfg.requiredMachineId && !hasOwnedShopBaseItem(this.ownedShopItems, cfg.requiredMachineId)) {
+      const machineCfg = SHOP_ITEMS_CATALOG.find((it) => it.id === cfg.requiredMachineId);
+      const machineName = machineCfg?.name ?? 'la máquina requerida';
+      this.setNotice(`Requiere comprar ${machineName} en la Tienda primero`);
+      return false;
+    }
+
+    const cost = cfg.researchCost ?? 180;
+    if (this.money < cost) {
+      this.setNotice(`Dinero insuficiente: requiere $${cost}`);
+      return false;
+    }
+
+    this.money -= cost;
+    pState.researched = true;
+    pState.unlocked = true;
+    pState.stock = cfg.batchSize;
+    pState.masteryLevel = 1;
+    pState.masteryXp = 0;
+    pState.masteryXpNext = 120;
+
+    this.addXp(35);
+    this.pendingEvents.push({
+      id: `ev_research_${Date.now()}`,
+      type: 'level_up',
+      x: 0,
+      y: 1.5,
+      z: 2.0,
+      label: `¡${cfg.name} investigado!`,
+    });
+    this.setNotice(`¡Receta desbloqueada: ${cfg.name}!`);
+    return true;
+  }
+
+  addRecipeMastery(productId: ProductId, xpGain: number): void {
+    const pState = this.products[productId];
+    if (!pState || !pState.researched || pState.masteryLevel >= 5) return;
+
+    pState.masteryXp += xpGain;
+    while (pState.masteryXp >= pState.masteryXpNext && pState.masteryLevel < 5) {
+      pState.masteryXp -= pState.masteryXpNext;
+      pState.masteryLevel++;
+      pState.masteryXpNext = Math.round(pState.masteryXpNext * 1.75);
+      // Cada nivel de maestría aumenta el valor de venta base un +3%
+      pState.price = Math.round((pState.price * 1.03) * 10) / 10;
+      this.pendingEvents.push({
+        id: `ev_mastery_${Date.now()}`,
+        type: 'upgrade',
+        x: 0,
+        y: 1.8,
+        z: 2.0,
+        label: `¡Maestría ${PRODUCTS_CATALOG[productId].shortName} Nv.${pState.masteryLevel}!`,
       });
     }
   }
 
-  /**
-   * Se llama al ganar el duelo culinario contra el campeón de la ciudad actual.
-   * Asciende de nivel, registra el país conquistado, elige aleatoriamente una ciudad
-   * de un país nunca visitado y entrega la recompensa del duelo.
-   */
-  public completeLevelDuelWin(): {
-    newLevel: number;
-    unlockedNames: string[];
-    unlockedNamesEn: string[];
-    rewardMoney: number;
-    rewardTickets: number;
-    fromCountryCode: string;
-    toCountryCode: string;
-    conqueredCount: number;
-    unlockedRecipeId: CountryRecipeId;
-  } {
-    const fromCountryCode = this.currentCountryCode;
-    const challenge = buildCityChallengeForWorld(this.level, fromCountryCode);
-    const req = this.getXpToNextLevel(this.level);
-    const leftover = Math.max(0, this.xp - req);
+  // ==========================================
+  // ENCARGOS ESPECIALES / CATERING MASIVO
+  // ==========================================
 
-    this.level += 1;
-    const nextReq = this.getXpToNextLevel(this.level);
-    this.xp = Math.min(leftover, Math.floor(nextReq * 0.65));
-    this.duelReady = false;
+  private spawnCateringOrder(): void {
+    if (this.cateringOrder) return;
+    if (this.level < CATERING_UNLOCK_LEVEL) return;
 
-    if (!this.conqueredCountries.includes(fromCountryCode)) {
-      this.conqueredCountries.push(fromCountryCode);
+    const available = this.getOrderableProductIds();
+    if (available.length < 2) return;
+
+    // Escoger 2 o 3 productos elegibles que el jugador realmente puede producir
+    const shuffled = [...available].sort(() => 0.5 - Math.random());
+    const selected = shuffled.slice(0, Math.min(3, available.length));
+    const items: CateringOrderItem[] = selected.map((pid) => ({
+      productId: pid,
+      count: Math.floor(4 + Math.random() * 5), // 4 a 8 unidades cada uno
+    }));
+
+    const hasBeverages = selected.some((pid) => PRODUCTS_CATALOG[pid]?.isBeverage);
+    const totalUnits = items.reduce((sum, it) => sum + it.count, 0);
+    const estValue = items.reduce((sum, it) => {
+      const cfg = PRODUCTS_CATALOG[it.productId];
+      return sum + (cfg?.fairPrice ?? 6) * it.count;
+    }, 0);
+
+    const rewardMoney = Math.round(estValue * 1.65 + 60);
+    const rewardXp = Math.round(totalUnits * 4 + 30);
+    const totalDuration = 150; // 2.5 minutos
+
+    this.cateringOrder = {
+      id: `catering_${Date.now()}`,
+      title: 'Banquete para Evento Local',
+      description: hasBeverages
+        ? `Entrega un lote especial de ${totalUnits} panes y bebidas para la reunión del ayuntamiento.`
+        : `Entrega un lote especial de ${totalUnits} panes artesanales para la reunión del ayuntamiento.`,
+      items,
+      rewardMoney,
+      rewardXp,
+      timeRemaining: totalDuration,
+      totalDuration,
+    };
+
+    this.setNotice('¡Nuevo Encargo Especial de la Ciudad recibido!');
+  }
+
+  fulfillCateringOrder(): { completed: boolean; earnedMoney: number; earnedXp: number } {
+    if (!this.cateringOrder) {
+      return { completed: false, earnedMoney: 0, earnedXp: 0 };
     }
-    if (!this.visitedCountries.includes(fromCountryCode)) {
-      this.visitedCountries.push(fromCountryCode);
-    }
 
-    const nextCity = pickNextRandomUnvisitedCity(this.visitedCountries, fromCountryCode);
-    this.currentCountryCode = nextCity.code;
-    if (!this.visitedCountries.includes(nextCity.code)) {
-      this.visitedCountries.push(nextCity.code);
-    }
-
-    const unlockedNames: string[] = [];
-    const unlockedNamesEn: string[] = [];
-
-    // Desbloquear receta emblemática del nuevo país (y del país inicial conquistado si faltaba)
-    const destRecipeId = getCountryRecipeId(nextCity.code);
-    const regionalToUnlock: CountryRecipeId[] = [destRecipeId];
-    const fromRecipeId = getCountryRecipeId(fromCountryCode);
-    if (!this.products[fromRecipeId].unlocked && fromRecipeId !== destRecipeId) {
-      regionalToUnlock.push(fromRecipeId);
-    }
-    regionalToUnlock.forEach((rid) => {
-      if (!this.products[rid].unlocked) {
-        this.products[rid].unlocked = true;
-        this.products[rid].stock = Math.max(this.products[rid].stock, 2);
-        unlockedNames.push(getProductText(rid, 'es').name);
-        unlockedNamesEn.push(getProductText(rid, 'en').name);
+    // Verificar si hay stock suficiente
+    for (const it of this.cateringOrder.items) {
+      const currentStock = this.products[it.productId]?.stock ?? 0;
+      if (currentStock < it.count) {
+        this.setNotice(
+          `Stock insuficiente de ${PRODUCTS_CATALOG[it.productId].shortName} (${currentStock}/${it.count})`,
+        );
+        return { completed: false, earnedMoney: 0, earnedXp: 0 };
       }
-    });
+    }
 
-    (Object.keys(PRODUCTS_CATALOG) as ProductId[]).forEach((pid) => {
-      const cfg = PRODUCTS_CATALOG[pid];
-      if (
-        pid !== 'tarta' &&
-        !this.products[pid].unlocked &&
-        cfg.unlockLevel &&
-        cfg.unlockLevel <= this.level
-      ) {
-        this.products[pid].unlocked = true;
-        this.products[pid].stock = Math.max(this.products[pid].stock, 2);
-        unlockedNames.push(getProductText(pid, 'es').name);
-        unlockedNamesEn.push(getProductText(pid, 'en').name);
-      }
-    });
+    // Deducir stock y otorgar recompensas
+    for (const it of this.cateringOrder.items) {
+      this.products[it.productId].stock -= it.count;
+      this.products[it.productId].totalSold += it.count;
+      this.addRecipeMastery(it.productId, it.count * 12);
+    }
 
-    UPGRADES_CATALOG.forEach((u) => {
-      if (u.requiredLevel === this.level) {
-        unlockedNames.push(getUpgradeText(u.id, 'es').name);
-        unlockedNamesEn.push(getUpgradeText(u.id, 'en').name);
-      }
-    });
+    const { rewardMoney, rewardXp } = this.cateringOrder;
+    this.money += rewardMoney;
+    this.dayGrossSales += rewardMoney;
+    this.addXp(rewardXp);
+    this.bakeryRating = Math.min(5.0, Math.round((this.bakeryRating + 0.08) * 100) / 100);
 
-    this.money = Math.round((this.money + challenge.rewardMoney) * 100) / 100;
-    this.goldenTickets += challenge.rewardTickets;
-    this.economy.goldenTicketsEarned += challenge.rewardTickets;
-    this.popularity = Math.min(100, this.popularity + 5);
-    this.placementVersion += 1;
-
-    soundEngine.playLevelUp();
     this.pendingEvents.push({
-      id: uid('evt'),
-      type: 'level_up',
+      id: `ev_catering_${Date.now()}`,
+      type: 'sale',
       x: 0,
-      y: 2.8,
-      z: 0,
-      label: `¡Nivel ${this.level}!`,
-      eventKey: 'level_up',
-      eventParams: { level: this.level },
+      y: 1.8,
+      z: 3.5,
+      amount: rewardMoney,
+      label: `¡Encargo entregado! +$${rewardMoney}`,
     });
 
-    if (unlockedNames.length > 0) {
-      this.setNotice('duel_win_unlocks', {
-        rivalName: challenge.rivalName,
-        level: this.level,
-        toCityCode: nextCity.code,
-        unlocked: unlockedNames.join(', '),
-        unlockedEn: unlockedNamesEn.join(', '),
-      });
-    } else {
-      this.setNotice('duel_win', {
-        rivalName: challenge.rivalName,
-        level: this.level,
-        toCityCode: nextCity.code,
-        money: challenge.rewardMoney,
-        tickets: challenge.rewardTickets,
-      });
+    this.cateringOrder = null;
+    this.cateringSpawnTimer = 90 + Math.random() * 60;
+    this.setNotice(`¡Encargo de la ciudad completado con éxito! +$${rewardMoney}`);
+    return { completed: true, earnedMoney: rewardMoney, earnedXp: rewardXp };
+  }
+
+  // ==========================================
+  // PERSONAL (STAFF) Y SEGURIDAD ANTIRROBO
+  // ==========================================
+
+  hireStaff(role: StaffRole): boolean {
+    if (this.level < STAFF_SECURITY_UNLOCK_LEVEL) {
+      this.setNotice(`El personal se desbloquea en el Nivel ${STAFF_SECURITY_UNLOCK_LEVEL}`);
+      return false;
+    }
+    const cost =
+      role === 'waiter' ? 120 : role === 'baker' ? 240 : role === 'guard' ? 200 : 180;
+    if (this.money < cost) {
+      this.setNotice(`Dinero insuficiente: requiere $${cost}`);
+      return false;
     }
 
+    const perk = STAFF_TRAITS[Math.floor(Math.random() * STAFF_TRAITS.length)];
+    const roleName =
+      role === 'waiter'
+        ? 'Cajero/Mesero'
+        : role === 'baker'
+          ? 'Panadero'
+          : role === 'guard'
+            ? 'Velador'
+            : 'Operario';
+    const member: HiredStaffMember = {
+      id: `staff_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: `${roleName} #${this.hiredStaff.length + 1}`,
+      role,
+      level: 1,
+      hiredCost: cost,
+      upkeepCost: Math.round(cost * 0.12),
+      traitName: perk.name,
+      bonusPercent: perk.bonusPercent,
+    };
+
+    this.money -= cost;
+    this.hiredStaff.push(member);
+    this.syncStaffVisuals();
+    this.setNotice(`¡Contratado: ${member.name} (${perk.name} +${perk.bonusPercent}%)!`);
+    return true;
+  }
+
+  trainStaff(staffId: string): boolean {
+    if (this.level < STAFF_SECURITY_UNLOCK_LEVEL) {
+      this.setNotice(`El personal se desbloquea en el Nivel ${STAFF_SECURITY_UNLOCK_LEVEL}`);
+      return false;
+    }
+    const mem = this.hiredStaff.find((s) => s.id === staffId);
+    if (!mem || mem.level >= 5) return false;
+    const trainCost = Math.round(mem.hiredCost * 0.65 * mem.level);
+    if (this.money < trainCost) {
+      this.setNotice(`Requiere $${trainCost} para entrenar`);
+      return false;
+    }
+    this.money -= trainCost;
+    mem.level++;
+    mem.bonusPercent += 4;
+    mem.upkeepCost = Math.round(mem.upkeepCost * 1.25);
+    this.setNotice(`¡${mem.name} ascendió a Nivel ${mem.level}!`);
+    return true;
+  }
+
+  fireStaff(staffId: string): boolean {
+    const idx = this.hiredStaff.findIndex((s) => s.id === staffId);
+    if (idx === -1) return false;
+    const mem = this.hiredStaff[idx];
+    this.hiredStaff.splice(idx, 1);
+    this.syncStaffVisuals();
+    this.setNotice(`${mem.name} ha sido despedido.`);
+    return true;
+  }
+
+  buySecurityUpgrade(upgradeId: SecurityUpgradeId): boolean {
+    if (this.level < STAFF_SECURITY_UNLOCK_LEVEL) {
+      this.setNotice(`La seguridad se desbloquea en el Nivel ${STAFF_SECURITY_UNLOCK_LEVEL}`);
+      return false;
+    }
+    const currentLv = this.securityUpgrades[upgradeId] ?? 0;
+    if (currentLv >= 3) return false;
+    const baseCost = upgradeId === 'alarm' ? 140 : upgradeId === 'cameras' ? 220 : upgradeId === 'reinforced_locks' ? 310 : 450;
+    const cost = Math.round(baseCost * (currentLv + 1));
+    if (this.money < cost) {
+      this.setNotice(`Requiere $${cost} para mejorar seguridad`);
+      return false;
+    }
+    this.money -= cost;
+    this.securityUpgrades[upgradeId] = currentLv + 1;
+    this.syncStaffVisuals();
+    this.setNotice(`¡Sistema de seguridad mejorado (${upgradeId})!`);
+    return true;
+  }
+
+  catchThief(caughtByGuard = false): void {
+    if (!this.activeThief || this.activeThief.state !== 'stealing') return;
+    this.activeThief.state = 'caught';
+    const reward = 50 + Math.floor(Math.random() * 40);
+    this.money += reward;
+    this.pendingEvents.push({
+      id: `ev_thief_${Date.now()}`,
+      type: 'tip',
+      x: this.activeThief.x,
+      y: 1.6,
+      z: this.activeThief.z,
+      amount: reward,
+      label: caughtByGuard
+        ? `¡Velador detuvo al ladrón! +$${reward}`
+        : `¡Ladrón atrapado! +$${reward}`,
+    });
+    this.setNotice(
+      caughtByGuard
+        ? `¡Tu Velador Nocturno interceptó al ladrón! Recompensa: +$${reward}`
+        : `¡Atrapaste al ladrón! Recompensa vecinal: +$${reward}`,
+    );
+    this.activeThief = null;
+    this.thiefSpawnTimer = 80 + Math.random() * 60;
+  }
+
+  private updateThief(dt: number): void {
+    // Los incidentes de robo y seguridad comienzan en el Nivel 3
+    if (this.level < STAFF_SECURITY_UNLOCK_LEVEL) {
+      this.activeThief = null;
+      return;
+    }
+    const conqueredTier = this.conqueredCountries.length;
+    const currentHour = (this.clockSeconds / SECONDS_PER_FULL_DAY) * 24;
+    const isNightShift = currentHour >= 21 || currentHour < 5;
+    const nightPressureMult = isNightShift ? 1.15 + Math.min(1.2, conqueredTier * 0.3) : 1;
+
+    // Si no hay ladrón, evaluar spawn aleatorio (más rápido e inteligente en ciudades nuevas)
+    if (!this.activeThief) {
+      this.thiefSpawnTimer -= dt * (this.speed > 0 ? this.speed : 0) * nightPressureMult;
+      if (this.thiefSpawnTimer <= 0) {
+        const hiredGuardCount = this.hiredStaff.filter((s) => s.role === 'guard').length;
+        const guardDeterrence = isNightShift
+          ? hiredGuardCount * 0.22 + this.securityUpgrades.guard * 0.18
+          : hiredGuardCount * 0.08 + this.securityUpgrades.guard * 0.12;
+        const securityShield =
+          this.securityUpgrades.alarm * 0.15 +
+          this.securityUpgrades.cameras * 0.2 +
+          this.securityUpgrades.reinforced_locks * 0.2 +
+          guardDeterrence;
+        const baseChance = Math.min(0.92, 0.7 + conqueredTier * 0.06 + (isNightShift ? 0.08 : 0));
+        const chance = Math.max(0.14, baseChance - securityShield);
+        if (Math.random() < chance && this.money > 20) {
+          const stealDuration = Math.max(
+            6.5,
+            13 - conqueredTier * 1.25 - (isNightShift && conqueredTier > 0 ? 0.6 : 0),
+          );
+          const regSpot = this.getCashierStandSpot();
+          const startX = Math.random() < 0.5 ? -3.6 : 3.6;
+          this.activeThief = {
+            id: `thief_${Date.now()}`,
+            x: startX,
+            z: 5.7,
+            targetX: regSpot.x,
+            targetZ: regSpot.z + 1.0,
+            remainingTime: stealDuration,
+            duration: stealDuration,
+            state: 'stealing',
+          };
+          this.setNotice(
+            conqueredTier > 0 && isNightShift
+              ? '¡LADRÓN NOCTURNO EXPERTO! ¡Activa la alarma rápido antes de que escape!'
+              : '¡ALERTA DE ROBO! ¡Toca la alarma o atrapa al ladrón!',
+          );
+        } else {
+          const minCooldown = Math.max(32, 90 - conqueredTier * 12);
+          this.thiefSpawnTimer = minCooldown + Math.random() * 45;
+        }
+      }
+      return;
+    }
+
+    // Mover ladrón visiblemente hacia el acceso / caja
+    const simScale = this.speed > 0 ? this.speed : 0;
+    const dx = this.activeThief.targetX - this.activeThief.x;
+    const dz = this.activeThief.targetZ - this.activeThief.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 0.25 && simScale > 0) {
+      const step = Math.min(dist, 1.35 * dt * simScale);
+      this.activeThief.x += (dx / dist) * step;
+      this.activeThief.z += (dz / dist) * step;
+    }
+
+    // Si hay ladrón activo
+    this.activeThief.remainingTime -= dt * (this.speed > 0 ? this.speed : 1);
+    if (this.activeThief.remainingTime <= 0) {
+      // El ladrón escapa con dinero (mayor botín en ciudades avanzadas)
+      const baseSteal = 35 + conqueredTier * 12;
+      const loss = Math.min(this.money, Math.floor(baseSteal + Math.random() * 45));
+      this.money -= loss;
+      this.dayTheftLosses += loss;
+      this.setNotice(`¡El ladrón escapó con $${loss} de la caja!`);
+      this.activeThief = null;
+      const nextCooldown = Math.max(28, 75 - conqueredTier * 10);
+      this.thiefSpawnTimer = nextCooldown + Math.random() * 45;
+    }
+  }
+
+  private hasBakerStaff(): boolean {
+    return this.hiredStaff.some((s) => s.role === 'baker') || this.upgrades.bakerAssistant > 0;
+  }
+
+  private hasCashierStaff(): boolean {
+    return this.hiredStaff.some((s) => s.role === 'waiter') || this.upgrades.cashierBot > 0;
+  }
+
+  private hasGuardStaff(): boolean {
+    return this.hiredStaff.some((s) => s.role === 'guard') || this.securityUpgrades.guard > 0;
+  }
+
+  private syncStaffVisuals(): void {
+    this.staff.bakerActive = this.hasBakerStaff();
+    this.staff.cashierActive = this.hasCashierStaff();
+    this.staff.guardActive = this.hasGuardStaff();
+    const hour = this.getInGameHour();
+    this.staff.guardOnDuty = this.staff.guardActive && (hour >= 21 || hour < 5);
+  }
+
+  private updateStaff(dt: number): void {
+    this.syncStaffVisuals();
+    const timeScale = this.speed;
+    if (timeScale === 0) return;
+
+    // 1) AYUDANTE PANADERO / HORNERO NPC: camina a hornos libres, hornea y lleva lotes a vitrinas
+    if (this.staff.bakerActive) {
+      const bakerMembers = this.hiredStaff.filter((s) => s.role === 'baker');
+      const bakerSpeedMult =
+        1 +
+        Math.min(
+          0.9,
+          bakerMembers.reduce((sum, b) => sum + b.level * 0.12, 0) +
+            this.upgrades.bakerAssistant * 0.12,
+        );
+      const walkSpeed = 1.75 * bakerSpeedMult;
+
+      if (this.bakerWaitTimer > 0) {
+        this.bakerWaitTimer = Math.max(0, this.bakerWaitTimer - dt * timeScale);
+      } else if (this.bakerAiPhase === 'to_display' || this.bakerPendingRestock) {
+        this.bakerAiPhase = 'to_display';
+        const disp = this.getDisplayWorldPos(0);
+        const tx = disp.x;
+        const tz = disp.z - 0.85;
+        const dx = tx - this.staff.bakerX;
+        const dz = tz - this.staff.bakerZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.22) {
+          this.staff.bakerX += (dx / dist) * walkSpeed * dt * timeScale;
+          this.staff.bakerZ += (dz / dist) * walkSpeed * dt * timeScale;
+          this.staff.bakerRotY = Math.atan2(dx, dz);
+          this.staff.bakerTask = 'restocking';
+          this.staff.bakerWalkPhase += dt * 7 * timeScale;
+        } else {
+          this.bakerPendingRestock = false;
+          this.bakerAiPhase = 'idle';
+          this.staff.bakerTask = 'restocking';
+          this.bakerWaitTimer = 0.55;
+        }
+      } else if (this.bakerAiPhase === 'to_oven' && this.bakerTargetProduct) {
+        const ovenPos = this.getOvenWorldPos(this.bakerTargetOvenIdx);
+        const tx = ovenPos.x;
+        const tz = ovenPos.z + 0.85;
+        const dx = tx - this.staff.bakerX;
+        const dz = tz - this.staff.bakerZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.24) {
+          this.staff.bakerX += (dx / dist) * walkSpeed * dt * timeScale;
+          this.staff.bakerZ += (dz / dist) * walkSpeed * dt * timeScale;
+          this.staff.bakerRotY = Math.atan2(dx, dz);
+          this.staff.bakerTask = 'baking';
+          this.staff.bakerWalkPhase += dt * 7 * timeScale;
+        } else {
+          // Al llegar al horno artesanal, inicia el horneado con la harina disponible
+          this.staff.bakerRotY = Math.PI;
+          const started = this.startBake(this.bakerTargetProduct, this.bakerTargetOvenIdx);
+          this.bakerTargetProduct = null;
+          this.bakerAiPhase = 'idle';
+          this.staff.bakerTask = started ? 'baking' : 'idle';
+          this.bakerWaitTimer = started ? 0.65 : 0.4;
+        }
+      } else {
+        // Evaluar si existe un horno libre y una receta desbloqueada con stock bajo + harina disponible
+        const maxSlots = this.getMaxOvenSlots();
+        const maxStock = this.getMaxStockPerProduct();
+        if (this.activeBatches.length < maxSlots) {
+          const busySet = new Set(this.activeBatches.map((b) => b.ovenIndex));
+          let freeOvenIdx = -1;
+          for (let idx = 0; idx < maxSlots; idx++) {
+            if (!busySet.has(idx)) {
+              freeOvenIdx = idx;
+              break;
+            }
+          }
+          if (freeOvenIdx >= 0) {
+            const candidates = this.getOrderableProductIds()
+              .filter((pid) => {
+                const cfg = PRODUCTS_CATALOG[pid];
+                const st = this.products[pid];
+                if (!cfg || !st) return false;
+                const bakingForPid = this.activeBatches.filter((b) => b.productId === pid).length;
+                const projectedStock = st.stock + bakingForPid * cfg.batchSize;
+                return projectedStock < maxStock && this.flourKg >= cfg.flourCost;
+              })
+              .sort((a, b) => (this.products[a]?.stock ?? 0) - (this.products[b]?.stock ?? 0));
+
+            if (candidates.length > 0) {
+              this.bakerTargetOvenIdx = freeOvenIdx;
+              this.bakerTargetProduct = candidates[0];
+              this.bakerAiPhase = 'to_oven';
+            }
+          }
+        }
+
+        // Si no tiene encargo inmediato, regresar suavemente cerca del horno principal
+        if (this.bakerAiPhase === 'idle') {
+          const home = this.getOvenWorldPos(0);
+          const hx = home.x + 0.65;
+          const hz = home.z + 0.95;
+          const dx = hx - this.staff.bakerX;
+          const dz = hz - this.staff.bakerZ;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.28) {
+            this.staff.bakerX += (dx / dist) * (walkSpeed * 0.75) * dt * timeScale;
+            this.staff.bakerZ += (dz / dist) * (walkSpeed * 0.75) * dt * timeScale;
+            this.staff.bakerRotY = Math.atan2(dx, dz);
+            this.staff.bakerTask = 'baking';
+            this.staff.bakerWalkPhase += dt * 5.5 * timeScale;
+          } else {
+            this.staff.bakerTask = 'idle';
+          }
+        }
+      }
+    }
+
+    // 2) CAJERO / MESERO NPC: atiende la caja, entrega pedidos a mesas sentadas y cobra propinas
+    if (this.staff.cashierActive) {
+      this.staff.cashierBobPhase += dt * 4.5 * timeScale;
+      const waiterMembers = this.hiredStaff.filter((s) => s.role === 'waiter');
+      const waiterSpeedMult =
+        1 +
+        Math.min(
+          0.9,
+          waiterMembers.reduce((sum, w) => sum + w.level * 0.12, 0) +
+            this.upgrades.cashierBot * 0.12,
+        );
+      const walkSpeed = 1.95 * waiterSpeedMult;
+      const cashierHome = this.getCashierStandSpot();
+
+      const payingCustomer = this.customers.find((c) => c.state === 'paying');
+      const seatedNeedingDelivery = !payingCustomer
+        ? this.customers.find(
+            (c) =>
+              c.state === 'sitting' &&
+              c.seatedTableId &&
+              !c.hasWaitedInSeat &&
+              Math.hypot(c.targetX - c.x, c.targetZ - c.z) <= 0.35,
+          )
+        : undefined;
+
+      if (payingCustomer) {
+        this.cashierTargetCustomerId = payingCustomer.id;
+        const dx = cashierHome.x - this.staff.cashierX;
+        const dz = cashierHome.z - this.staff.cashierZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.22) {
+          this.staff.cashierX += (dx / dist) * walkSpeed * dt * timeScale;
+          this.staff.cashierZ += (dz / dist) * walkSpeed * dt * timeScale;
+          this.staff.cashierRotY = Math.atan2(dx, dz);
+          this.staff.cashierWalkPhase += dt * 7 * timeScale;
+        } else {
+          this.staff.cashierX = cashierHome.x;
+          this.staff.cashierZ = cashierHome.z;
+          this.staff.cashierRotY = cashierHome.rotY;
+        }
+        this.staff.cashierTask = 'counter';
+        this.staff.cashierWorking = true;
+      } else if (seatedNeedingDelivery) {
+        this.cashierTargetCustomerId = seatedNeedingDelivery.id;
+        const tx = seatedNeedingDelivery.targetX;
+        const tz = seatedNeedingDelivery.targetZ + 0.65;
+        const dx = tx - this.staff.cashierX;
+        const dz = tz - this.staff.cashierZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.3) {
+          this.staff.cashierX += (dx / dist) * walkSpeed * dt * timeScale;
+          this.staff.cashierZ += (dz / dist) * walkSpeed * dt * timeScale;
+          this.staff.cashierRotY = Math.atan2(dx, dz);
+          this.staff.cashierWalkPhase += dt * 7 * timeScale;
+          this.staff.cashierTask = 'delivering';
+          this.staff.cashierWorking = true;
+        } else {
+          // Entrega el pedido/bebida en mesa y cobra propina de servicio
+          seatedNeedingDelivery.hasWaitedInSeat = true;
+          const tipBonusPct =
+            this.getPlacedItemStatBonusPct('tips') +
+            waiterMembers.reduce((sum, w) => sum + w.bonusPercent, 0);
+          const tableTip =
+            Math.round((2.5 + waiterMembers.length * 0.75) * (1 + tipBonusPct / 100) * 100) / 100;
+          this.money += tableTip;
+          this.dayGrossSales += tableTip;
+          this.economy.totalRevenue += tableTip;
+          this.addXp(2);
+          this.pendingEvents.push({
+            id: `serve_table_${Date.now()}`,
+            type: 'tip',
+            x: seatedNeedingDelivery.x,
+            y: 1.6,
+            z: seatedNeedingDelivery.z,
+            amount: tableTip,
+            label: `¡Servicio a mesa! +$${tableTip.toFixed(2)}`,
+          });
+          this.cashierTargetCustomerId = null;
+          this.staff.cashierWorking = false;
+        }
+      } else {
+        this.cashierTargetCustomerId = null;
+        const dx = cashierHome.x - this.staff.cashierX;
+        const dz = cashierHome.z - this.staff.cashierZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.2) {
+          this.staff.cashierX += (dx / dist) * (walkSpeed * 0.85) * dt * timeScale;
+          this.staff.cashierZ += (dz / dist) * (walkSpeed * 0.85) * dt * timeScale;
+          this.staff.cashierRotY = Math.atan2(dx, dz);
+          this.staff.cashierWalkPhase += dt * 5.5 * timeScale;
+          this.staff.cashierTask = 'delivering';
+          this.staff.cashierWorking = false;
+        } else {
+          this.staff.cashierX = cashierHome.x;
+          this.staff.cashierZ = cashierHome.z;
+          this.staff.cashierRotY = cashierHome.rotY;
+          this.staff.cashierTask = 'idle';
+          this.staff.cashierWorking = false;
+        }
+      }
+    }
+
+    // 3) VELADOR / GUARDIA NOCTURNO NPC: patrulla la entrada/esquina entre 21:00 y 05:00 y detiene ladrones
+    if (this.staff.guardActive) {
+      const hour = this.getInGameHour();
+      const isNightShift = hour >= 21 || hour < 5;
+      const thiefActive = Boolean(this.activeThief && this.activeThief.state === 'stealing');
+      this.staff.guardOnDuty = isNightShift || thiefActive;
+
+      if (this.staff.guardOnDuty) {
+        const guardMembers = this.hiredStaff.filter((s) => s.role === 'guard');
+        const guardBoost =
+          1 +
+          Math.min(
+            0.85,
+            guardMembers.reduce((sum, g) => sum + g.level * 0.14, 0) +
+              this.securityUpgrades.guard * 0.15,
+          );
+
+        if (this.activeThief && this.activeThief.state === 'stealing') {
+          const dx = this.activeThief.x - this.staff.guardX;
+          const dz = this.activeThief.z - this.staff.guardZ;
+          const dist = Math.hypot(dx, dz);
+          this.staff.guardTask = 'intercepting';
+          if (dist <= 0.9) {
+            this.catchThief(true);
+          } else {
+            const sprintSpeed = 2.95 * guardBoost;
+            this.staff.guardX += (dx / dist) * sprintSpeed * dt * timeScale;
+            this.staff.guardZ += (dz / dist) * sprintSpeed * dt * timeScale;
+            this.staff.guardRotY = Math.atan2(dx, dz);
+            this.staff.guardWalkPhase += dt * 10 * timeScale;
+          }
+        } else {
+          // Patrulla constante de esquina a esquina frente a la entrada (z = 5.15)
+          const patrolZ = 5.15;
+          const patrolSpeed = 1.35 * guardBoost;
+          const dzBack = patrolZ - this.staff.guardZ;
+          if (Math.abs(dzBack) > 0.12) {
+            this.staff.guardZ += Math.sign(dzBack) * Math.min(Math.abs(dzBack), patrolSpeed * dt * timeScale);
+          }
+          this.staff.guardX += this.guardPatrolDir * patrolSpeed * dt * timeScale;
+          if (this.staff.guardX >= 4.5) {
+            this.staff.guardX = 4.5;
+            this.guardPatrolDir = -1;
+          } else if (this.staff.guardX <= -4.5) {
+            this.staff.guardX = -4.5;
+            this.guardPatrolDir = 1;
+          }
+          this.staff.guardRotY = this.guardPatrolDir > 0 ? Math.PI / 2 : -Math.PI / 2;
+          this.staff.guardTask = 'patrolling';
+          this.staff.guardWalkPhase += dt * 6 * timeScale;
+        }
+      } else {
+        this.staff.guardTask = 'idle';
+      }
+    }
+  }
+
+  // ==========================================
+  // RELOJ DE 24 HORAS & DÍA/NOCHE
+  // ==========================================
+
+  private update24HourClock(dt: number): void {
+    if (this.speed === 0) return;
+    // 360 segundos reales = 24 horas in-game. 1s real = 4 in-game minutos.
+    this.clockSeconds = (this.clockSeconds + dt * (1440 / SECONDS_PER_FULL_DAY) * this.speed * (60 / 1440)) % SECONDS_PER_FULL_DAY;
+
+    // Detectar rollover de medianoche (00:00)
+    const prevDay = this.dayNumber;
+    const currentInGameHour = (this.clockSeconds / SECONDS_PER_FULL_DAY) * 24;
+
+    // A las 00:00 (o si se cumple el ciclo completo)
+    if (this.clockSeconds < 0.5 && this.dayGrossSales > 0) {
+      this.triggerEndOfDayRollover();
+    }
+  }
+
+  private triggerEndOfDayRollover(): void {
+    // Calcular salarios del personal
+    const staffWages = this.hiredStaff.reduce((sum, s) => sum + s.upkeepCost, 0);
+    this.dayStaffWages = staffWages;
+    this.money = Math.max(0, this.money - staffWages);
+
+    const netProfit = this.dayGrossSales - this.dayStaffWages - this.dayTheftLosses - this.dayIngredientCosts;
+    this.lastDaySummary = {
+      dayNumber: this.dayNumber,
+      grossSales: this.dayGrossSales,
+      staffWages: this.dayStaffWages,
+      theftLosses: this.dayTheftLosses,
+      ingredientCosts: this.dayIngredientCosts,
+      netProfit,
+    };
+    this.lastDaySummaryNonce++;
+
+    this.dayNumber++;
+    this.economy.dayNumber = this.dayNumber;
+    this.dayGrossSales = 0;
+    this.dayStaffWages = 0;
+    this.dayTheftLosses = 0;
+    this.dayIngredientCosts = 0;
+
+    this.initDailyMissionsForDay(this.dayNumber);
+    this.updateDailyFeaturedProduct();
+    this.setNotice(`¡Fin del Día ${this.dayNumber - 1}! Ganancia neta: $${netProfit.toFixed(2)}`);
+  }
+
+  getClockTimeStr(): string {
+    const totalMinutes = Math.floor((this.clockSeconds / SECONDS_PER_FULL_DAY) * 1440);
+    const hrs = Math.floor(totalMinutes / 60) % 24;
+    const mins = totalMinutes % 60;
+    const hh = hrs < 10 ? `0${hrs}` : `${hrs}`;
+    const mm = mins < 10 ? `0${mins}` : `${mins}`;
+    return `${hh}:${mm}`;
+  }
+
+  getInGameHour(): number {
+    return (this.clockSeconds / SECONDS_PER_FULL_DAY) * 24;
+  }
+
+  getTimeOfDay(): 'morning' | 'afternoon' | 'night' | 'madrugada' {
+    const hrs = this.getInGameHour();
+    if (hrs >= 6 && hrs < 17) return 'morning';
+    if (hrs >= 17 && hrs < 20) return 'afternoon';
+    if (hrs >= 20 && hrs < 24) return 'night';
+    return 'madrugada';
+  }
+
+  // ==========================================
+  // GESTIÓN DE ESPACIO, GRID & SOBREMESA
+  // ==========================================
+
+  getGridZone(gx: number, gz: number): 'interior' | 'patio_left' | 'patio_right' | null {
+    const m = getBakeryExpansionMetrics(this.expansionLevel);
+    if (gx >= m.minGx && gx <= m.maxGx && gz >= m.minGz && gz <= m.maxGz) {
+      return 'interior';
+    }
+    if (this.patioLeftUnlocked) {
+      const pl = getPatioGridBounds(this.expansionLevel, 'left');
+      if (gx >= pl.minGx && gx <= pl.maxGx && gz >= pl.minGz && gz <= pl.maxGz) {
+        return 'patio_left';
+      }
+    }
+    if (this.patioRightUnlocked) {
+      const pr = getPatioGridBounds(this.expansionLevel, 'right');
+      if (gx >= pr.minGx && gx <= pr.maxGx && gz >= pr.minGz && gz <= pr.maxGz) {
+        return 'patio_right';
+      }
+    }
+    return null;
+  }
+
+  findTableSurfaceAtCell(gx: number, gz: number, excludeId?: MovableObjectId): MovableObjectId | null {
+    for (const [id, tf] of this.placedObjects.entries()) {
+      if (id === excludeId) continue;
+      if (!isTableSurfaceMovable(id)) continue;
+      const cells = getObjectFootprintCells(id, tf);
+      if (cells.some((c) => c.gx === gx && c.gz === gz)) {
+        return id;
+      }
+    }
+    return null;
+  }
+
+  isCellOccupied(gx: number, gz: number, excludeId?: MovableObjectId): boolean {
+    for (const [id, tf] of this.placedObjects.entries()) {
+      if (id === excludeId) continue;
+      // Los artículos de sobremesa no bloquean el suelo
+      if (isTabletopMovable(id)) continue;
+      const cells = getObjectFootprintCells(id, tf);
+      if (cells.some((c) => c.gx === gx && c.gz === gz)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  validatePlacementCell(
+    gx: number,
+    gz: number,
+    itemId: MovableObjectId,
+    rotSteps: number,
+  ): PlacementValidationReason {
+    const zone = this.getGridZone(gx, gz);
+    if (!zone) return 'out_of_bounds';
+
+    // Restricciones para patio exterior
+    if (zone === 'patio_left' || zone === 'patio_right') {
+      if (!canPlaceMovableInPatio(itemId)) {
+        return 'out_of_bounds';
+      }
+    }
+
+    // Regla de objetos de sobremesa (tabletop)
+    if (isTabletopMovable(itemId)) {
+      const tableId = this.findTableSurfaceAtCell(gx, gz, itemId);
+      if (!tableId) {
+        return 'requires_table';
+      }
+      return 'ok';
+    }
+
+    // El umbral de la puerta debe permanecer libre
+    if (isDoorReservedCell(gx, gz)) {
+      return 'blocks_path';
+    }
+
+    // Huella física normal
+    const draftTransform: PlacedItemTransform = { gx, gz, rotSteps };
+    const footprint = getObjectFootprintCells(itemId, draftTransform);
+    for (const cell of footprint) {
+      if (!this.getGridZone(cell.gx, cell.gz)) {
+        return 'out_of_bounds';
+      }
+      if (isDoorReservedCell(cell.gx, cell.gz)) {
+        return 'blocks_path';
+      }
+      if (this.isCellOccupied(cell.gx, cell.gz, itemId)) {
+        return 'occupied';
+      }
+    }
+
+    return 'ok';
+  }
+
+  setMovableObjectPlacement(
+    objectId: MovableObjectId,
+    tf: { gx: number; gz: number; rotSteps: number },
+  ): boolean {
+    const reason = this.validatePlacementCell(tf.gx, tf.gz, objectId, tf.rotSteps);
+    if (reason !== 'ok') return false;
+
+    let parentTableId: MovableObjectId | null = null;
+    let surfaceY = 0;
+    if (isTabletopMovable(objectId)) {
+      parentTableId = this.findTableSurfaceAtCell(tf.gx, tf.gz, objectId);
+      surfaceY = parentTableId ? getTableSurfaceHeight(parentTableId) : 0.78;
+    }
+
+    this.placedObjects.set(objectId, {
+      gx: tf.gx,
+      gz: tf.gz,
+      rotSteps: tf.rotSteps,
+      itemId: objectId,
+      instanceId: objectId,
+      parentTableId,
+      surfaceY,
+    });
+
+    this.placementVersion++;
+    return true;
+  }
+
+  getMovablePlacement(objectId: MovableObjectId): PlacedItemTransform {
+    const placed = this.placedObjects.get(objectId);
+    if (placed) return placed;
+    return (
+      DEFAULT_CORE_PLACEMENTS[objectId as CoreMovableId] ??
+      DEFAULT_SHOP_ITEM_PLACEMENTS[objectId as ShopItemId] ?? {
+        gx: 0,
+        gz: 0,
+        rotSteps: 0,
+      }
+    );
+  }
+
+  isMovableObjectActive(id: MovableObjectId): boolean {
+    return this.placedObjects.has(id);
+  }
+
+  getOvenWorldPos(ovenIndex: number): { x: number; z: number } {
+    const ownedOvens = this.getOwnedArtisanOvenIds();
+    const placedOvens = ownedOvens.filter((id) => this.placedObjects.has(id));
+    const ovenKey = placedOvens[ovenIndex] ?? placedOvens[0] ?? 'machArtisanOven';
+    const tf = this.placedObjects.get(ovenKey);
+    if (tf) {
+      const center = getObjectWorldCenter(ovenKey, tf);
+      return { x: center.x, z: center.z };
+    }
+    return BAKERY_LAYOUT.ovens[0];
+  }
+
+  getDisplayWorldPos(displayIndex: number): { x: number; z: number } {
+    const ownedDisplays = this.getOwnedArtisanDisplayIds();
+    const placedDisplays = ownedDisplays.filter((id) => this.placedObjects.has(id));
+    const displayKey = placedDisplays[displayIndex] ?? placedDisplays[0] ?? 'machArtisanDisplay';
+    const tf = this.placedObjects.get(displayKey);
+    if (tf) {
+      const center = getObjectWorldCenter(displayKey, tf);
+      return { x: center.x, z: center.z };
+    }
+    return { x: -2.0, z: 1.0 };
+  }
+
+  getPlacedItemStatBonusPct(statKind: MovableItemStatKind): number {
+    const cityLevels = this.cityItemLevels[this.currentCountryCode] ?? {};
+    let totalPct = 0;
+    for (const id of this.placedObjects.keys()) {
+      const info = getMovableItemUpgradeStatInfo(id);
+      if (info.statKind === statKind) {
+        const lv = cityLevels[id] ?? 1;
+        totalPct += getMovableItemBonusPct(lv);
+      }
+    }
+    return Math.min(125, totalPct);
+  }
+
+  getCashierStandSpot(): { x: number; z: number; rotY: number } {
+    const regTf = this.placedObjects.get('station_register');
+    if (regTf) {
+      return {
+        x: regTf.gx,
+        z: regTf.gz - 1.2,
+        rotY: (regTf.rotSteps * Math.PI) / 2,
+      };
+    }
     return {
-      newLevel: this.level,
-      unlockedNames,
-      unlockedNamesEn,
-      rewardMoney: challenge.rewardMoney,
-      rewardTickets: challenge.rewardTickets,
-      fromCountryCode,
-      toCountryCode: nextCity.code,
-      conqueredCount: this.conqueredCountries.length,
-      unlockedRecipeId: destRecipeId,
+      x: BAKERY_LAYOUT.cashierSpot.x,
+      z: BAKERY_LAYOUT.cashierSpot.z,
+      rotY: 0,
     };
   }
 
+  // ==========================================
+  // TIENDA, ALMACENAJE Y NIVELES (1-25)
+  // ==========================================
+
+  private findAvailablePlacementForObject(
+    objectId: MovableObjectId,
+  ): PlacedItemTransform | null {
+    const baseId = getBaseMovableId(objectId);
+    const defTf =
+      DEFAULT_CORE_PLACEMENTS[baseId as CoreMovableId] ??
+      DEFAULT_SHOP_ITEM_PLACEMENTS[objectId as ShopItemId] ??
+      DEFAULT_SHOP_ITEM_PLACEMENTS[baseId as ShopItemId];
+
+    if (defTf && this.validatePlacementCell(defTf.gx, defTf.gz, objectId, defTf.rotSteps) === 'ok') {
+      return { ...defTf };
+    }
+
+    if (isTabletopMovable(objectId)) {
+      const candidateCells: Array<{ gx: number; gz: number; occupiedByTop: boolean }> = [];
+      for (const [surfId, surfTf] of this.placedObjects.entries()) {
+        if (!isTableSurfaceMovable(surfId)) continue;
+        const cells = getObjectFootprintCells(surfId, surfTf);
+        for (const c of cells) {
+          let hasTop = false;
+          for (const [otherId, otherTf] of this.placedObjects.entries()) {
+            if (otherId === objectId || !isTabletopMovable(otherId)) continue;
+            if (otherTf.gx === c.gx && otherTf.gz === c.gz) {
+              hasTop = true;
+              break;
+            }
+          }
+          candidateCells.push({ gx: c.gx, gz: c.gz, occupiedByTop: hasTop });
+        }
+      }
+      candidateCells.sort((a, b) => Number(a.occupiedByTop) - Number(b.occupiedByTop));
+      for (const cell of candidateCells) {
+        if (this.validatePlacementCell(cell.gx, cell.gz, objectId, 0) === 'ok') {
+          return { gx: cell.gx, gz: cell.gz, rotSteps: 0 };
+        }
+      }
+      return null;
+    }
+
+    const m = getBakeryExpansionMetrics(this.expansionLevel);
+    const rotOrder = defTf ? [defTf.rotSteps, 0, 1, 2, 3] : [0, 1, 2, 3];
+    const zones: Array<{ minGx: number; maxGx: number; minGz: number; maxGz: number }> = [
+      { minGx: m.minGx, maxGx: m.maxGx, minGz: m.minGz, maxGz: m.maxGz },
+    ];
+    if (this.patioLeftUnlocked && canPlaceMovableInPatio(objectId)) {
+      zones.push(getPatioGridBounds(this.expansionLevel, 'left'));
+    }
+    if (this.patioRightUnlocked && canPlaceMovableInPatio(objectId)) {
+      zones.push(getPatioGridBounds(this.expansionLevel, 'right'));
+    }
+
+    for (const z of zones) {
+      for (let gz = z.maxGz; gz >= z.minGz; gz--) {
+        for (let gx = z.minGx; gx <= z.maxGx; gx++) {
+          for (const rot of rotOrder) {
+            if (this.validatePlacementCell(gx, gz, objectId, rot) === 'ok') {
+              return { gx, gz, rotSteps: rot };
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  buyShopItem(
+    itemId: ShopItemId,
+  ): { outcome: 'placed' | 'stored'; instanceId: ShopItemId } | null {
+    const baseId = getBaseMovableId(itemId) as ShopItemId;
+    const cfg = SHOP_ITEMS_CATALOG.find((it) => it.id === baseId);
+    if (!cfg) return null;
+
+    if (this.level < cfg.requiredLevel) {
+      this.setNotice(`Requiere Nivel ${cfg.requiredLevel} para comprar ${cfg.name}`);
+      return null;
+    }
+
+    const allInstances = getShopItemAllInstanceIds(baseId);
+    const ownedCount = allInstances.filter((cand) => this.ownedShopItems.has(cand)).length;
+    const levelCap = getShopItemLevelCap(baseId, this.level);
+
+    if (ownedCount >= allInstances.length) {
+      this.setNotice(`Límite máximo alcanzado (${allInstances.length}/${allInstances.length}) para ${cfg.name}`);
+      return null;
+    }
+
+    if (isProgressiveArtisanMachine(baseId) && ownedCount >= levelCap) {
+      const nextLv = getNextArtisanMachineUnlockLevel(ownedCount);
+      this.setNotice(
+        nextLv
+          ? `Tienes ${ownedCount}/${allInstances.length} · Desbloquea más en Nivel ${nextLv}`
+          : `Límite máximo alcanzado (${allInstances.length}/${allInstances.length})`,
+      );
+      return null;
+    }
+
+    const nextInstanceId = allInstances.find(
+      (cand) =>
+        !this.ownedShopItems.has(cand) &&
+        !this.placedObjects.has(cand) &&
+        !this.storedShopItems.includes(cand),
+    );
+    if (!nextInstanceId) {
+      this.setNotice(`Límite máximo alcanzado (${allInstances.length}/${allInstances.length}) para ${cfg.name}`);
+      return null;
+    }
+
+    if (this.money < cfg.costMoney) {
+      this.setNotice(`Dinero insuficiente: requiere $${cfg.costMoney}`);
+      return null;
+    }
+
+    this.money -= cfg.costMoney;
+    this.ownedShopItems.add(nextInstanceId);
+    this.syncLevelUnlocks();
+
+    const availableTf = this.findAvailablePlacementForObject(nextInstanceId);
+    if (availableTf && this.setMovableObjectPlacement(nextInstanceId, availableTf)) {
+      this.setNotice(`¡${cfg.name} colocado en tu panadería!`);
+      return { outcome: 'placed', instanceId: nextInstanceId };
+    }
+
+    this.storedShopItems.push(nextInstanceId);
+    this.setNotice(`¡${cfg.name} guardado en almacén!`);
+    return { outcome: 'stored', instanceId: nextInstanceId };
+  }
+
+  storeMovableObject(objectId: MovableObjectId): boolean {
+    if (!this.placedObjects.has(objectId)) return false;
+    const baseId = getBaseMovableId(objectId);
+    if (baseId === 'machArtisanOven') {
+      const placedOvens = this.getOwnedArtisanOvenIds().filter((id) => this.placedObjects.has(id));
+      if (placedOvens.length <= 1) {
+        this.setNotice('Necesitas mantener al menos 1 Horno Artesanal colocado (usa + Mover para reubicarlo)');
+        return false;
+      }
+    }
+    if (baseId === 'machArtisanDisplay') {
+      const placedDisplays = this.getOwnedArtisanDisplayIds().filter((id) =>
+        this.placedObjects.has(id),
+      );
+      if (placedDisplays.length <= 1) {
+        this.setNotice('Necesitas mantener al menos 1 Vitrina Artesanal colocada (usa + Mover para reubicarla)');
+        return false;
+      }
+    }
+    const fee = STORE_ITEM_FEE_USD;
+    if (fee > 0 && this.money < fee) {
+      this.setNotice(`Guardar requiere $${fee}`);
+      return false;
+    }
+
+    if (fee > 0) this.money -= fee;
+    this.placedObjects.delete(objectId);
+    if (isShopItemId(objectId)) {
+      if (!this.storedShopItems.includes(objectId)) {
+        this.storedShopItems.push(objectId);
+      }
+    } else if (!this.storedMovableObjects.includes(objectId)) {
+      this.storedMovableObjects.push(objectId);
+    }
+    this.placementVersion++;
+    this.setNotice('Objeto guardado en almacén (conserva su nivel individual)');
+    return true;
+  }
+
+  placeStoredMovableObject(objectId: MovableObjectId): boolean {
+    const list: MovableObjectId[] = isShopItemId(objectId)
+      ? this.storedShopItems
+      : this.storedMovableObjects;
+    const idx = list.indexOf(objectId);
+    if (idx === -1) return false;
+
+    const availableTf = this.findAvailablePlacementForObject(objectId);
+    if (!availableTf) {
+      this.setNotice('No hay espacio libre disponible para colocar este objeto');
+      return false;
+    }
+
+    list.splice(idx, 1);
+    if (!this.setMovableObjectPlacement(objectId, availableTf)) {
+      list.push(objectId);
+      return false;
+    }
+    return true;
+  }
+
+  upgradeMovableObject(objectId: MovableObjectId): boolean {
+    const city = this.currentCountryCode;
+    if (!this.cityItemLevels[city]) this.cityItemLevels[city] = {};
+    const curLv = this.cityItemLevels[city][objectId] ?? 1;
+    if (curLv >= MAX_MOVABLE_ITEM_LEVEL) return false;
+
+    const cost = getMovableItemUpgradeCost(objectId, curLv);
+    if (!cost || this.money < cost) {
+      this.setNotice(`Requiere $${cost ?? 0} para subir al Nv.${curLv + 1}`);
+      return false;
+    }
+
+    this.money -= cost;
+    this.cityItemLevels[city][objectId] = curLv + 1;
+    this.setNotice(`¡Objeto mejorado a Nivel ${curLv + 1}!`);
+    return true;
+  }
+
+  // ==========================================
+  // PRESETS DE DISEÑO (SLOTS 1-3)
+  // ==========================================
+
+  saveFurnitureLayoutPreset(slotId: LayoutPresetSlotId): boolean {
+    const placed: Partial<Record<MovableObjectId, PlacedItemTransform>> = {};
+    for (const [id, tf] of this.placedObjects.entries()) {
+      placed[id] = { ...tf };
+    }
+
+    this.layoutPresets[slotId] = {
+      slotId,
+      savedAt: Date.now(),
+      placedObjects: JSON.parse(JSON.stringify(placed)),
+      storedShopItems: [...this.storedShopItems],
+      storedMovableObjects: [...this.storedMovableObjects],
+      wallColorId: this.wallColorId,
+    };
+    this.activeLayoutPreset = slotId;
+    this.setNotice(`Diseño #${slotId} guardado con éxito.`);
+    return true;
+  }
+
+  applyFurnitureLayoutPreset(slotId: LayoutPresetSlotId): boolean {
+    const preset = this.layoutPresets[slotId];
+    if (!preset) return false;
+
+    const cloned = JSON.parse(JSON.stringify(preset)) as FurnitureLayoutPreset;
+    this.placedObjects.clear();
+    for (const [id, tf] of Object.entries(cloned.placedObjects)) {
+      if (tf) {
+        this.placedObjects.set(id as MovableObjectId, tf);
+      }
+    }
+    this.storedShopItems = [...(cloned.storedShopItems ?? [])];
+    this.storedMovableObjects = [...(cloned.storedMovableObjects ?? [])];
+    if (cloned.wallColorId) {
+      this.wallColorId = cloned.wallColorId;
+    }
+
+    this.activeLayoutPreset = slotId;
+    this.placementVersion++;
+    this.setNotice(`Diseño #${slotId} restaurado.`);
+    return true;
+  }
+
+  // ==========================================
+  // EXPANSIONES, PATIOS, PAREDES & CIUDADES
+  // ==========================================
+
+  buyExpansion(): boolean {
+    if (this.expansionLevel >= MAX_EXPANSION_LEVEL) return false;
+    const stage = EXPANSION_STAGES[this.expansionLevel];
+    if (!stage || this.money < stage.costMoney) {
+      this.setNotice(`Requiere $${stage?.costMoney ?? 0} para ampliar`);
+      return false;
+    }
+    this.money -= stage.costMoney;
+    this.expansionLevel++;
+    this.syncUnlockedCoreObjects();
+    this.setNotice(`¡Local ampliado! Nivel ${this.expansionLevel}`);
+    return true;
+  }
+
+  buyPatio(side: PatioSide): boolean {
+    if (side === 'left' && this.patioLeftUnlocked) return false;
+    if (side === 'right' && this.patioRightUnlocked) return false;
+    const cost = PATIO_COSTS[side];
+    if (this.money < cost) {
+      this.setNotice(`Requiere $${cost} para desbloquear terraza`);
+      return false;
+    }
+    this.money -= cost;
+    if (side === 'left') this.patioLeftUnlocked = true;
+    if (side === 'right') this.patioRightUnlocked = true;
+    this.setNotice(`¡Terraza ${side === 'left' ? 'izquierda' : 'derecha'} abierta!`);
+    return true;
+  }
+
+  buyParking(): boolean {
+    if (this.parkingUnlocked) return false;
+    if (this.money < PARKING_COST) {
+      this.setNotice(`Requiere $${PARKING_COST} para zona de reparto`);
+      return false;
+    }
+    this.money -= PARKING_COST;
+    this.parkingUnlocked = true;
+    this.setNotice('¡Zona de reparto y parking habilitada!');
+    return true;
+  }
+
+  selectOrBuyWallColor(colorId: WallColorId): boolean {
+    const cfg = WALL_COLORS_CATALOG.find((c) => c.id === colorId);
+    if (!cfg) return false;
+    if (this.unlockedWallColors.has(colorId)) {
+      this.wallColorId = colorId;
+      return true;
+    }
+    if (this.money < cfg.costMoney) {
+      this.setNotice(`Requiere $${cfg.costMoney} para esta pintura`);
+      return false;
+    }
+    this.money -= cfg.costMoney;
+    this.unlockedWallColors.add(colorId);
+    this.wallColorId = colorId;
+    this.setNotice(`¡Paredes pintadas en ${cfg.nameEs}!`);
+    return true;
+  }
+
+  travelToCity(countryCode: string): boolean {
+    const target = WORLD_CITIES.find((c) => c.code === countryCode);
+    if (!target || target.requiredLevel > this.level) return false;
+
+    // Guardar estado de la ciudad saliente
+    this.saveCurrentCityState();
+
+    this.currentCountryCode = countryCode;
+    if (!this.visitedCountries.includes(countryCode)) {
+      this.visitedCountries.push(countryCode);
+    }
+
+    // Desbloquear receta típica del país
+    const recId = getCountryRecipeId(countryCode);
+    if (this.products[recId]) {
+      this.products[recId].unlocked = true;
+      this.products[recId].researched = true;
+    }
+
+    // Cargar estado de la ciudad entrante o valores predeterminados
+    this.loadCurrentCityState();
+    this.setNotice(`¡Bienvenido a ${target.cityEs}, ${target.countryEs}!`);
+    return true;
+  }
+
   /**
-   * Se llama al perder el duelo culinario: no sube de nivel ni cambia de ciudad,
-   * resta el 50% de la XP acumulada (la barra baja a la mitad) y obliga a reunir XP de nuevo.
+   * Mudanza opcional a una nueva ciudad tras conquistar el Nivel 6.
+   * Reinicia el local (Nivel 1, capital inicial $250, piso limpio) pero conserva
+   * permanentemente ciudades conquistadas, álbum/estadísticas VIP, Billetes Dorados,
+   * logros, recompensas desbloqueadas y el bono permanente de prestigio (+15% por ciudad).
    */
-  public completeLevelDuelLoss(): { newXp: number; xpToNext: number } {
-    const req = this.getXpToNextLevel(this.level);
-    const cappedXp = Math.min(this.xp, req);
-    this.xp = Math.floor(cappedXp * 0.5);
-    this.duelReady = false;
+  relocateToNewCity(targetCountryCode: string): WorldTravelSummary | null {
+    if (!this.canRelocateCity()) return null;
+    if (targetCountryCode === this.currentCountryCode) return null;
+    const target = WORLD_CITIES.find((c) => c.code === targetCountryCode);
+    if (!target) return null;
 
-    const challenge = buildCityChallengeForWorld(this.level, this.currentCountryCode);
-    this.setNotice('duel_lost', {
-      rivalName: challenge.rivalName,
-      countryCode: this.currentCountryCode,
+    const fromCode = this.currentCountryCode;
+    this.saveCurrentCityState();
+
+    this.currentCountryCode = targetCountryCode;
+    if (!this.visitedCountries.includes(targetCountryCode)) {
+      this.visitedCountries.push(targetCountryCode);
+    }
+    if (!this.seenUnlockedCountries.includes(targetCountryCode)) {
+      this.seenUnlockedCountries.push(targetCountryCode);
+    }
+
+    // Reiniciar estado de la nueva sucursal
+    this.level = 1;
+    this.xp = 0;
+    this.cityMastered = false;
+    this.money = 250;
+    this.flourKg = 25;
+    this.maxFlourKg = 60;
+    this.popularity = 65;
+    this.bakeryRating = 3.2;
+    this.isOpen = true;
+    this.expansionLevel = 0;
+    this.patioLeftUnlocked = false;
+    this.patioRightUnlocked = false;
+    this.parkingUnlocked = false;
+
+    this.upgrades = {
+      ovenSpeed: 0,
+      displayCapacity: 0,
+      bakerAssistant: 0,
+      cashierBot: 0,
+      autoRestock: 0,
+      tartaRecipe: 0,
+      cafeSeating: 0,
+    };
+    this.hiredStaff = [];
+    this.securityUpgrades = {
+      alarm: 0,
+      cameras: 0,
+      reinforced_locks: 0,
+      guard: 0,
+    };
+    this.activeThief = null;
+    this.thiefSpawnTimer = Math.max(35, 75 - this.conqueredCountries.length * 10);
+
+    this.ownedShopItems.clear();
+    this.storedShopItems = [];
+    this.storedMovableObjects = [];
+    this.activeBatches = [];
+    this.customers = [];
+    this.deliveryRiders = [];
+    this.cateringOrder = null;
+    this.activeTakeawayOrder = null;
+    this.pendingEvents = [];
+
+    this.dayNumber = 1;
+    this.clockSeconds = 120;
+    this.dayGrossSales = 0;
+    this.dayStaffWages = 0;
+    this.dayTheftLosses = 0;
+    this.dayIngredientCosts = 0;
+
+    this.initDefaultPlacements();
+    this.initDefaultProducts();
+
+    // Desbloquear la receta exclusiva de la nueva ciudad desde el día 1
+    const cityRecipeId = getCountryRecipeId(targetCountryCode);
+    const cityRecipeCfg = PRODUCTS_CATALOG[cityRecipeId];
+    if (this.products[cityRecipeId] && cityRecipeCfg) {
+      this.products[cityRecipeId].unlocked = true;
+      this.products[cityRecipeId].researched = true;
+      this.products[cityRecipeId].stock = cityRecipeCfg.batchSize;
+    }
+
+    this.syncStaffVisuals();
+    this.syncUnlockedCoreObjects();
+    this.syncLevelUnlocks();
+    this.initDailyMissionsForDay(1);
+    this.updateDailyFeaturedProduct();
+    this.placementVersion++;
+
+    const bonusPct = this.getPrestigeBonusPct();
+    this.setNotice(
+      `¡Nueva sucursal en ${target.cityEs}! Bono prestigio +${bonusPct}% en propinas y XP.`,
+    );
+
+    return {
+      fromCountryCode: fromCode,
+      toCountryCode: targetCountryCode,
+      newLevel: 1,
+      rewardMoney: 250,
+      rewardTickets: 0,
+      conqueredCount: this.conqueredCountries.length,
+      unlockedNames: [
+        target.specialtyEs,
+        `Bono prestigio +${bonusPct}% propinas y XP`,
+      ],
+      unlockedNamesEn: [
+        target.specialtyEn,
+        `Prestige bonus +${bonusPct}% tips & XP`,
+      ],
+    };
+  }
+
+  private saveCurrentCityState(): void {
+    const city = this.currentCountryCode;
+    const placed: Partial<Record<MovableObjectId, PlacedItemTransform>> = {};
+    for (const [id, tf] of this.placedObjects.entries()) {
+      placed[id] = { ...tf };
+    }
+
+    this.cityLayouts[city] = {
+      cityCode: city,
+      savedAt: Date.now(),
+      placedObjects: JSON.parse(JSON.stringify(placed)),
+      storedShopItems: [...this.storedShopItems],
+      storedMovableObjects: [...this.storedMovableObjects],
+      itemLevels: { ...(this.cityItemLevels[city] ?? {}) },
+      wallColorId: this.wallColorId,
+      unlockedWallColors: Array.from(this.unlockedWallColors),
+      expansionLevel: this.expansionLevel,
+      patioLeftUnlocked: this.patioLeftUnlocked,
+      patioRightUnlocked: this.patioRightUnlocked,
+      parkingUnlocked: this.parkingUnlocked,
+      layoutPresets: { ...this.layoutPresets },
+      activeLayoutPreset: this.activeLayoutPreset,
+    };
+  }
+
+  private loadCurrentCityState(): void {
+    const city = this.currentCountryCode;
+    const saved = this.cityLayouts[city];
+    if (saved) {
+      this.placedObjects.clear();
+      for (const [id, tf] of Object.entries(saved.placedObjects)) {
+        if (tf) this.placedObjects.set(id as MovableObjectId, tf);
+      }
+      this.storedShopItems = [...(saved.storedShopItems ?? [])];
+      this.storedMovableObjects = [...(saved.storedMovableObjects ?? [])];
+      this.wallColorId = saved.wallColorId ?? 'cream_vanilla';
+      this.expansionLevel = saved.expansionLevel ?? 0;
+      this.patioLeftUnlocked = saved.patioLeftUnlocked ?? false;
+      this.patioRightUnlocked = saved.patioRightUnlocked ?? false;
+      this.parkingUnlocked = saved.parkingUnlocked ?? false;
+      this.layoutPresets = { ...(saved.layoutPresets ?? {}) };
+      this.activeLayoutPreset = saved.activeLayoutPreset ?? null;
+      if (!this.cityItemLevels[city]) this.cityItemLevels[city] = {};
+      Object.assign(this.cityItemLevels[city], saved.itemLevels ?? {});
+    }
+    this.ensureStarterArtisanEquipment();
+    this.placementVersion++;
+  }
+
+  markUnlockedCitiesSeen(): void {
+    const currentUnlocked = getUnlockedCitiesForLevel(this.level).map((c) => c.code);
+    this.seenUnlockedCountries = Array.from(
+      new Set([...this.seenUnlockedCountries, ...currentUnlocked]),
+    );
+  }
+
+  // ==========================================
+  // OPERACIONES DE HORNEADO & STOCK
+  // ==========================================
+
+  startBake(pid: ProductId, preferredOvenIndex?: number): boolean {
+    const cfg = PRODUCTS_CATALOG[pid];
+    const pState = this.products[pid];
+    if (!cfg || !pState || !this.isProductOrderable(pid)) return false;
+    if (this.activeBatches.length >= this.getMaxOvenSlots()) return false;
+    if (this.flourKg < cfg.flourCost) {
+      this.setNotice('Harina insuficiente para hornear este lote');
+      return false;
+    }
+
+    this.flourKg -= cfg.flourCost;
+    this.dayIngredientCosts += cfg.flourCost * 1.2;
+
+    // Calcular velocidad con mejoras, nivel individual de hornos (+1%/niv) y personal
+    let duration = cfg.baseBakeTime;
+    if (this.upgrades.ovenSpeed > 0) duration *= 0.75;
+    const itemBakeSpeedPct = this.getPlacedItemStatBonusPct('bake_speed');
+    if (itemBakeSpeedPct > 0) duration /= 1 + itemBakeSpeedPct / 100;
+    const bakerBonus = this.hiredStaff
+      .filter((s) => s.role === 'baker')
+      .reduce((sum, b) => sum + b.bonusPercent, 0);
+    if (bakerBonus > 0) duration *= Math.max(0.5, 1 - bakerBonus / 100);
+    if (this.activeBoosts.turboOven > 0) duration *= 0.5;
+
+    const maxSlots = this.getMaxOvenSlots();
+    const busySet = new Set(this.activeBatches.map((b) => b.ovenIndex));
+    let ovenIndex = 0;
+    if (
+      typeof preferredOvenIndex === 'number' &&
+      preferredOvenIndex >= 0 &&
+      preferredOvenIndex < maxSlots &&
+      !busySet.has(preferredOvenIndex)
+    ) {
+      ovenIndex = preferredOvenIndex;
+    } else {
+      for (let idx = 0; idx < maxSlots; idx++) {
+        if (!busySet.has(idx)) {
+          ovenIndex = idx;
+          break;
+        }
+      }
+    }
+    this.activeBatches.push({
+      id: `batch_${this.batchCounter++}`,
+      productId: pid,
+      elapsed: 0,
+      duration: Math.max(1.0, duration),
+      batchSize: cfg.batchSize,
+      ovenIndex,
     });
-
-    return { newXp: this.xp, xpToNext: req };
+    return true;
   }
 
-  // --- Acciones del Jugador (Gestión Pura) ---
-
-  public toggleOpen(): boolean {
-    this.isOpen = !this.isOpen;
-    this.setNotice(this.isOpen ? 'bakery_open' : 'bakery_closed');
-    return this.isOpen;
-  }
-
-  public setSpeed(speed: SimSpeed) {
-    this.speed = speed;
-  }
-
-  public buyFlour(silent = false): boolean {
+  buyFlour(): boolean {
     if (this.money < FLOUR_PACK_COST) {
-      if (!silent) this.setNotice('flour_no_money');
+      this.setNotice(`Requiere $${FLOUR_PACK_COST} para comprar harina`);
       return false;
     }
     if (this.flourKg >= this.maxFlourKg) {
-      if (!silent) this.setNotice('flour_full');
+      this.setNotice('El depósito de harina está lleno');
       return false;
     }
-    const packKg =
-      FLOUR_PACK_KG +
-      (this.unlockedRewards.has('perkBulkFlour') ? 15 : 0) +
-      (this.ownedShopItems.has('toolFlourSieve') ? 6 : 0);
-    this.money = Math.round((this.money - FLOUR_PACK_COST) * 100) / 100;
-    this.flourKg = Math.min(this.maxFlourKg, this.flourKg + packKg);
-    this.economy.totalIngredientCost += FLOUR_PACK_COST;
-    this.economy.flourPacksBought += 1;
-    this.pendingEvents.push({
-      id: uid('evt'),
-      type: 'restock',
-      x: BAKERY_LAYOUT.flourRack.x,
-      y: 1.4,
-      z: BAKERY_LAYOUT.flourRack.z,
-      label: `+${packKg}kg`,
-    });
-    if (!silent) {
-      soundEngine.playBakeStart();
-      this.setNotice('flour_bought', { kg: packKg });
-    }
+
+    this.money -= FLOUR_PACK_COST;
+    this.flourKg = Math.min(this.maxFlourKg, this.flourKg + FLOUR_PACK_KG);
+    this.economy.flourPacksBought++;
+    this.dayIngredientCosts += FLOUR_PACK_COST;
     return true;
   }
 
-  public startBake(productId: ProductId, fromAutomation = false): boolean {
-    const cfg = PRODUCTS_CATALOG[productId];
-    const prod = this.products[productId];
-    if (!prod.unlocked) return false;
+  adjustPrice(pid: ProductId, delta: number): void {
+    const pState = this.products[pid];
+    const cfg = PRODUCTS_CATALOG[pid];
+    if (!pState || !cfg) return;
+    const newPrice = Math.max(cfg.minPrice, Math.min(cfg.maxPrice, pState.price + delta));
+    pState.price = Math.round(newPrice * 10) / 10;
+  }
 
-    if (this.activeBatches.length >= this.getMaxOvenSlots()) {
-      if (!fromAutomation) this.setNotice('ovens_busy');
+  toggleAutoBake(pid: ProductId): void {
+    const pState = this.products[pid];
+    if (pState) {
+      pState.autoBakeEnabled = !pState.autoBakeEnabled;
+    }
+  }
+
+  // ==========================================
+  // PEDIDOS PARA LLEVAR (TAKEAWAY)
+  // ==========================================
+
+  fulfillTakeawayOrder(): { completed: boolean; earnedMoney: number; earnedXp: number } {
+    if (!this.activeTakeawayOrder) {
+      return { completed: false, earnedMoney: 0, earnedXp: 0 };
+    }
+    for (const it of this.activeTakeawayOrder.items) {
+      if ((this.products[it.productId]?.stock ?? 0) < it.required) {
+        return { completed: false, earnedMoney: 0, earnedXp: 0 };
+      }
+    }
+    for (const it of this.activeTakeawayOrder.items) {
+      this.products[it.productId].stock -= it.required;
+      this.products[it.productId].totalSold += it.required;
+    }
+
+    const { rewardMoney, rewardXp } = this.activeTakeawayOrder;
+    this.money += rewardMoney;
+    this.dayGrossSales += rewardMoney;
+    this.addXp(rewardXp);
+    this.activeTakeawayOrder = null;
+    this.takeawaySpawnTimer = 45;
+    return { completed: true, earnedMoney: rewardMoney, earnedXp: rewardXp };
+  }
+
+  private updateTakeaway(dt: number): void {
+    if (!this.activeTakeawayOrder) {
+      this.takeawaySpawnTimer -= dt * (this.speed > 0 ? this.speed : 0);
+      if (this.takeawaySpawnTimer <= 0) {
+        const available = this.getOrderableProductIds();
+        if (available.length >= 2) {
+          const shuffled = [...available].sort(() => 0.5 - Math.random());
+          const item1 = shuffled[0];
+          const item2 = shuffled[1];
+          this.activeTakeawayOrder = {
+            id: `takeaway_${Date.now()}`,
+            items: [
+              { productId: item1, required: 2 },
+              { productId: item2, required: 3 },
+            ],
+            totalUnits: 5,
+            remaining: 45,
+            duration: 45,
+            rewardMoney: 65,
+            rewardXp: 18,
+          };
+        }
+        this.takeawaySpawnTimer = 50;
+      }
+      return;
+    }
+
+    this.activeTakeawayOrder.remaining -= dt * (this.speed > 0 ? this.speed : 1);
+    if (this.activeTakeawayOrder.remaining <= 0) {
+      this.activeTakeawayOrder = null;
+      this.takeawaySpawnTimer = 40;
+    }
+  }
+
+  // ==========================================
+  // CLIENTES, NAVEGACIÓN Y COMPORTAMIENTO
+  // ==========================================
+
+  /**
+   * Cobra manualmente al cliente en caja (o al siguiente en espera) cuando no hay Cajero NPC.
+   */
+  serveCounterCustomer(customerId?: string): boolean {
+    const idx = customerId
+      ? this.customers.findIndex((c) => c.id === customerId && c.state === 'paying')
+      : this.customers.findIndex((c) => c.state === 'paying');
+    if (idx === -1) return false;
+    return this.completeCustomerSale(this.customers[idx], idx);
+  }
+
+  private completeCustomerSale(c: CustomerEntity, index: number): boolean {
+    const pState = this.products[c.desiredProduct];
+    if (!pState || pState.stock <= 0) {
+      c.state = 'leaving_angry';
+      c.leaveReason = 'no_stock';
+      this.economy.customersLost++;
       return false;
     }
 
-    const maxStock = this.getMaxStockPerProduct();
-    if (prod.stock >= maxStock) {
-      if (!fromAutomation) this.setNotice('display_full', { productId });
-      return false;
-    }
+    pState.stock--;
+    pState.totalSold++;
+    this.addRecipeMastery(c.desiredProduct, 5);
 
-    const effectiveFlourCost =
-      this.ownedShopItems.has('machineDoughMixer') && cfg.flourCost >= 4
-        ? cfg.flourCost - 1
-        : cfg.flourCost;
+    const saleValueBonusPct = this.getPlacedItemStatBonusPct('sale_value');
+    const itemTipBonusPct = this.getPlacedItemStatBonusPct('tips');
 
-    if (this.flourKg < effectiveFlourCost) {
-      if (!fromAutomation) this.setNotice('need_flour');
-      return false;
-    }
+    let salePrice = pState.price * (1 + saleValueBonusPct / 100);
+    if (this.activeBoosts.doubleRevenue > 0) salePrice *= 2;
 
-    this.flourKg -= effectiveFlourCost;
-    const duration = cfg.baseBakeTime / this.getOvenSpeedMultiplier();
-    const oven0Count = this.activeBatches.filter((b) => b.ovenIndex === 0).length;
-    const oven1Count = this.activeBatches.filter((b) => b.ovenIndex === 1).length;
-    const ovenIndex = oven0Count <= oven1Count ? 0 : 1;
+    // Evaluar mesa de salón libre (desde Nivel 2+) y "Combo de Salón" (pan + bebida)
+    const freeTable =
+      this.level >= SALON_SEATING_UNLOCK_LEVEL ? this.findFreeSalonTable() : null;
+    let salonComboTip = 0;
+    let salonExtraXp = 0;
+    let comboTriggered = false;
 
-    const moldBonus =
-      this.ownedShopItems.has('toolArtisanMolds') && cfg.flourCost >= 4 ? 1 : 0;
+    if (freeTable) {
+      const orderedIsDrink = Boolean(PRODUCTS_CATALOG[c.desiredProduct]?.isBeverage);
+      const pairedProduct = Object.values(this.products).find((cand) => {
+        if (cand.id === c.desiredProduct || cand.stock <= 0) return false;
+        if (!this.isProductOrderable(cand.id)) return false;
+        const candIsDrink = Boolean(PRODUCTS_CATALOG[cand.id]?.isBeverage);
+        return orderedIsDrink ? !candIsDrink : candIsDrink;
+      });
 
-    this.activeBatches.push({
-      id: uid('batch'),
-      productId,
-      elapsed: 0,
-      duration,
-      batchSize: cfg.batchSize + moldBonus,
-      ovenIndex,
-    });
-
-    if (!fromAutomation) {
-      soundEngine.playBakeStart();
-      this.setNotice('baking_started', { productId });
-    }
-    return true;
-  }
-
-  public adjustPrice(productId: ProductId, delta: number) {
-    const cfg = PRODUCTS_CATALOG[productId];
-    const prod = this.products[productId];
-    const next = Math.round((prod.price + delta) * 100) / 100;
-    prod.price = Math.max(cfg.minPrice, Math.min(cfg.maxPrice, next));
-  }
-
-  public toggleAutoBake(productId: ProductId) {
-    const prod = this.products[productId];
-    prod.autoBakeEnabled = !prod.autoBakeEnabled;
-  }
-
-  public buyUpgrade(upgradeId: UpgradeId): boolean {
-    const cfg = UPGRADES_CATALOG.find((u) => u.id === upgradeId);
-    if (!cfg) return false;
-    if (this.level < cfg.requiredLevel) {
-      this.setNotice('upgrade_locked', { level: cfg.requiredLevel, upgradeId });
-      return false;
-    }
-    const currentLv = this.upgrades[upgradeId];
-    if (currentLv >= cfg.maxLevel) return false;
-
-    const costIndex = cfg.id === 'ovenSpeed' || cfg.id === 'displayCapacity' || cfg.id === 'cafeSeating'
-      ? currentLv - 1
-      : currentLv;
-    const cost = cfg.costs[costIndex];
-    if (cost === undefined || this.money < cost) {
-      this.setNotice('upgrade_no_money');
-      return false;
-    }
-
-    this.money = Math.round((this.money - cost) * 100) / 100;
-    this.economy.totalUpgradeSpend += cost;
-    this.economy.upgradesBought += 1;
-    this.upgrades[upgradeId] = currentLv + 1;
-
-    if (upgradeId === 'tartaRecipe') {
-      this.products.tarta.unlocked = true;
-      this.products.tarta.stock = 2;
-    }
-    if (upgradeId === 'displayCapacity') {
-      this.maxFlourKg += 6;
-    }
-    if (upgradeId === 'bakerAssistant') {
-      this.staff.bakerActive = true;
-    }
-    if (upgradeId === 'cashierBot') {
-      this.staff.cashierActive = true;
-    }
-
-    soundEngine.playUpgrade();
-    this.addXp(4);
-    this.setNotice('upgrade_bought', { upgradeId, level: this.upgrades[upgradeId] });
-    this.pendingEvents.push({
-      id: uid('evt'),
-      type: 'upgrade',
-      x: 0,
-      y: 2.2,
-      z: 0,
-      label: cfg.name,
-    });
-    return true;
-  }
-
-  public getNextUpgradeCost(upgradeId: UpgradeId): number | null {
-    const cfg = UPGRADES_CATALOG.find((u) => u.id === upgradeId);
-    if (!cfg) return null;
-    const currentLv = this.upgrades[upgradeId];
-    if (currentLv >= cfg.maxLevel) return null;
-    const costIndex =
-      cfg.id === 'ovenSpeed' || cfg.id === 'displayCapacity' || cfg.id === 'cafeSeating'
-        ? currentLv - 1
-        : currentLv;
-    return cfg.costs[costIndex] ?? null;
-  }
-
-  // --- Loop principal de simulación (llamado con dt ya acotado) ---
-
-  public update(rawDt: number) {
-    if (this.speed === 0) return;
-    const dt = rawDt * this.speed;
-
-    // 1. Ciclo de día y costos operativos periódicos (cada 20s de sim)
-    this.economy.dayTimeSeconds += dt;
-    if (this.economy.dayTimeSeconds >= 120) {
-      this.economy.dayTimeSeconds -= 120;
-      this.economy.dayNumber += 1;
-      // Renovar misiones diarias al comenzar un nuevo día
-      this.dailyBaseStats = {
-        breadSold: this.economy.customersServed,
-        batchesBaked: this.economy.batchesBaked,
-        flourBought: this.economy.flourPacksBought,
-        vipServed: this.economy.vipServed,
-      };
-      this.dailyMissions = this.createDailyMissionsForDay(this.economy.dayNumber);
-      this.setNotice('new_day', { day: this.economy.dayNumber });
-    }
-
-    this.operatingTickTimer += dt;
-    if (this.operatingTickTimer >= 20) {
-      this.operatingTickTimer -= 20;
-      if (this.isOpen || this.upgrades.bakerAssistant > 0 || this.upgrades.cashierBot > 0) {
-        const opCost = this.getOperatingCostPerCycle();
-        this.money = Math.max(0, Math.round((this.money - opCost) * 100) / 100);
-        this.economy.totalOperatingCost += opCost;
+      if (pairedProduct) {
+        pairedProduct.stock--;
+        pairedProduct.totalSold++;
+        this.addRecipeMastery(pairedProduct.id, 5);
+        let pairPrice = pairedProduct.price * (1 + saleValueBonusPct / 100);
+        if (this.activeBoosts.doubleRevenue > 0) pairPrice *= 2;
+        salePrice += pairPrice;
+        salonComboTip = Math.round(salePrice * 0.2 * 100) / 100;
+        salonExtraXp = 5;
+        comboTriggered = true;
+        c.hasSalonCombo = true;
+        c.salonDrinkId = orderedIsDrink ? c.desiredProduct : pairedProduct.id;
       }
     }
 
-    // 1b. Descontar duración de potenciadores temporales
+    const prestigePct = this.getPrestigeBonusPct();
+    const totalTipPct = prestigePct + itemTipBonusPct;
+    const bonusTip =
+      totalTipPct > 0 ? Math.round(salePrice * (totalTipPct / 100) * 100) / 100 : 0;
+    const totalEarned = Math.round((salePrice + bonusTip + salonComboTip) * 100) / 100;
+    this.money += totalEarned;
+    this.dayGrossSales += totalEarned;
+    this.economy.totalRevenue += totalEarned;
+    this.economy.customersServed++;
+    this.addXp(4 + salonExtraXp);
+
+    this.pendingEvents.push({
+      id: `sale_${Date.now()}_${index}`,
+      type: comboTriggered ? 'tip' : 'sale',
+      x: c.x,
+      y: 1.5,
+      z: c.z,
+      amount: totalEarned,
+      label: comboTriggered
+        ? `¡Combo de Salón! +$${totalEarned.toFixed(2)} (+20% · +${salonExtraXp} XP)`
+        : undefined,
+    });
+
+    c.carriedProduct = c.desiredProduct;
+    c.waitTimer = 0;
+    if (freeTable) {
+      c.state = 'sitting';
+      c.seatedTableId = freeTable.id;
+      c.hasWaitedInSeat = false;
+      c.targetX = freeTable.x;
+      c.targetZ = freeTable.z;
+      c.actionTimer = 0;
+      c.actionDuration = comboTriggered ? 4.8 : 3.4;
+      c.mood = 'happy';
+    } else {
+      c.state = 'leaving_happy';
+      c.targetX = BAKERY_LAYOUT.entranceOutside.x;
+      c.targetZ = BAKERY_LAYOUT.entranceOutside.z;
+    }
+    return true;
+  }
+
+  private updateCustomers(dt: number): void {
+    const timeScale = this.speed;
+    if (timeScale === 0) return;
+
+    // Frecuencia de llegada ajustada por hora del día y nivel de adornos (+1%/niv tráfico)
+    const timeOfDay = this.getTimeOfDay();
+    const trafficMult =
+      (timeOfDay === 'morning'
+        ? 1.0
+        : timeOfDay === 'afternoon'
+          ? 0.8
+          : timeOfDay === 'night'
+            ? 0.45
+            : 0.25) *
+      (1 + this.getPlacedItemStatBonusPct('traffic') / 100);
+
+    this.customerSpawnTimer -= dt * timeScale * trafficMult;
+    if (this.customerSpawnTimer <= 0 && this.customers.length < MAX_CUSTOMERS && this.isOpen) {
+      this.spawnCustomer();
+      this.customerSpawnTimer = 3.5 + Math.random() * 2.5;
+    }
+
+    const hasCashier = this.hasCashierStaff();
+    const cashierSpeedBonus = this.hiredStaff
+      .filter((s) => s.role === 'waiter')
+      .reduce((sum, w) => sum + w.bonusPercent, 0);
+    const autoServeDuration = Math.max(0.45, 0.95 * (1 - Math.min(0.5, cashierSpeedBonus / 100)));
+
+    // Actualizar cada cliente
+    for (let i = this.customers.length - 1; i >= 0; i--) {
+      const c = this.customers[i];
+      c.actionTimer += dt * timeScale;
+      c.walkPhase += dt * 5 * timeScale;
+
+      switch (c.state) {
+        case 'entering': {
+          // Desplazamiento hacia el mostrador o vitrina a través de la entrada
+          const target = getDisplaySpotForProduct(c.desiredProduct);
+          const dx = target.x - c.x;
+          const dz = target.z - c.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.2) {
+            c.x += (dx / dist) * c.speed * dt * timeScale;
+            c.z += (dz / dist) * c.speed * dt * timeScale;
+            c.rotY = Math.atan2(dx, dz);
+          } else {
+            c.state = 'browsing';
+            c.actionTimer = 0;
+            c.actionDuration = 2.0;
+          }
+          break;
+        }
+
+        case 'browsing': {
+          if (c.actionTimer >= c.actionDuration) {
+            // Verificar stock del producto deseado
+            const pState = this.products[c.desiredProduct];
+            if (pState && pState.stock > 0) {
+              c.state = 'queuing';
+              c.targetX = BAKERY_LAYOUT.registerPaySpot.x;
+              c.targetZ = BAKERY_LAYOUT.registerPaySpot.z;
+            } else {
+              // Intenta otro producto elegible y con stock o se va enojado
+              const alt = Object.values(this.products).find(
+                (p) => this.isProductOrderable(p.id) && p.stock > 0,
+              );
+              if (alt) {
+                c.desiredProduct = alt.id;
+                c.state = 'queuing';
+                c.targetX = BAKERY_LAYOUT.registerPaySpot.x;
+                c.targetZ = BAKERY_LAYOUT.registerPaySpot.z;
+              } else {
+                c.state = 'leaving_angry';
+                c.leaveReason = 'no_stock';
+                this.economy.customersLost++;
+              }
+            }
+          }
+          break;
+        }
+
+        case 'queuing': {
+          const dx = c.targetX - c.x;
+          const dz = c.targetZ - c.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.2) {
+            c.x += (dx / dist) * c.speed * dt * timeScale;
+            c.z += (dz / dist) * c.speed * dt * timeScale;
+            c.rotY = Math.atan2(dx, dz);
+          } else {
+            c.state = 'paying';
+            c.actionTimer = 0;
+            c.waitTimer = 0;
+            c.actionDuration = autoServeDuration;
+          }
+          break;
+        }
+
+        case 'paying': {
+          if (hasCashier) {
+            // Servicio automático por Cajero / Mesero NPC contratado
+            if (c.actionTimer >= autoServeDuration) {
+              this.completeCustomerSale(c, i);
+            }
+          } else {
+            // Sin Cajero NPC contratado: espera a que el jugador toque al cliente / caja para cobrar
+            c.waitTimer += dt * timeScale;
+            c.mood = c.waitTimer > c.maxPatience * 0.65 ? 'impatient' : 'neutral';
+            if (c.waitTimer >= c.maxPatience) {
+              c.state = 'leaving_angry';
+              c.leaveReason = 'timeout';
+              this.economy.customersLost++;
+            }
+          }
+          break;
+        }
+
+        case 'sitting': {
+          const dx = c.targetX - c.x;
+          const dz = c.targetZ - c.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.22) {
+            c.x += (dx / dist) * c.speed * dt * timeScale;
+            c.z += (dz / dist) * c.speed * dt * timeScale;
+            c.rotY = Math.atan2(dx, dz);
+            c.actionTimer = 0;
+          } else if (c.actionTimer >= c.actionDuration) {
+            this.economy.patioGuestsServed = (this.economy.patioGuestsServed ?? 0) + 1;
+            c.seatedTableId = null;
+            c.state = 'leaving_happy';
+            c.targetX = BAKERY_LAYOUT.entranceOutside.x;
+            c.targetZ = BAKERY_LAYOUT.entranceOutside.z;
+          }
+          break;
+        }
+
+        case 'leaving_happy':
+        case 'leaving_angry': {
+          const dx = BAKERY_LAYOUT.entranceOutside.x - c.x;
+          const dz = BAKERY_LAYOUT.entranceOutside.z - c.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.3) {
+            c.x += (dx / dist) * c.speed * dt * timeScale;
+            c.z += (dz / dist) * c.speed * dt * timeScale;
+            c.rotY = Math.atan2(dx, dz);
+          } else {
+            this.customers.splice(i, 1);
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  private findFreeSalonTable(): { id: MovableObjectId; x: number; z: number } | null {
+    const occupied = new Set<MovableObjectId>();
+    for (let i = 0; i < this.customers.length; i++) {
+      const tid = this.customers[i].seatedTableId;
+      if (tid) occupied.add(tid);
+    }
+
+    const candidates: Array<{ id: MovableObjectId; x: number; z: number }> = [];
+    for (const [id, tf] of this.placedObjects.entries()) {
+      if (occupied.has(id)) continue;
+      const base = getBaseMovableId(id);
+      if (
+        base === 'objOakBistroTable' ||
+        base === 'objRoundCafeTable' ||
+        base === 'objRusticWoodenTable' ||
+        base === 'objCushionedBooth' ||
+        base === 'station_table_0' ||
+        base === 'station_table_1' ||
+        base === 'station_table_2'
+      ) {
+        const center = getObjectWorldCenter(id, tf);
+        candidates.push({ id, x: center.x, z: center.z });
+      }
+    }
+    if (candidates.length === 0) return null;
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
+  private spawnCustomer(): void {
+    const cast = BAKERY_CAST[Math.floor(Math.random() * BAKERY_CAST.length)];
+    const orderableProds = this.getOrderableProductIds();
+    const desired =
+      orderableProds[Math.floor(Math.random() * orderableProds.length)] ?? 'baguette';
+
+    this.customers.push({
+      id: `cust_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      x: BAKERY_LAYOUT.entranceOutside.x + (Math.random() - 0.5) * 0.8,
+      z: BAKERY_LAYOUT.entranceOutside.z,
+      targetX: 0,
+      targetZ: 0,
+      rotY: 0,
+      speed: 1.2 + Math.random() * 0.3,
+      state: 'entering',
+      mood: 'neutral',
+      tier: cast.tier ?? 'regular',
+      desiredProduct: desired,
+      carriedProduct: null,
+      waitTimer: 0,
+      maxPatience: Math.round(26 * (1 + this.getPlacedItemStatBonusPct('patience') / 100)),
+      actionTimer: 0,
+      actionDuration: 1.5,
+      seatIndex: -1,
+      coatColor: 0x3b82f6,
+      hairColor: 0x27272a,
+      walkPhase: 0,
+    });
+  }
+
+  // ==========================================
+  // BUCLE PRINCIPAL DE ACTUALIZACIÓN
+  // ==========================================
+
+  update(rawDt: number): void {
+    const dt = Math.min(rawDt, 0.05);
+
+    // 1. Reloj de 24 horas y ciclo de luz
+    this.update24HourClock(dt);
+
+    // 2. Ladrón y alertas antirrobo
+    this.updateThief(dt);
+
+    // 3. Encargos especiales / catering (desbloqueado en Nivel 4)
+    if (this.level >= CATERING_UNLOCK_LEVEL) {
+      if (this.cateringOrder) {
+        this.cateringOrder.timeRemaining -= dt * (this.speed > 0 ? this.speed : 1);
+        if (this.cateringOrder.timeRemaining <= 0) {
+          this.cateringOrder = null;
+          this.cateringSpawnTimer = 60 + Math.random() * 60;
+          this.setNotice('El Encargo Especial de la ciudad ha caducado.');
+        }
+      } else {
+        this.cateringSpawnTimer -= dt * (this.speed > 0 ? this.speed : 0);
+        if (this.cateringSpawnTimer <= 0) {
+          this.spawnCateringOrder();
+        }
+      }
+    } else if (this.cateringOrder) {
+      this.cateringOrder = null;
+    }
+
+    // 4. Hornos y lotes en cocción
+    for (let i = this.activeBatches.length - 1; i >= 0; i--) {
+      const b = this.activeBatches[i];
+      b.elapsed += dt * (this.speed > 0 ? this.speed : 0);
+      if (b.elapsed >= b.duration) {
+        const pState = this.products[b.productId];
+        if (pState) {
+          pState.stock += b.batchSize;
+          this.economy.batchesBaked++;
+          this.economy.totalBreadsBaked += b.batchSize;
+          this.addXp(6);
+          const ovenPos = this.getOvenWorldPos(b.ovenIndex);
+          this.pendingEvents.push({
+            id: `bake_done_${Date.now()}_${i}`,
+            type: 'bake_done',
+            x: ovenPos.x,
+            y: 1.5,
+            z: ovenPos.z,
+            label: `+${b.batchSize} ${PRODUCTS_CATALOG[b.productId].shortName}`,
+          });
+          if (this.hasBakerStaff()) {
+            this.bakerPendingRestock = true;
+          }
+        }
+        this.activeBatches.splice(i, 1);
+      }
+    }
+
+    // 5. Personal contratado automatizado (Panadero, Cajero/Mesero, Velador Nocturno)
+    this.updateStaff(dt);
+
+    // 6. Clientes y pedidos para llevar
+    this.updateCustomers(dt);
+    this.updateTakeaway(dt);
+
+    // 6. Temporizadores de potenciadores
     if (this.activeBoosts.doubleRevenue > 0) {
       this.activeBoosts.doubleRevenue = Math.max(0, this.activeBoosts.doubleRevenue - dt);
     }
@@ -734,2376 +2714,637 @@ export class BakerySimulation {
     if (this.activeBoosts.vipMagnet > 0) {
       this.activeBoosts.vipMagnet = Math.max(0, this.activeBoosts.vipMagnet - dt);
     }
-
-    // 2. Suministro automático de harina (si está desbloqueado)
-    if (this.upgrades.autoRestock > 0 && this.flourKg < 8 && this.money >= FLOUR_PACK_COST) {
-      this.buyFlour(true);
-    }
-
-    // 3. Actualizar hornos activos
-    this.updateOvens(dt);
-
-    // 4. Actualizar personal y automatización (Panadero y PanBot)
-    this.updateStaff(dt);
-
-    // 5. Generar y actualizar clientes
-    this.updateSpawning(dt);
-    this.updateCustomers(dt);
   }
 
-  public redeemGoldenReward(rewardId: GoldenRewardId): boolean {
-    const cfg = GOLDEN_SHOP_CATALOG.find((r) => r.id === rewardId);
+  // ==========================================
+  // HELPERS, GETTERS & SNAPSHOT
+  // ==========================================
+
+  addXp(amount: number): void {
+    const prestigeMult = 1 + this.getPrestigeBonusPct() / 100;
+    const scaled = Math.max(1, Math.round(amount * prestigeMult));
+    const req = getXpRequiredForLevel(this.level);
+
+    // Una vez conquistada la ciudad en Nivel 6, el jugador decide cuándo mudarse
+    if (this.cityMastered && this.level >= MAX_CITY_LEVEL) {
+      this.xp = req;
+      return;
+    }
+
+    // En Niveles 1–6, llenar la barra al 100% desbloquea el Duelo de Nivel (no sube automático)
+    if (this.level <= MAX_CITY_LEVEL) {
+      const wasReady = this.xp >= req;
+      this.xp = Math.min(req, this.xp + scaled);
+      if (!wasReady && this.xp >= req) {
+        this.duelTriggerNonce++;
+        this.setNotice(
+          this.level >= MAX_CITY_LEVEL
+            ? '¡Barra de XP llena! Toca DUELO DE NIVEL para el Duelo Final de la Ciudad.'
+            : `¡Barra de XP llena! Toca DUELO DE NIVEL para ascender al Nivel ${this.level + 1}.`,
+        );
+      }
+      return;
+    }
+
+    this.xp += scaled;
+    if (this.xp >= req) {
+      this.xp -= req;
+      this.level++;
+      this.syncLevelUnlocks();
+      this.setNotice(`¡NIVEL ${this.level} ALCANZADO!`);
+    }
+  }
+
+  setNotice(msg: string): void {
+    this.lastNotice = msg;
+    this.lastNoticeSpec = null;
+  }
+
+  toggleOpen(): void {
+    this.isOpen = !this.isOpen;
+  }
+
+  setSpeed(spd: SimSpeed): void {
+    this.speed = spd;
+  }
+
+  setBakeryName(name: string): void {
+    this.bakeryName = name.trim() || 'Miga Mia';
+  }
+
+  getMaxOvenSlots(): number {
+    return Math.max(1, this.getOwnedArtisanOvenIds().length);
+  }
+
+  getMaxStockPerProduct(): number {
+    const ownedDisplays = Math.max(1, this.getOwnedArtisanDisplayIds().length);
+    const baseCap = 12 + ownedDisplays * 8 + this.upgrades.displayCapacity * 10;
+    const capBonusPct = this.getPlacedItemStatBonusPct('capacity');
+    return Math.round(baseCap * (1 + capBonusPct / 100));
+  }
+
+  getNextUpgradeCost(uid: UpgradeId): number | null {
+    const cfg = UPGRADES_CATALOG.find((u) => u.id === uid);
+    if (!cfg) return null;
+    const cur = this.upgrades[uid] ?? 0;
+    if (cur >= cfg.maxLevel) return null;
+    return cfg.costs[cur] ?? null;
+  }
+
+  buyUpgrade(uid: UpgradeId): boolean {
+    const cfg = UPGRADES_CATALOG.find((u) => u.id === uid);
     if (!cfg) return false;
-    if (this.goldenTickets < cfg.cost) {
-      this.setNotice('tickets_not_enough');
-      return false;
-    }
-    if (cfg.category !== 'boost' && this.unlockedRewards.has(rewardId)) {
-      return false;
-    }
-
-    this.goldenTickets -= cfg.cost;
-
-    if (cfg.category === 'boost') {
-      const dur = cfg.durationSeconds ?? 120;
-      if (rewardId === 'doubleRevenueBoost') {
-        this.activeBoosts.doubleRevenue += dur;
-      } else if (rewardId === 'turboOvenBoost') {
-        this.activeBoosts.turboOven += dur;
-      } else if (rewardId === 'vipMagnetBoost') {
-        this.activeBoosts.vipMagnet += dur;
-      }
-      this.setNotice('boost_activated', { rewardId });
-    } else {
-      this.unlockedRewards.add(rewardId);
-      if (rewardId === 'decorFloralArch') {
-        this.popularity = Math.min(100, this.popularity + 6);
-      }
-      if (rewardId === 'perkBulkFlour') {
-        this.maxFlourKg += 40;
-      }
-      this.setNotice('reward_unlocked', { rewardId });
-    }
-
-    soundEngine.playGoldenTicket();
-    this.pendingEvents.push({
-      id: uid('evt'),
-      type: 'upgrade',
-      x: 0,
-      y: 2.4,
-      z: 0,
-      label: cfg.name,
-    });
-    return true;
-  }
-
-  public isCellOccupied(gx: number, gz: number, excludeItemId?: ShopItemId): boolean {
-    const metrics = getBakeryExpansionMetrics(this.level);
-    if (
-      gx < metrics.minGx ||
-      gx > metrics.maxGx ||
-      gz < metrics.minGz ||
-      gz > metrics.maxGz
-    ) {
-      return true;
-    }
-    if (isFixedOccupiedCell(gx, gz)) return true;
-    for (const id of this.ownedShopItems) {
-      if (id === excludeItemId) continue;
-      const pos = this.placedItems[id];
-      if (pos && pos.gx === gx && pos.gz === gz) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /**
-   * Indica si una celda interior de la cuadrícula es transitable para clientes (NPCs),
-   * considerando mobiliario estructural fijo y todos los objetos/adornos/máquinas colocados.
-   */
-  public isWalkableNavCell(
-    gx: number,
-    gz: number,
-    excludeItemId?: ShopItemId,
-    extraBlocked?: { gx: number; gz: number },
-  ): boolean {
-    const metrics = getBakeryExpansionMetrics(this.level);
-    if (
-      gx < metrics.minGx ||
-      gx > metrics.maxGx ||
-      gz < metrics.minGz ||
-      gz > metrics.maxGz
-    ) {
-      return false;
-    }
-    if (isStructuralBlockingCell(gx, gz)) return false;
-    if (extraBlocked && gx === extraBlocked.gx && gz === extraBlocked.gz) return false;
-    for (const id of this.ownedShopItems) {
-      if (id === excludeItemId) continue;
-      const pos = this.placedItems[id];
-      if (pos && pos.gx === gx && pos.gz === gz) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  private getReachableCellsFromDoor(
-    excludeItemId?: ShopItemId,
-    extraBlocked?: { gx: number; gz: number },
-  ): Set<string> {
-    const visited = new Set<string>();
-    if (!this.isWalkableNavCell(NAV_DOOR_CELL.gx, NAV_DOOR_CELL.gz, excludeItemId, extraBlocked)) {
-      return visited;
-    }
-    const queue: Array<{ gx: number; gz: number }> = [{ gx: NAV_DOOR_CELL.gx, gz: NAV_DOOR_CELL.gz }];
-    visited.add(`${NAV_DOOR_CELL.gx},${NAV_DOOR_CELL.gz}`);
-
-    let head = 0;
-    while (head < queue.length) {
-      const cur = queue[head++];
-      for (const [dx, dz] of CARDINAL_DIRS) {
-        const nx = cur.gx + dx;
-        const nz = cur.gz + dz;
-        const key = `${nx},${nz}`;
-        if (visited.has(key)) continue;
-        if (!this.isWalkableNavCell(nx, nz, excludeItemId, extraBlocked)) continue;
-        visited.add(key);
-        queue.push({ gx: nx, gz: nz });
-      }
-    }
-    return visited;
-  }
-
-  /**
-   * Valida si colocar un objeto en (gx, gz) es legal: dentro del local, sin superponerse
-   * y manteniendo siempre un pasillo transitable entre la puerta y el mostrador/vitrinas.
-   */
-  public validatePlacementCell(
-    gx: number,
-    gz: number,
-    excludeItemId?: ShopItemId,
-  ): PlacementValidationReason {
-    const metrics = getBakeryExpansionMetrics(this.level);
-    if (
-      gx < metrics.minGx ||
-      gx > metrics.maxGx ||
-      gz < metrics.minGz ||
-      gz > metrics.maxGz
-    ) {
-      return 'out_of_bounds';
-    }
-    if (this.isCellOccupied(gx, gz, excludeItemId)) {
-      return 'occupied';
-    }
-    const reachable = this.getReachableCellsFromDoor(excludeItemId, { gx, gz });
-    if (!reachable.has(`${NAV_REGISTER_CELL.gx},${NAV_REGISTER_CELL.gz}`)) {
-      return 'blocks_path';
-    }
-    const hasDisplayAccess = NAV_DISPLAY_FRONT_CELLS.some((cell) =>
-      reachable.has(`${cell.gx},${cell.gz}`),
-    );
-    if (!hasDisplayAccess) {
-      return 'blocks_path';
-    }
-    return 'ok';
-  }
-
-  public canPlaceItemAt(gx: number, gz: number, excludeItemId?: ShopItemId): boolean {
-    return this.validatePlacementCell(gx, gz, excludeItemId) === 'ok';
-  }
-
-  public findFreeGridCell(
-    preferred?: PlacedItemTransform,
-    excludeItemId?: ShopItemId,
-  ): PlacedItemTransform {
-    const rotSteps = preferred ? ((Math.round(preferred.rotSteps) % 4) + 4) % 4 : 0;
-    if (preferred && this.canPlaceItemAt(preferred.gx, preferred.gz, excludeItemId)) {
-      return { gx: preferred.gx, gz: preferred.gz, rotSteps };
-    }
-    const metrics = getBakeryExpansionMetrics(this.level);
-    let best: PlacedItemTransform | null = null;
-    let bestDist = Infinity;
-    const refX = preferred?.gx ?? 0;
-    const refZ = preferred?.gz ?? -1;
-
-    for (let gz = metrics.minGz; gz <= metrics.maxGz; gz++) {
-      for (let gx = metrics.minGx; gx <= metrics.maxGx; gx++) {
-        if (this.canPlaceItemAt(gx, gz, excludeItemId)) {
-          const d = Math.hypot(gx - refX, gz - refZ);
-          if (d < bestDist) {
-            bestDist = d;
-            best = { gx, gz, rotSteps };
-          }
-        }
-      }
-    }
-    return best ?? { gx: 0, gz: -1, rotSteps };
-  }
-
-  public setShopItemPlacement(itemId: ShopItemId, placement: PlacedItemTransform): boolean {
-    if (!this.ownedShopItems.has(itemId)) return false;
-    const gx = Math.round(placement.gx);
-    const gz = Math.round(placement.gz);
-    const rotSteps = ((Math.round(placement.rotSteps) % 4) + 4) % 4;
-    const reason = this.validatePlacementCell(gx, gz, itemId);
-    if (reason === 'blocks_path') {
-      this.setNotice('placement_blocks_path');
-      return false;
-    }
-    if (reason !== 'ok') return false;
-    this.placedItems[itemId] = { gx, gz, rotSteps };
-    this.placementVersion += 1;
-    this.recalculateAllCustomerRoutes();
-    soundEngine.playUpgrade();
-    this.setNotice('item_placed', { itemId });
-    return true;
-  }
-
-  public buyShopItem(itemId: ShopItemId): boolean {
-    const cfg = SHOP_ITEMS_CATALOG.find((item) => item.id === itemId);
-    if (!cfg) return false;
-    if (this.ownedShopItems.has(itemId)) return false;
-
     if (this.level < cfg.requiredLevel) {
-      this.setNotice('shop_item_locked', { level: cfg.requiredLevel, itemId });
+      this.setNotice(`Requiere Nivel ${cfg.requiredLevel} para esta mejora`);
       return false;
     }
-
-    if (this.money < cfg.costMoney) {
-      this.setNotice('upgrade_no_money');
-      return false;
+    const cost = this.getNextUpgradeCost(uid);
+    if (cost === null || this.money < cost) return false;
+    this.money -= cost;
+    this.upgrades[uid] = (this.upgrades[uid] ?? 0) + 1;
+    this.economy.upgradesBought++;
+    this.economy.totalUpgradeSpend += cost;
+    if (uid === 'tartaRecipe' && this.products.tarta) {
+      this.products.tarta.unlocked = true;
+      this.products.tarta.researched = true;
+      this.products.tarta.stock = Math.max(
+        this.products.tarta.stock,
+        PRODUCTS_CATALOG.tarta.batchSize,
+      );
     }
-
-    this.money = Math.round((this.money - cfg.costMoney) * 100) / 100;
-    this.economy.totalUpgradeSpend += cfg.costMoney;
-    this.ownedShopItems.add(itemId);
-    this.placedItems[itemId] = this.findFreeGridCell(DEFAULT_SHOP_ITEM_PLACEMENTS[itemId], itemId);
-    this.placementVersion += 1;
-    this.recalculateAllCustomerRoutes();
-
-    if (itemId === 'toolFlourSieve') {
-      this.maxFlourKg += 15;
-    } else if (itemId === 'ornamentBunting') {
-      this.popularity = Math.min(100, this.popularity + 4);
-    } else if (itemId === 'ornamentDeluxePlanters') {
-      this.popularity = Math.min(100, this.popularity + 5);
-    }
-
-    soundEngine.playUpgrade();
-    this.addXp(3);
-    this.setNotice('shop_item_bought', { itemId });
-    this.pendingEvents.push({
-      id: uid('evt'),
-      type: 'upgrade',
-      x: 0,
-      y: 2.3,
-      z: 0,
-      label: cfg.name,
-    });
+    this.syncStaffVisuals();
+    this.syncUnlockedCoreObjects();
+    this.syncLevelUnlocks();
     return true;
   }
 
-  // --- Navegación y Pathfinding A* sobre la cuadrícula para clientes (NPCs) ---
-
-  private findNearestWalkableCell(
-    x: number,
-    z: number,
-    reachableSet?: Set<string>,
-  ): { gx: number; gz: number } {
-    const metrics = getBakeryExpansionMetrics(this.level);
-    const clampedGx = Math.max(metrics.minGx, Math.min(metrics.maxGx, Math.round(x)));
-    const clampedGz = Math.max(metrics.minGz, Math.min(metrics.maxGz, Math.round(z)));
-    const clampedKey = `${clampedGx},${clampedGz}`;
-    if (
-      this.isWalkableNavCell(clampedGx, clampedGz) &&
-      (!reachableSet || reachableSet.has(clampedKey))
-    ) {
-      return { gx: clampedGx, gz: clampedGz };
-    }
-
-    let best: { gx: number; gz: number } | null = null;
-    let bestDist = Infinity;
-
-    for (let gz = metrics.minGz; gz <= metrics.maxGz; gz++) {
-      for (let gx = metrics.minGx; gx <= metrics.maxGx; gx++) {
-        const key = `${gx},${gz}`;
-        if (!this.isWalkableNavCell(gx, gz)) continue;
-        if (reachableSet && !reachableSet.has(key)) continue;
-        const d = Math.hypot(gx - x, gz - z);
-        if (d < bestDist) {
-          bestDist = d;
-          best = { gx, gz };
-        }
-      }
-    }
-
-    if (best) return best;
-
-    // Fallback sin restricción de alcance si fuera necesario
-    for (let gz = metrics.minGz; gz <= metrics.maxGz; gz++) {
-      for (let gx = metrics.minGx; gx <= metrics.maxGx; gx++) {
-        if (!this.isWalkableNavCell(gx, gz)) continue;
-        const d = Math.hypot(gx - x, gz - z);
-        if (d < bestDist) {
-          bestDist = d;
-          best = { gx, gz };
-        }
-      }
-    }
-    return best ?? { gx: NAV_DOOR_CELL.gx, gz: NAV_DOOR_CELL.gz };
-  }
-
-  private getOccupiedCustomerCells(
-    excludeCustomerId?: string,
-    includeMovingInteriors = false,
-  ): Set<string> {
-    const occupied = new Set<string>();
-    for (const other of this.customers) {
-      if (other.id === excludeCustomerId) continue;
-      if (other.reservedCellKey) {
-        occupied.add(other.reservedCellKey);
-      }
-      if (other.z <= INSIDE_Z_LIMIT) {
-        const isLeaving = other.state === 'leaving_happy' || other.state === 'leaving_angry';
-        if (!isLeaving || includeMovingInteriors) {
-          occupied.add(`${Math.round(other.x)},${Math.round(other.z)}`);
-        }
-      }
-    }
-    return occupied;
-  }
-
-  private findFreeCustomerCell(
-    prefX: number,
-    prefZ: number,
-    excludeCustomerId: string,
-    reachableSet?: Set<string>,
-    options?: {
-      allowDoorCell?: boolean;
-      allowRegisterCell?: boolean;
-      preferredCells?: ReadonlyArray<{ gx: number; gz: number; x?: number; z?: number }>;
-      extraAvoidKeys?: Set<string>;
-    },
-  ): { gx: number; gz: number; x: number; z: number } | null {
-    const reachable = reachableSet ?? this.getReachableCellsFromDoor();
-    const occupied = this.getOccupiedCustomerCells(excludeCustomerId);
-    const allowDoor = options?.allowDoorCell ?? false;
-    const allowReg = options?.allowRegisterCell ?? false;
-    const extraAvoid = options?.extraAvoidKeys;
-
-    const isEligible = (gx: number, gz: number): boolean => {
-      const key = `${gx},${gz}`;
-      if (!this.isWalkableNavCell(gx, gz) || !reachable.has(key)) return false;
-      if (occupied.has(key)) return false;
-      if (extraAvoid && extraAvoid.has(key)) return false;
-      if (!allowDoor && gx === NAV_DOOR_CELL.gx && gz === NAV_DOOR_CELL.gz) return false;
-      if (!allowReg && gx === NAV_REGISTER_CELL.gx && gz === NAV_REGISTER_CELL.gz) return false;
-      return true;
-    };
-
-    if (options?.preferredCells) {
-      for (const cell of options.preferredCells) {
-        if (isEligible(cell.gx, cell.gz)) {
-          return {
-            gx: cell.gx,
-            gz: cell.gz,
-            x: cell.x ?? cell.gx,
-            z: cell.z ?? cell.gz,
-          };
-        }
-      }
-    }
-
-    const metrics = getBakeryExpansionMetrics(this.level);
-    let best: { gx: number; gz: number } | null = null;
-    let bestDist = Infinity;
-
-    for (let gz = metrics.minGz; gz <= metrics.maxGz; gz++) {
-      for (let gx = metrics.minGx; gx <= metrics.maxGx; gx++) {
-        if (!isEligible(gx, gz)) continue;
-        const d = Math.hypot(gx - prefX, gz - prefZ);
-        if (d < bestDist) {
-          bestDist = d;
-          best = { gx, gz };
-        }
-      }
-    }
-
-    if (!best) return null;
-    return { gx: best.gx, gz: best.gz, x: best.gx, z: best.gz };
-  }
-
-  private pickSpacedExteriorSpot(excludeCustomerId?: string): { x: number; z: number } {
-    for (const slot of EXTERIOR_APPROACH_SLOTS) {
-      const crowded = this.customers.some(
-        (other) =>
-          other.id !== excludeCustomerId &&
-          (Math.hypot(other.x - slot.x, other.z - slot.z) < 0.85 ||
-            Math.hypot(other.targetX - slot.x, other.targetZ - slot.z) < 0.78),
-      );
-      if (!crowded) {
-        return { x: slot.x, z: slot.z };
-      }
-    }
-    const idx = this.customers.length % EXTERIOR_APPROACH_SLOTS.length;
-    const base = EXTERIOR_APPROACH_SLOTS[idx];
-    return {
-      x: base.x + (Math.random() - 0.5) * 0.3,
-      z: Math.min(7.1, base.z + 0.55 + Math.random() * 0.35),
-    };
-  }
-
-  private isDoorwayClearFor(customerId: string): boolean {
-    for (const other of this.customers) {
-      if (other.id === customerId) continue;
-      if (Math.hypot(other.x - NAV_DOOR_CELL.gx, other.z - NAV_DOOR_CELL.gz) < DOORWAY_CLEAR_RADIUS) {
-        return false;
-      }
-      if (
-        Math.hypot(other.x - BAKERY_LAYOUT.entranceDoor.x, other.z - BAKERY_LAYOUT.entranceDoor.z) <
-        DOORWAY_CLEAR_RADIUS
-      ) {
-        return false;
-      }
-    }
+  redeemGoldenReward(rewardId: GoldenRewardId): boolean {
+    const cfg = GOLDEN_SHOP_CATALOG.find((r) => r.id === rewardId);
+    if (!cfg || this.goldenTickets < cfg.cost) return false;
+    this.goldenTickets -= cfg.cost;
+    this.unlockedRewards.add(rewardId);
+    if (rewardId === 'doubleRevenueBoost') this.activeBoosts.doubleRevenue = 120;
+    if (rewardId === 'turboOvenBoost') this.activeBoosts.turboOven = 120;
+    if (rewardId === 'vipMagnetBoost') this.activeBoosts.vipMagnet = 120;
+    this.syncUnlockedCoreObjects();
     return true;
   }
 
-  private computeInteriorGridPath(
-    start: { gx: number; gz: number },
-    goal: { gx: number; gz: number },
-    softBlockedCells?: Set<string>,
-  ): Array<{ gx: number; gz: number }> {
-    if (start.gx === goal.gx && start.gz === goal.gz) {
-      return [goal];
-    }
-
-    const startKey = `${start.gx},${start.gz}`;
-    const goalKey = `${goal.gx},${goal.gz}`;
-
-    const open: Array<{ gx: number; gz: number; key: string; f: number }> = [
-      { gx: start.gx, gz: start.gz, key: startKey, f: Math.hypot(goal.gx - start.gx, goal.gz - start.gz) },
-    ];
-    const gScore = new Map<string, number>([[startKey, 0]]);
-    const cameFrom = new Map<string, { gx: number; gz: number; prevKey: string | null }>([
-      [startKey, { gx: start.gx, gz: start.gz, prevKey: null }],
-    ]);
-    const closed = new Set<string>();
-
-    while (open.length > 0) {
-      let bestIdx = 0;
-      for (let i = 1; i < open.length; i++) {
-        if (open[i].f < open[bestIdx].f) bestIdx = i;
-      }
-      const current = open.splice(bestIdx, 1)[0];
-      if (current.key === goalKey) {
-        const rawPath: Array<{ gx: number; gz: number }> = [];
-        let cursorKey: string | null = goalKey;
-        while (cursorKey) {
-          const node = cameFrom.get(cursorKey);
-          if (!node) break;
-          rawPath.push({ gx: node.gx, gz: node.gz });
-          cursorKey = node.prevKey;
-        }
-        rawPath.reverse();
-        if (rawPath.length <= 2) return rawPath;
-        // Simplificar puntos colineales intermedios para movimiento fluido
-        const simplified: Array<{ gx: number; gz: number }> = [rawPath[0]];
-        for (let i = 1; i < rawPath.length - 1; i++) {
-          const prev = simplified[simplified.length - 1];
-          const cur = rawPath[i];
-          const next = rawPath[i + 1];
-          const dx1 = cur.gx - prev.gx;
-          const dz1 = cur.gz - prev.gz;
-          const dx2 = next.gx - cur.gx;
-          const dz2 = next.gz - cur.gz;
-          if (dx1 * dz2 !== dz1 * dx2) {
-            simplified.push(cur);
-          }
-        }
-        simplified.push(rawPath[rawPath.length - 1]);
-        return simplified;
-      }
-
-      if (closed.has(current.key)) continue;
-      closed.add(current.key);
-      const curG = gScore.get(current.key) ?? Infinity;
-
-      for (const [dx, dz, stepCost] of EIGHT_DIRS) {
-        const nx = current.gx + dx;
-        const nz = current.gz + dz;
-        const nKey = `${nx},${nz}`;
-        if (closed.has(nKey)) continue;
-        if (!this.isWalkableNavCell(nx, nz)) continue;
-        // Impedir diagonales que rocen esquinas de muebles/obstáculos
-        if (dx !== 0 && dz !== 0) {
-          if (
-            !this.isWalkableNavCell(current.gx + dx, current.gz) ||
-            !this.isWalkableNavCell(current.gx, current.gz + dz)
-          ) {
-            continue;
-          }
-        }
-        // Penalizar suavemente celdas ocupadas por otros clientes para rodearlos sin chocar
-        const crowdPenalty =
-          softBlockedCells && nKey !== goalKey && softBlockedCells.has(nKey) ? 2.4 : 0;
-        const tentativeG = curG + stepCost + crowdPenalty;
-        if (tentativeG < (gScore.get(nKey) ?? Infinity)) {
-          gScore.set(nKey, tentativeG);
-          cameFrom.set(nKey, { gx: nx, gz: nz, prevKey: current.key });
-          const h = Math.hypot(goal.gx - nx, goal.gz - nz);
-          open.push({ gx: nx, gz: nz, key: nKey, f: tentativeG + h });
-        }
-      }
-    }
-
-    return [goal];
-  }
-
-  private computeWorldPath(
-    fromX: number,
-    fromZ: number,
-    toX: number,
-    toZ: number,
-    reachableSet?: Set<string>,
-    softBlockedCells?: Set<string>,
-  ): Array<{ x: number; z: number }> {
-    const startOutside = fromZ > INSIDE_Z_LIMIT;
-    const goalOutside = toZ > INSIDE_Z_LIMIT;
-
-    if (startOutside && goalOutside) {
-      return [{ x: toX, z: toZ }];
-    }
-
-    const reachable = reachableSet ?? this.getReachableCellsFromDoor();
-
-    if (startOutside && !goalOutside) {
-      const goalCell = this.findNearestWalkableCell(toX, toZ, reachable);
-      const gridCells = this.computeInteriorGridPath(NAV_DOOR_CELL, goalCell, softBlockedCells);
-      const waypoints: Array<{ x: number; z: number }> = [
-        { x: BAKERY_LAYOUT.entranceDoor.x, z: BAKERY_LAYOUT.entranceDoor.z },
-      ];
-      for (const cell of gridCells) {
-        waypoints.push({ x: cell.gx, z: cell.gz });
-      }
-      if (goalCell.gx === Math.round(toX) && goalCell.gz === Math.round(toZ)) {
-        waypoints[waypoints.length - 1] = { x: toX, z: toZ };
-      }
-      return waypoints;
-    }
-
-    if (!startOutside && goalOutside) {
-      const startCell = this.findNearestWalkableCell(fromX, fromZ, reachable);
-      const gridCells = this.computeInteriorGridPath(startCell, NAV_DOOR_CELL, softBlockedCells);
-      const waypoints: Array<{ x: number; z: number }> = [];
-      for (let i = 0; i < gridCells.length; i++) {
-        const cell = gridCells[i];
-        if (i === 0 && gridCells.length > 1 && Math.hypot(cell.gx - fromX, cell.gz - fromZ) < 0.55) {
-          continue;
-        }
-        waypoints.push({ x: cell.gx, z: cell.gz });
-      }
-      waypoints.push({ x: BAKERY_LAYOUT.entranceDoor.x, z: BAKERY_LAYOUT.entranceDoor.z });
-      waypoints.push({ x: toX, z: toZ });
-      return waypoints;
-    }
-
-    // Interior -> Interior
-    const startCell = this.findNearestWalkableCell(fromX, fromZ, reachable);
-    const goalCell = this.findNearestWalkableCell(toX, toZ, reachable);
-    const gridCells = this.computeInteriorGridPath(startCell, goalCell, softBlockedCells);
-    const waypoints: Array<{ x: number; z: number }> = [];
-    for (let i = 0; i < gridCells.length; i++) {
-      const cell = gridCells[i];
-      if (i === 0 && gridCells.length > 1 && Math.hypot(cell.gx - fromX, cell.gz - fromZ) < 0.55) {
-        continue;
-      }
-      waypoints.push({ x: cell.gx, z: cell.gz });
-    }
-    if (waypoints.length === 0) {
-      waypoints.push({ x: goalCell.gx, z: goalCell.gz });
-    }
-    if (goalCell.gx === Math.round(toX) && goalCell.gz === Math.round(toZ)) {
-      waypoints[waypoints.length - 1] = { x: toX, z: toZ };
-    }
-    return waypoints;
-  }
-
-  private setCustomerGoal(
-    c: CustomerEntity,
-    goalX: number,
-    goalZ: number,
-    snapInteriorGoal = true,
-    reachableSet?: Set<string>,
-    reserveGoalCell = true,
-  ): void {
-    let finalX = goalX;
-    let finalZ = goalZ;
-    const reachable =
-      snapInteriorGoal && goalZ <= INSIDE_Z_LIMIT
-        ? (reachableSet ?? this.getReachableCellsFromDoor())
-        : reachableSet;
-
-    if (snapInteriorGoal && goalZ <= INSIDE_Z_LIMIT) {
-      const gx = Math.round(goalX);
-      const gz = Math.round(goalZ);
-      const key = `${gx},${gz}`;
-      if (!this.isWalkableNavCell(gx, gz) || (reachable && !reachable.has(key))) {
-        const nearest = this.findNearestWalkableCell(goalX, goalZ, reachable);
-        finalX = nearest.gx;
-        finalZ = nearest.gz;
-      }
-      c.reservedCellKey = reserveGoalCell ? `${Math.round(finalX)},${Math.round(finalZ)}` : null;
-    } else if (!reserveGoalCell || goalZ > INSIDE_Z_LIMIT) {
-      c.reservedCellKey = null;
-    }
-
-    const softBlocked = this.getOccupiedCustomerCells(c.id);
-    c.targetX = finalX;
-    c.targetZ = finalZ;
-    c.path = this.computeWorldPath(c.x, c.z, finalX, finalZ, reachable, softBlocked);
-  }
-
-  private resolveWalkableDisplaySpot(
-    c: CustomerEntity,
-    pid: ProductId,
-    reachableSet?: Set<string>,
-    extraAvoidKeys?: Set<string>,
-  ): { x: number; z: number } | null {
-    const base = getDisplaySpotForProduct(pid);
-    const reachable = reachableSet ?? this.getReachableCellsFromDoor();
-
-    // Construir lista ordenada de celdas frente a vitrina priorizando la del producto elegido
-    const displayCandidates: Array<{ gx: number; gz: number; x: number; z: number }> = [
-      { gx: Math.round(base.x), gz: Math.round(base.z), x: base.x, z: base.z },
-      { gx: -3, gz: 2, x: -2.85, z: 2.08 },
-      { gx: -2, gz: 2, x: -1.95, z: 2.08 },
-      { gx: -1, gz: 2, x: -1.0, z: 2.08 },
-      { gx: 0, gz: 2, x: 0.0, z: 2.08 },
-      { gx: 1, gz: 2, x: 1.0, z: 2.08 },
-      { gx: 2, gz: 2, x: 1.95, z: 2.08 },
-    ];
-    const primary = displayCandidates[0];
-    const rest = displayCandidates
-      .slice(1)
-      .filter((item) => item.gx !== primary.gx || item.gz !== primary.gz)
-      .sort((a, b) => Math.hypot(a.gx - base.x, a.gz - base.z) - Math.hypot(b.gx - base.x, b.gz - base.z));
-    const orderedPreferred = [primary, ...rest];
-
-    const free = this.findFreeCustomerCell(base.x, base.z, c.id, reachable, {
-      allowDoorCell: false,
-      allowRegisterCell: false,
-      preferredCells: orderedPreferred,
-      extraAvoidKeys,
-    });
-    if (!free) return null;
-
-    // Micro-variación sutil dentro de la misma celda sin cruzar a celdas vecinas
-    const microX = Math.max(free.gx - 0.16, Math.min(free.gx + 0.16, free.x + (Math.random() - 0.5) * 0.14));
-    const microZ = Math.max(free.gz - 0.14, Math.min(free.gz + 0.14, free.z + (Math.random() - 0.5) * 0.12));
-    return { x: microX, z: microZ };
-  }
-
-  private resolveWalkableQueueSpot(
-    c: CustomerEntity,
-    qIndex: number,
-    reachableSet?: Set<string>,
-    extraAvoidKeys?: Set<string>,
-  ): { x: number; z: number } | null {
-    const reachable = reachableSet ?? this.getReachableCellsFromDoor();
-
-    // Rotar la preferencia empezando por el turno escalonado del cliente en la fila
-    const startIdx = Math.max(0, Math.min(qIndex, STAGGERED_QUEUE_SLOTS.length - 1));
-    const orderedSlots = [
-      ...STAGGERED_QUEUE_SLOTS.slice(startIdx),
-      ...STAGGERED_QUEUE_SLOTS.slice(0, startIdx),
-    ];
-
-    const free = this.findFreeCustomerCell(
-      NAV_REGISTER_CELL.gx,
-      NAV_REGISTER_CELL.gz + 1,
-      c.id,
-      reachable,
-      {
-        allowDoorCell: false,
-        allowRegisterCell: false,
-        preferredCells: orderedSlots,
-        extraAvoidKeys,
-      },
-    );
-    if (!free) return null;
-    return { x: free.x, z: free.z };
-  }
-
-  private resolveWalkableSeat(reachableSet?: Set<string>): number {
-    const reachable = reachableSet ?? this.getReachableCellsFromDoor();
-    const occupied = this.getOccupiedCustomerCells();
-    const maxSeats = this.getMaxSeats();
-    for (let s = 0; s < maxSeats; s++) {
-      if (this.occupiedSeats.has(s)) continue;
-      const seat = BAKERY_LAYOUT.seats[s];
-      const gx = Math.round(seat.x);
-      const gz = Math.min(3, Math.round(seat.z));
-      const key = `${gx},${gz}`;
-      if (this.isWalkableNavCell(gx, gz) && reachable.has(key) && !occupied.has(key)) {
-        return s;
-      }
-    }
-    return -1;
-  }
-
-  /**
-   * Reorganiza en orden FIFO a los clientes en fila para que cada uno tenga una casilla
-   * escalonada exclusiva y avancen limpiamente al liberarse la caja.
-   */
-  private reassignQueueSlots(reachableSet?: Set<string>): void {
-    const reachable = reachableSet ?? this.getReachableCellsFromDoor();
-    const queuing = this.customers
-      .filter((cust) => cust.state === 'queuing')
-      .sort((a, b) => b.waitTimer - a.waitTimer);
-
-    // Liberar reservas antiguas de la fila antes de reasignarlas en orden escalonado
-    for (const q of queuing) {
-      q.reservedCellKey = null;
-    }
-
-    for (let idx = 0; idx < queuing.length; idx++) {
-      const q = queuing[idx];
-      const slot = this.resolveWalkableQueueSpot(q, idx, reachable);
-      if (slot) {
-        const nextKey = `${Math.round(slot.x)},${Math.round(slot.z)}`;
-        const curKey = `${Math.round(q.targetX)},${Math.round(q.targetZ)}`;
-        q.reservedCellKey = nextKey;
-        if (nextKey !== curKey || Math.hypot(slot.x - q.targetX, slot.z - q.targetZ) > 0.25) {
-          this.setCustomerGoal(q, slot.x, slot.z, true, reachable, true);
-        }
-      }
-    }
-  }
-
-  /**
-   * Recalcula automáticamente las rutas de todos los clientes presentes en la panadería
-   * cuando se coloca o reubica un mueble/adorno/máquina, desplazando limpiamente a cualquier
-   * NPC que quedara sobre la nueva pieza hacia una celda libre exclusiva.
-   */
-  public recalculateAllCustomerRoutes(): void {
-    const reachable = this.getReachableCellsFromDoor();
-
-    // Limpiar reservas previas para reasignar sin colisiones en orden de prioridad
-    for (const c of this.customers) {
-      c.reservedCellKey = null;
-      c.stuckTimer = 0;
-    }
-
-    const priorityRank = (state: CustomerEntity['state']): number => {
-      switch (state) {
-        case 'paying':
-          return 0;
-        case 'sitting':
-          return 1;
-        case 'queuing':
-          return 2;
-        case 'browsing':
-          return 3;
-        case 'entering':
-          return 4;
-        default:
-          return 5;
-      }
-    };
-
-    const ordered = [...this.customers].sort((a, b) => {
-      const diff = priorityRank(a.state) - priorityRank(b.state);
-      if (diff !== 0) return diff;
-      return b.waitTimer - a.waitTimer;
-    });
-
-    let queueRank = 0;
-    for (const c of ordered) {
-      if (c.z <= INSIDE_Z_LIMIT) {
-        const curGx = Math.round(c.x);
-        const curGz = Math.round(c.z);
-        const curKey = `${curGx},${curGz}`;
-        if (!this.isWalkableNavCell(curGx, curGz) || !reachable.has(curKey)) {
-          const safeFree =
-            this.findFreeCustomerCell(c.x, c.z, c.id, reachable, { allowDoorCell: true }) ??
-            this.findNearestWalkableCell(c.x, c.z, reachable);
-          c.x = safeFree.gx;
-          c.z = safeFree.gz;
-        }
-      }
-
-      switch (c.state) {
-        case 'entering': {
-          if (c.z > 4.6) {
-            const approach = this.pickSpacedExteriorSpot(c.id);
-            this.setCustomerGoal(c, approach.x, approach.z, false, reachable, false);
-          } else {
-            const spot = this.resolveWalkableDisplaySpot(c, c.desiredProduct, reachable);
-            if (spot) {
-              this.setCustomerGoal(c, spot.x, spot.z, true, reachable, true);
-              c.state = 'browsing';
-              c.actionTimer = 0.8 + Math.random() * 0.7;
-            } else {
-              this.sendCustomerOut(c, 'leaving_happy');
-            }
-          }
-          break;
-        }
-        case 'browsing': {
-          const spot = this.resolveWalkableDisplaySpot(c, c.desiredProduct, reachable);
-          if (spot) {
-            this.setCustomerGoal(c, spot.x, spot.z, true, reachable, true);
-          } else {
-            this.sendCustomerOut(c, 'leaving_happy');
-          }
-          break;
-        }
-        case 'queuing': {
-          const spot = this.resolveWalkableQueueSpot(c, queueRank++, reachable);
-          if (spot) {
-            this.setCustomerGoal(c, spot.x, spot.z, true, reachable, true);
-          } else {
-            this.makeCustomerLeaveAngry(c, 'timeout');
-          }
-          break;
-        }
-        case 'paying': {
-          this.setCustomerGoal(
-            c,
-            BAKERY_LAYOUT.registerPaySpot.x,
-            BAKERY_LAYOUT.registerPaySpot.z,
-            true,
-            reachable,
-            true,
-          );
-          break;
-        }
-        case 'sitting': {
-          const seat = BAKERY_LAYOUT.seats[c.seatIndex];
-          if (seat) {
-            const sgx = Math.round(seat.x);
-            const sgz = Math.min(3, Math.round(seat.z));
-            if (this.isWalkableNavCell(sgx, sgz) && reachable.has(`${sgx},${sgz}`)) {
-              this.setCustomerGoal(c, seat.x, seat.z, true, reachable, true);
-            } else {
-              this.occupiedSeats.delete(c.seatIndex);
-              c.seatIndex = -1;
-              this.sendCustomerOut(c, 'leaving_happy');
-            }
-          } else {
-            this.sendCustomerOut(c, 'leaving_happy');
-          }
-          break;
-        }
-        case 'leaving_happy':
-        case 'leaving_angry': {
-          if (c.z < 5.2) {
-            this.setCustomerGoal(
-              c,
-              BAKERY_LAYOUT.entranceDoor.x + (Math.random() - 0.5) * 0.6,
-              BAKERY_LAYOUT.entranceOutside.z,
-              false,
-              reachable,
-              false,
-            );
-          }
-          break;
-        }
-      }
-    }
-  }
-
-  public creditCoinPack(
-    cashReward: number,
-    bonusTickets: number,
-    referenceCode: string,
-  ): void {
-    const safeCash = Math.max(0, Math.round(cashReward * 100) / 100);
-    const safeTickets = Math.max(0, Math.floor(bonusTickets));
-    if (safeCash <= 0 && safeTickets <= 0) return;
-
-    this.money = Math.round((this.money + safeCash) * 100) / 100;
-    this.goldenTickets += safeTickets;
-    this.economy.goldenTicketsEarned += safeTickets;
-    soundEngine.playGoldenTicket();
-    this.setNotice('coin_pack_credited', {
-      money: safeCash,
-      tickets: safeTickets,
-      ref: referenceCode,
-    });
-    this.pendingEvents.push({
-      id: uid('evt'),
-      type: 'vip_ticket',
-      x: 0,
-      y: 2.6,
-      z: 0,
-      label: `+€${safeCash}`,
-    });
-  }
-
-  private updateOvens(dt: number) {
-    for (let i = this.activeBatches.length - 1; i >= 0; i--) {
-      const batch = this.activeBatches[i];
-      batch.elapsed += dt;
-      if (batch.elapsed >= batch.duration) {
-        const prod = this.products[batch.productId];
-        const maxStock = this.getMaxStockPerProduct();
-        const added = Math.min(batch.batchSize, maxStock - prod.stock);
-        prod.stock += Math.max(0, added);
-        this.economy.batchesBaked += 1;
-        this.addXp(1);
-
-        const ovenPos = BAKERY_LAYOUT.ovens[batch.ovenIndex] ?? BAKERY_LAYOUT.ovens[0];
-        this.pendingEvents.push({
-          id: uid('evt'),
-          type: 'bake_done',
-          x: ovenPos.x,
-          y: 1.85,
-          z: ovenPos.z + 0.4,
-          amount: Math.max(1, added),
-          label: `+${Math.max(1, added)} ${PRODUCTS_CATALOG[batch.productId].shortName}`,
-          eventKey: 'bake_done',
-          eventParams: { count: Math.max(1, added), productId: batch.productId },
-        });
-
-        soundEngine.playOvenDing();
-        this.activeBatches.splice(i, 1);
-      }
-    }
-  }
-
-  private updateStaff(dt: number) {
-    // Maestro Panadero: automatiza horneado y camina entre horno y vitrina
-    if (this.upgrades.bakerAssistant > 0) {
-      this.staff.bakerActive = true;
-      const mixerFactor = this.ownedShopItems.has('machineDoughMixer') ? 0.92 : 1.0;
-      const interval = Math.max(1.75, (3.8 - this.upgrades.bakerAssistant * 0.45) * mixerFactor);
-      this.bakerAutoTimer += dt;
-
-      if (this.bakerAutoTimer >= interval) {
-        this.bakerAutoTimer = 0;
-        const canAuto =
-          this.upgrades.autoRestock > 0 || this.upgrades.bakerAssistant >= 1;
-        if (canAuto && this.activeBatches.length < this.getMaxOvenSlots()) {
-          // Buscar producto habilitado con menor ratio de stock
-          const unlocked = Object.values(this.products).filter(
-            (p) => p.unlocked && p.autoBakeEnabled && p.stock < this.getMaxStockPerProduct() - 1,
-          );
-          unlocked.sort((a, b) => a.stock - b.stock);
-          if (unlocked.length > 0) {
-            this.startBake(unlocked[0].id, true);
-          }
-        }
-      }
-
-      // Movimiento visual del panadero entre el horno y la parte trasera de la vitrina
-      const hasBatches = this.activeBatches.length > 0;
-      const dest = hasBatches ? BAKERY_LAYOUT.bakerHome : BAKERY_LAYOUT.bakerRestockSpot;
-      this.staff.bakerTask = hasBatches ? 'baking' : 'restocking';
-
-      const dx = dest.x - this.staff.bakerX;
-      const dz = dest.z - this.staff.bakerZ;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 0.08) {
-        const moveSpeed = (1.45 + this.upgrades.bakerAssistant * 0.14) * (this.ownedShopItems.has('machineDoughMixer') ? 1.08 : 1.0);
-        const step = Math.min(dist, moveSpeed * dt);
-        this.staff.bakerX += (dx / dist) * step;
-        this.staff.bakerZ += (dz / dist) * step;
-        this.staff.bakerRotY = Math.atan2(dx, dz);
-        this.staff.bakerWalkPhase += dt * 9;
-      } else {
-        this.staff.bakerRotY = hasBatches ? Math.PI : 0;
-      }
-    }
-
-    // Asistente PanBot en caja
-    if (this.upgrades.cashierBot > 0) {
-      this.staff.cashierActive = true;
-      const isPaying = this.customers.some((c) => c.state === 'paying');
-      this.staff.cashierWorking = isPaying;
-      this.staff.cashierBobPhase += dt * (isPaying ? 8 : 2.5);
-    }
-  }
-
-  private updateSpawning(dt: number) {
-    if (!this.isOpen) return;
-
-    this.spawnCooldown -= dt;
-    const boostCap = this.activeBoosts.vipMagnet > 0 ? 3 : 0;
-    const maxCustomers =
-      6 + Math.floor(this.popularity / 14) + this.upgrades.cafeSeating + boostCap;
-    if (this.spawnCooldown <= 0 && this.customers.length < maxCustomers) {
-      const popFactor = 0.55 + (this.popularity / 100) * 1.15;
-      const decorBoost =
-        (this.unlockedRewards.has('decorFloralArch') ? 1.1 : 1.0) *
-        (this.ownedShopItems.has('ornamentChalkEasel') ? 1.06 : 1.0);
-      const magnetBoost = this.activeBoosts.vipMagnet > 0 ? 1.45 : 1.0;
-      const baseInterval = 4.2 / (popFactor * decorBoost * magnetBoost);
-      this.spawnCooldown = Math.max(0.95, baseInterval * (0.75 + Math.random() * 0.5));
-      this.spawnCustomer();
-    }
-  }
-
-  private spawnCustomer() {
-    const unlockedIds = Object.values(this.products)
-      .filter((p) => p.unlocked)
-      .map((p) => p.id);
-
-    const desired = unlockedIds[Math.floor(Math.random() * unlockedIds.length)];
-    const side = Math.random() < 0.5 ? -1 : 1;
-    const spawnX = side * (5.8 + Math.random() * 1.5);
-    const spawnZ = 6.3 + Math.random() * 1.0;
-
-    // Determinar si llega cliente normal, frecuente o crítico gastronómico (VIP)
-    const monumentBonus =
-      (this.unlockedRewards.has('decorGoldenMonument') ? 0.1 : 0) +
-      (this.ownedShopItems.has('ornamentWallLanterns') ? 0.04 : 0);
-    const magnetMult = this.activeBoosts.vipMagnet > 0 ? 1.9 : 1.0;
-    const popScale = 0.7 + (this.popularity / 100) * 0.6;
-    const criticChance = Math.min(0.26, (0.08 + monumentBonus * 0.6) * magnetMult * popScale);
-    const frequentChance = Math.min(0.34, (0.16 + monumentBonus) * magnetMult);
-
-    const roll = Math.random();
-    const tier: CustomerTier =
-      roll < criticChance
-        ? 'critic'
-        : roll < criticChance + frequentChance
-          ? 'frequent'
-          : 'regular';
-
-    const patienceBonus =
-      (this.upgrades.cafeSeating - 1) * 1.5 +
-      (this.ownedShopItems.has('ornamentDeluxePlanters') ? 1.5 : 0);
-    const coatColor =
-      tier === 'critic'
-        ? 0xc42b52
-        : tier === 'frequent'
-          ? 0xeea822
-          : COAT_PALETTE[Math.floor(Math.random() * COAT_PALETTE.length)];
-
-    const approachSpot = this.pickSpacedExteriorSpot();
-
-    this.customers.push({
-      id: uid('cust'),
-      x: spawnX,
-      z: spawnZ,
-      targetX: approachSpot.x,
-      targetZ: approachSpot.z,
-      rotY: Math.atan2(approachSpot.x - spawnX, approachSpot.z - spawnZ),
-      speed: (2.0 + Math.random() * 0.45) * 0.75,
-      state: 'entering',
-      mood: 'neutral',
-      tier,
-      desiredProduct: desired,
-      carriedProduct: null,
-      waitTimer: 0,
-      maxPatience: (tier === 'critic' ? 16 : 18) + patienceBonus + Math.random() * 6,
-      actionTimer: 0,
-      actionDuration: 0,
-      seatIndex: -1,
-      coatColor,
-      hairColor: HAIR_PALETTE[Math.floor(Math.random() * HAIR_PALETTE.length)],
-      walkPhase: Math.random() * Math.PI * 2,
-      reservedCellKey: null,
-      stuckTimer: 0,
-      doorWaitTimer: 0,
-    });
-  }
-
-  private tryNudgeCustomerPosition(c: CustomerEntity, nx: number, nz: number): boolean {
-    if (c.z <= INSIDE_Z_LIMIT) {
-      if (nz > INSIDE_Z_LIMIT) return false;
-      const gx = Math.round(nx);
-      const gz = Math.round(nz);
-      if (!this.isWalkableNavCell(gx, gz)) return false;
-      const metrics = getBakeryExpansionMetrics(this.level);
-      if (
-        nx < metrics.minGx - 0.35 ||
-        nx > metrics.maxGx + 0.35 ||
-        nz < metrics.minGz - 0.35
-      ) {
-        return false;
-      }
-      c.x = nx;
-      c.z = nz;
-      return true;
-    }
-
-    // Exterior (acera): mantener fuera de la pared del local y dentro de la calle
-    c.x = Math.max(-7.6, Math.min(7.6, nx));
-    c.z = Math.max(4.15, Math.min(7.55, nz));
+  deductTicketsForPayout(ticketsAmount: number): boolean {
+    if (this.goldenTickets < ticketsAmount) return false;
+    this.goldenTickets -= ticketsAmount;
     return true;
   }
 
-  /**
-   * Resuelve cualquier colisión de casilla entre clientes estacionarios o esperando
-   * para garantizar que jamás dos NPCs ocupen exactamente la misma celda.
-   */
-  private resolveDuplicateStationaryCells(reachable: Set<string>): void {
-    const claimed = new Set<string>();
-    const paying = this.customers.filter((c) => c.state === 'paying');
-    const sitting = this.customers.filter((c) => c.state === 'sitting');
-    const queuing = this.customers
-      .filter((c) => c.state === 'queuing')
-      .sort((a, b) => b.waitTimer - a.waitTimer);
-    const browsing = this.customers
-      .filter((c) => c.state === 'browsing')
-      .sort((a, b) => a.actionTimer - b.actionTimer);
+  creditCoinPack(cashReward: number, bonusTickets: number, _referenceCode?: string): void {
+    this.money += cashReward;
+    this.goldenTickets += bonusTickets;
+  }
 
-    for (const c of paying) {
-      const key = `${NAV_REGISTER_CELL.gx},${NAV_REGISTER_CELL.gz}`;
-      c.reservedCellKey = key;
-      claimed.add(key);
-    }
+  creditReferralTickets(unclaimed: number): void {
+    this.goldenTickets += unclaimed;
+  }
 
-    for (const c of sitting) {
-      const key = c.reservedCellKey ?? `${Math.round(c.targetX)},${Math.round(c.targetZ)}`;
-      c.reservedCellKey = key;
-      claimed.add(key);
-    }
+  grantReferralShareBonus(bonus: number): void {
+    this.money += bonus;
+  }
 
-    for (let idx = 0; idx < queuing.length; idx++) {
-      const c = queuing[idx];
-      const targetKey = `${Math.round(c.targetX)},${Math.round(c.targetZ)}`;
-      const isDoor = targetKey === `${NAV_DOOR_CELL.gx},${NAV_DOOR_CELL.gz}`;
-      if (
-        claimed.has(targetKey) ||
-        isDoor ||
-        !this.isWalkableNavCell(Math.round(c.targetX), Math.round(c.targetZ))
-      ) {
-        c.reservedCellKey = null;
-        const slot = this.resolveWalkableQueueSpot(c, idx, reachable, claimed);
-        if (slot) {
-          this.setCustomerGoal(c, slot.x, slot.z, true, reachable, true);
-          if (c.reservedCellKey) claimed.add(c.reservedCellKey);
-        }
-      } else {
-        c.reservedCellKey = targetKey;
-        claimed.add(targetKey);
-      }
-    }
-
-    for (const c of browsing) {
-      const targetKey = `${Math.round(c.targetX)},${Math.round(c.targetZ)}`;
-      const isDoor = targetKey === `${NAV_DOOR_CELL.gx},${NAV_DOOR_CELL.gz}`;
-      if (
-        claimed.has(targetKey) ||
-        isDoor ||
-        !this.isWalkableNavCell(Math.round(c.targetX), Math.round(c.targetZ))
-      ) {
-        c.reservedCellKey = null;
-        const spot = this.resolveWalkableDisplaySpot(c, c.desiredProduct, reachable, claimed);
-        if (spot) {
-          this.setCustomerGoal(c, spot.x, spot.z, true, reachable, true);
-          if (c.reservedCellKey) claimed.add(c.reservedCellKey);
-        }
-      } else {
-        c.reservedCellKey = targetKey;
-        claimed.add(targetKey);
-      }
+  claimMission(missionId: string): void {
+    const m =
+      this.storyMissions.find((it) => it.id === missionId) ??
+      this.sideMissions.find((it) => it.id === missionId) ??
+      this.dailyMissions.find((it) => it.id === missionId);
+    if (m && !m.claimed && m.progress >= m.target) {
+      m.claimed = true;
+      this.money += m.rewardMoney;
+      this.addXp(m.rewardXp);
     }
   }
 
-  /**
-   * Mantiene espacio personal entre clientes para que nunca se fusionen visualmente
-   * en el mismo punto ni atraviesen muebles al separarse.
-   */
-  private applyCustomerSeparation(dt: number): void {
-    const count = this.customers.length;
-    if (count < 2) return;
-
-    const maxPush = Math.min(0.24, 1.9 * dt + 0.015);
-
-    for (let pass = 0; pass < 2; pass++) {
-      for (let i = 0; i < count; i++) {
-        const a = this.customers[i];
-        const aAnchored =
-          (a.state === 'paying' && Math.hypot(a.targetX - a.x, a.targetZ - a.z) < 0.25) ||
-          (a.state === 'sitting' && Math.hypot(a.targetX - a.x, a.targetZ - a.z) < 0.25);
-
-        for (let j = i + 1; j < count; j++) {
-          const b = this.customers[j];
-          // No separar clientes separados por el muro exterior/interior
-          if ((a.z <= INSIDE_Z_LIMIT) !== (b.z <= INSIDE_Z_LIMIT)) continue;
-
-          const bAnchored =
-            (b.state === 'paying' && Math.hypot(b.targetX - b.x, b.targetZ - b.z) < 0.25) ||
-            (b.state === 'sitting' && Math.hypot(b.targetX - b.x, b.targetZ - b.z) < 0.25);
-
-          let dx = b.x - a.x;
-          let dz = b.z - a.z;
-          let dist = Math.hypot(dx, dz);
-
-          if (dist >= MIN_NPC_SEPARATION) continue;
-
-          if (dist < 0.001) {
-            const angle = ((i * 1.73 + j * 2.39) % (Math.PI * 2));
-            dx = Math.cos(angle);
-            dz = Math.sin(angle);
-            dist = 1;
-          }
-
-          const ux = dx / dist;
-          const uz = dz / dist;
-          const overlap = MIN_NPC_SEPARATION - dist;
-          const push = Math.min(overlap * 0.6, maxPush);
-
-          if (aAnchored && bAnchored) continue;
-          const wa = aAnchored ? 0 : bAnchored ? 1 : 0.5;
-          const wb = bAnchored ? 0 : aAnchored ? 1 : 0.5;
-
-          if (wa > 0) {
-            this.tryNudgeCustomerPosition(a, a.x - ux * push * wa, a.z - uz * push * wa);
-          }
-          if (wb > 0) {
-            this.tryNudgeCustomerPosition(b, b.x + ux * push * wb, b.z + uz * push * wb);
-          }
-        }
-      }
+  claimAchievement(achievementId: string): void {
+    const a = this.achievements.find((it) => it.id === achievementId);
+    if (a && !a.claimed) {
+      a.claimed = true;
+      this.money += a.rewardMoney;
+      this.addXp(a.rewardXp);
     }
   }
 
-  /**
-   * Recuperación automática si un NPC lleva varios segundos sin avanzar hacia su destino:
-   * busca una casilla libre cercana o lo guía limpiamente hacia la salida.
-   */
-  private recoverStuckCustomer(c: CustomerEntity, reachable: Set<string>): void {
-    const stuckSecs = c.stuckTimer ?? 0;
-
-    // Nivel 2 (failsafe): si siguió bloqueado 5s, liberar su reserva y sacarlo del local sin atascos
-    if (stuckSecs >= STUCK_EXIT_SECONDS) {
-      if (c.seatIndex >= 0) {
-        this.occupiedSeats.delete(c.seatIndex);
-        c.seatIndex = -1;
-      }
-      c.reservedCellKey = null;
-      c.stuckTimer = 0;
-
-      if (c.state === 'leaving_happy' || c.state === 'leaving_angry') {
-        // Si estaba saliendo y seguía trabado adentro, desplazar suavemente al exterior
-        if (c.z <= INSIDE_Z_LIMIT) {
-          c.x = BAKERY_LAYOUT.entranceOutside.x + (Math.random() - 0.5) * 0.9;
-          c.z = BAKERY_LAYOUT.entranceOutside.z;
-        }
-        this.setCustomerGoal(
-          c,
-          (Math.random() < 0.5 ? -1 : 1) * 7.2,
-          6.6 + Math.random() * 0.8,
-          false,
-          reachable,
-          false,
-        );
-        return;
-      }
-
-      if (c.state === 'paying') {
-        // Completar la venta en lugar de congelar la caja para toda la fila
-        this.completeSale(c);
-        return;
-      }
-
-      if (c.carriedProduct) {
-        this.makeCustomerLeaveAngry(c, 'timeout');
-      } else {
-        this.sendCustomerOut(c, 'leaving_happy');
-      }
-      return;
-    }
-
-    // Nivel 1 (~2.2s): reubicar objetivo a una casilla libre distinta y recalcular ruta A*
-    const avoidCurrent = new Set<string>([
-      `${Math.round(c.targetX)},${Math.round(c.targetZ)}`,
-    ]);
-
-    switch (c.state) {
-      case 'entering': {
-        if (c.z > 4.6) {
-          const spot = this.resolveWalkableDisplaySpot(c, c.desiredProduct, reachable);
-          if (spot && this.isDoorwayClearFor(c.id)) {
-            this.setCustomerGoal(c, spot.x, spot.z, true, reachable, true);
-            c.state = 'browsing';
-            c.actionTimer = 0.8 + Math.random() * 0.7;
-          } else {
-            const altOutside = this.pickSpacedExteriorSpot(c.id);
-            this.setCustomerGoal(c, altOutside.x, altOutside.z, false, reachable, false);
-          }
-        } else {
-          const spot = this.resolveWalkableDisplaySpot(c, c.desiredProduct, reachable, avoidCurrent);
-          if (spot) {
-            this.setCustomerGoal(c, spot.x, spot.z, true, reachable, true);
-            c.state = 'browsing';
-            c.actionTimer = 0.8 + Math.random() * 0.7;
-          } else {
-            this.sendCustomerOut(c, 'leaving_happy');
-          }
-        }
-        break;
-      }
-      case 'browsing': {
-        c.reservedCellKey = null;
-        const altSpot = this.resolveWalkableDisplaySpot(c, c.desiredProduct, reachable, avoidCurrent);
-        if (altSpot) {
-          this.setCustomerGoal(c, altSpot.x, altSpot.z, true, reachable, true);
-        } else {
-          this.evaluateDisplayAndPick(c);
-        }
-        break;
-      }
-      case 'queuing': {
-        c.reservedCellKey = null;
-        const altQueue = this.resolveWalkableQueueSpot(c, 0, reachable, avoidCurrent);
-        if (altQueue) {
-          this.setCustomerGoal(c, altQueue.x, altQueue.z, true, reachable, true);
-        }
-        break;
-      }
-      case 'paying': {
-        // Recalcular camino limpio sin penalización de multitud hacia la caja
-        c.path = this.computeWorldPath(
-          c.x,
-          c.z,
-          BAKERY_LAYOUT.registerPaySpot.x,
-          BAKERY_LAYOUT.registerPaySpot.z,
-          reachable,
-        );
-        break;
-      }
-      case 'sitting': {
-        if (c.seatIndex >= 0) {
-          this.occupiedSeats.delete(c.seatIndex);
-          c.seatIndex = -1;
-        }
-        c.reservedCellKey = null;
-        c.stuckTimer = 0;
-        this.sendCustomerOut(c, 'leaving_happy');
-        break;
-      }
-      case 'leaving_happy':
-      case 'leaving_angry': {
-        c.reservedCellKey = null;
-        if (c.z <= INSIDE_Z_LIMIT) {
-          c.path = this.computeWorldPath(
-            c.x,
-            c.z,
-            BAKERY_LAYOUT.entranceDoor.x + (Math.random() - 0.5) * 0.5,
-            BAKERY_LAYOUT.entranceOutside.z,
-            reachable,
-          );
-        } else {
-          this.setCustomerGoal(
-            c,
-            (Math.random() < 0.5 ? -1 : 1) * 7.2,
-            6.6 + Math.random() * 0.8,
-            false,
-            reachable,
-            false,
-          );
-        }
-        break;
-      }
-    }
+  claimSessionMission(
+    missionId: string,
+    doubleWithAd: boolean,
+  ): { claimed: boolean; moneyGranted: number } {
+    const sm = this.sessionMissions.find((s) => s.id === missionId);
+    if (!sm || sm.completed) return { claimed: false, moneyGranted: 0 };
+    sm.completed = true;
+    let amt = sm.rewardMoney;
+    if (doubleWithAd) amt *= 2;
+    this.money += amt;
+    return { claimed: true, moneyGranted: amt };
   }
 
-  private updateCustomers(dt: number) {
-    const reachable = this.getReachableCellsFromDoor();
-
-    // 1) Garantizar que ningún par de clientes estacionarios comparta la misma casilla
-    this.resolveDuplicateStationaryCells(reachable);
-
-    // 2) Promover al siguiente cliente de la fila (FIFO) si la caja está libre
-    const someonePayingNow = this.customers.some((cust) => cust.state === 'paying');
-    if (!someonePayingNow) {
-      const nextInLine = this.customers
-        .filter((cust) => cust.state === 'queuing')
-        .sort((a, b) => b.waitTimer - a.waitTimer)[0];
-      if (nextInLine) {
-        nextInLine.state = 'paying';
-        nextInLine.stuckTimer = 0;
-        this.setCustomerGoal(
-          nextInLine,
-          BAKERY_LAYOUT.registerPaySpot.x,
-          BAKERY_LAYOUT.registerPaySpot.z,
-          true,
-          reachable,
-          true,
-        );
-        // Espera mínima garantizada de 1 segundo completo (ajustado a 1x/2x/3x) al llegar al mostrador
-        const checkoutBase = 2.6;
-        const botFactor = 1 + this.upgrades.cashierBot * 0.18;
-        const payWait = Math.max(1.0, checkoutBase / botFactor);
-        nextInLine.actionTimer = payWait;
-        nextInLine.actionDuration = payWait;
-        this.reassignQueueSlots(reachable);
-      }
-    }
-
-    for (let i = this.customers.length - 1; i >= 0; i--) {
-      const c = this.customers[i];
-      const prevX = c.x;
-      const prevZ = c.z;
-
-      // Guardia de seguridad: si el NPC quedó en una celda interior bloqueada por muebles, reubicar en celda libre
-      if (c.z <= INSIDE_Z_LIMIT && !this.isWalkableNavCell(Math.round(c.x), Math.round(c.z))) {
-        const safe =
-          this.findFreeCustomerCell(c.x, c.z, c.id, reachable, { allowDoorCell: true }) ??
-          this.findNearestWalkableCell(c.x, c.z, reachable);
-        c.x = safe.gx;
-        c.z = safe.gz;
-        c.path = this.computeWorldPath(
-          c.x,
-          c.z,
-          c.targetX,
-          c.targetZ,
-          reachable,
-          this.getOccupiedCustomerCells(c.id),
-        );
-      }
-
-      // Seguir waypoints del pathfinding A* evitando muebles y rodeando otros NPCs
-      let remainingStep = c.speed * dt;
-      while (remainingStep > 0.0001) {
-        const wp =
-          c.path && c.path.length > 0 ? c.path[0] : { x: c.targetX, z: c.targetZ };
-        const wdx = wp.x - c.x;
-        const wdz = wp.z - c.z;
-        const wDist = Math.hypot(wdx, wdz);
-
-        if (wDist <= 0.08) {
-          if (c.path && c.path.length > 1) {
-            c.path.shift();
-            continue;
-          }
-          break;
-        }
-
-        const step = Math.min(wDist, remainingStep);
-        const nextX = c.x + (wdx / wDist) * step;
-        const nextZ = c.z + (wdz / wDist) * step;
-
-        // Evitar entrar en una casilla ocupada por otro cliente estacionario justo delante
-        const nextGx = Math.round(nextX);
-        const nextGz = Math.round(nextZ);
-        const curGx = Math.round(c.x);
-        const curGz = Math.round(c.z);
-        const enteringNewCell = nextZ <= INSIDE_Z_LIMIT && (nextGx !== curGx || nextGz !== curGz);
-        const isLeavingSelf = c.state === 'leaving_happy' || c.state === 'leaving_angry';
-        const blockedByPeer =
-          enteringNewCell &&
-          !isLeavingSelf &&
-          this.customers.some((other) => {
-            if (other.id === c.id || other.z > INSIDE_Z_LIMIT) return false;
-            if (other.state === 'leaving_happy' || other.state === 'leaving_angry') return false;
-            if (Math.round(other.x) !== nextGx || Math.round(other.z) !== nextGz) return false;
-            const otherStationary =
-              Math.hypot(other.targetX - other.x, other.targetZ - other.z) < 0.35;
-            const otherHigherPriority =
-              other.state === 'paying' || other.state === 'sitting';
-            return (
-              (otherStationary || otherHigherPriority) &&
-              Math.hypot(other.x - nextX, other.z - nextZ) < 0.56
-            );
-          });
-
-        if (blockedByPeer) {
-          // Detener el paso este frame para que separación y desbloqueo eviten encimarse
-          break;
-        }
-
-        c.x = nextX;
-        c.z = nextZ;
-        c.rotY = Math.atan2(wdx, wdz);
-        c.walkPhase += (step / Math.max(0.1, c.speed)) * 7.5;
-        remainingStep -= step;
-
-        if (wDist - step <= 0.08 && c.path && c.path.length > 1) {
-          c.path.shift();
-        } else {
-          break;
-        }
-      }
-
-      const hasPendingWaypoints = Boolean(c.path && c.path.length > 1);
-      const dist = hasPendingWaypoints
-        ? 999
-        : Math.hypot(c.targetX - c.x, c.targetZ - c.z);
-
-      // Detector de atascos en dos etapas: 2.2s busca casilla libre; 5.0s desbloquea hacia salida
-      const movedThisTick = Math.hypot(c.x - prevX, c.z - prevZ);
-      const wantsToMove = hasPendingWaypoints || dist > 0.24;
-      if (wantsToMove && movedThisTick < c.speed * dt * 0.22) {
-        const prevStuck = c.stuckTimer ?? 0;
-        const nextStuck = prevStuck + dt;
-        c.stuckTimer = nextStuck;
-        if (
-          (prevStuck < STUCK_RECOVER_SECONDS && nextStuck >= STUCK_RECOVER_SECONDS) ||
-          nextStuck >= STUCK_EXIT_SECONDS
-        ) {
-          this.recoverStuckCustomer(c, reachable);
-        }
-      } else {
-        c.stuckTimer = Math.max(0, (c.stuckTimer ?? 0) - dt * 2.5);
-      }
-
-      switch (c.state) {
-        case 'entering': {
-          if (dist <= 0.2) {
-            if (c.z > 4.6) {
-              // Esperar turno breve afuera si alguien está cruzando la puerta o el local está lleno
-              const doorClear = this.isDoorwayClearFor(c.id);
-              const spot = doorClear
-                ? this.resolveWalkableDisplaySpot(c, c.desiredProduct, reachable)
-                : null;
-              if (doorClear && spot) {
-                // Entrar directo hacia una casilla libre exclusiva frente a vitrina sin pararse en la puerta
-                c.doorWaitTimer = 0;
-                c.stuckTimer = 0;
-                this.setCustomerGoal(c, spot.x, spot.z, true, reachable, true);
-                c.state = 'browsing';
-                c.actionTimer = 0.8 + Math.random() * 0.7;
-              } else {
-                c.doorWaitTimer = (c.doorWaitTimer ?? 0) + dt;
-                c.rotY = Math.PI; // Mirar hacia la panadería mientras espera afuera
-                if (c.doorWaitTimer > 4.5) {
-                  // Si la entrada o el local siguen llenos tras varios segundos, seguir paseando
-                  c.doorWaitTimer = 0;
-                  c.state = 'leaving_happy';
-                  this.setCustomerGoal(
-                    c,
-                    (Math.random() < 0.5 ? -1 : 1) * 7.2,
-                    6.6 + Math.random() * 0.8,
-                    false,
-                    reachable,
-                    false,
-                  );
-                }
-              }
-            } else {
-              // Ya dentro del local: asignar inmediatamente una casilla libre frente a vitrina
-              const spot = this.resolveWalkableDisplaySpot(c, c.desiredProduct, reachable);
-              if (spot) {
-                this.setCustomerGoal(c, spot.x, spot.z, true, reachable, true);
-                c.state = 'browsing';
-                c.actionTimer = 0.8 + Math.random() * 0.7;
-              } else {
-                this.sendCustomerOut(c, 'leaving_happy');
-              }
-            }
-          }
-          break;
-        }
-
-        case 'browsing': {
-          if (dist <= 0.22) {
-            c.rotY = Math.PI; // Mirar hacia la vitrina (-Z)
-            c.actionTimer -= dt;
-            if (c.actionTimer <= 0) {
-              this.evaluateDisplayAndPick(c);
-            }
-          }
-          break;
-        }
-
-        case 'queuing': {
-          c.waitTimer += dt;
-          if (c.waitTimer > c.maxPatience * 0.6) c.mood = 'impatient';
-          if (c.waitTimer > c.maxPatience) {
-            this.makeCustomerLeaveAngry(c, 'timeout');
-            break;
-          }
-
-          if (dist <= 0.22) {
-            // Mirar hacia la caja mientras espera su turno escalonado
-            c.rotY = Math.atan2(
-              BAKERY_LAYOUT.registerPaySpot.x - c.x,
-              BAKERY_LAYOUT.registerPaySpot.z - c.z,
-            );
-          }
-          break;
-        }
-
-        case 'paying': {
-          if (dist <= 0.22) {
-            c.rotY = Math.PI; // Mirar al mostrador
-            c.actionTimer -= dt;
-            if (c.actionTimer <= 0) {
-              this.completeSale(c);
-            }
-          }
-          break;
-        }
-
-        case 'sitting': {
-          if (dist <= 0.22) {
-            const seat = BAKERY_LAYOUT.seats[c.seatIndex];
-            if (seat) c.rotY = seat.rotY;
-            c.actionTimer -= dt;
-            if (c.actionTimer <= 0) {
-              this.occupiedSeats.delete(c.seatIndex);
-              c.seatIndex = -1;
-              c.reservedCellKey = null;
-              // Propina extra si hay mesas mejoradas, PanBot o adornos cálidos
-              if (
-                this.upgrades.cafeSeating >= 2 ||
-                this.upgrades.cashierBot > 0 ||
-                this.unlockedRewards.has('decorBrassLamp') ||
-                this.ownedShopItems.has('ornamentBunting') ||
-                this.ownedShopItems.has('ornamentWallLanterns')
-              ) {
-                const baseTip = 1.15 + (this.upgrades.cafeSeating - 1) * 0.35;
-                const lampBonus = this.unlockedRewards.has('decorBrassLamp') ? 1.25 : 1.0;
-                const ornamentTipBonus =
-                  1 +
-                  (this.ownedShopItems.has('ornamentBunting') ? 0.05 : 0) +
-                  (this.ownedShopItems.has('ornamentWallLanterns') ? 0.08 : 0);
-                const revMult = this.activeBoosts.doubleRevenue > 0 ? 2 : 1;
-                const tip =
-                  Math.round(baseTip * lampBonus * ornamentTipBonus * revMult * 100) / 100;
-                this.money = Math.round((this.money + tip) * 100) / 100;
-                this.economy.totalRevenue += tip;
-                this.pendingEvents.push({
-                  id: uid('evt'),
-                  type: 'tip',
-                  x: c.x,
-                  y: 1.9,
-                  z: c.z,
-                  amount: tip,
-                });
-              }
-              this.sendCustomerOut(c, 'leaving_happy');
-            }
-          }
-          break;
-        }
-
-        case 'leaving_happy':
-        case 'leaving_angry': {
-          if (dist <= 0.28) {
-            if (Math.abs(c.x) < 6.0) {
-              // Ya cruzó la puerta hacia afuera: caminar por la acera para salir de escena
-              this.setCustomerGoal(
-                c,
-                (Math.random() < 0.5 ? -1 : 1) * 7.2,
-                6.6 + Math.random() * 0.8,
-                false,
-                reachable,
-                false,
-              );
-            } else {
-              // Despawn al llegar al extremo de la acera
-              this.customers.splice(i, 1);
-            }
-          }
-          break;
-        }
-      }
-    }
-
-    // 3) Aplicar separación suave de espacio personal para evitar cualquier superposición visual
-    this.applyCustomerSeparation(dt);
+  claimDailyStreakReward(day: number, money: number, tickets: number): void {
+    this.money += money;
+    this.goldenTickets += tickets;
   }
 
-  private evaluateDisplayAndPick(c: CustomerEntity) {
-    // 1. Intentar producto deseado, si no hay stock probar alternativa disponible
-    let chosenId: ProductId | null = null;
-    if (this.products[c.desiredProduct].stock > 0) {
-      chosenId = c.desiredProduct;
-    } else {
-      const alternatives = Object.values(this.products).filter(
-        (p) => p.unlocked && p.stock > 0,
-      );
-      if (alternatives.length > 0 && Math.random() < 0.72) {
-        chosenId = alternatives[Math.floor(Math.random() * alternatives.length)].id;
-      }
-    }
-
-    if (!chosenId) {
-      this.makeCustomerLeaveAngry(c, 'no_stock');
-      return;
-    }
-
-    // 2. Evaluar elasticidad de precio respecto al precio justo
-    const prod = this.products[chosenId];
-    const cfg = PRODUCTS_CATALOG[chosenId];
-    const secretMult =
-      (this.unlockedRewards.has('perkSecretRecipe') ? 1.2 : 1.0) *
-      (this.ownedShopItems.has('toolArtisanMolds') ? 1.05 : 1.0);
-    const ratio = prod.price / (cfg.fairPrice * secretMult);
-
-    // Si el precio es > 1.35x del justo, probabilidad creciente de rechazar
-    if (ratio > 1.35) {
-      const rejectChance = Math.min(0.92, (ratio - 1.3) * 1.1);
-      if (Math.random() < rejectChance) {
-        this.makeCustomerLeaveAngry(c, 'too_expensive');
-        return;
-      }
-    }
-
-    // Recoger producto de vitrina y pasar a fila/caja con casilla escalonada exclusiva
-    prod.stock -= 1;
-    c.carriedProduct = chosenId;
-    c.mood = ratio <= 1.0 ? 'happy' : 'neutral';
-    c.reservedCellKey = null;
-    c.stuckTimer = 0;
-
-    const reachable = this.getReachableCellsFromDoor();
-    const someonePaying = this.customers.some(
-      (other) => other.id !== c.id && other.state === 'paying',
-    );
-    const anyoneQueuing = this.customers.some(
-      (other) => other.id !== c.id && other.state === 'queuing',
-    );
-
-    if (!someonePaying && !anyoneQueuing) {
-      c.state = 'paying';
-      this.setCustomerGoal(
-        c,
-        BAKERY_LAYOUT.registerPaySpot.x,
-        BAKERY_LAYOUT.registerPaySpot.z,
-        true,
-        reachable,
-        true,
-      );
-      const checkoutBase = 2.6;
-      const botFactor = 1 + this.upgrades.cashierBot * 0.18;
-      const payWait = Math.max(1.0, checkoutBase / botFactor);
-      c.actionTimer = payWait;
-      c.actionDuration = payWait;
-      return;
-    }
-
-    c.state = 'queuing';
-    const queueCount = this.customers.filter(
-      (other) => other.id !== c.id && other.state === 'queuing',
-    ).length;
-    const slot = this.resolveWalkableQueueSpot(c, queueCount, reachable);
-    if (slot) {
-      this.setCustomerGoal(c, slot.x, slot.z, true, reachable, true);
-    } else {
-      this.makeCustomerLeaveAngry(c, 'timeout');
-    }
+  claimOfflineEarnings(amount: number, doubled: boolean): number {
+    const tot = doubled ? amount * 2 : amount;
+    this.money += tot;
+    return tot;
   }
 
-  private completeSale(c: CustomerEntity) {
-    const productId = c.carriedProduct ?? c.desiredProduct;
-    const prod = this.products[productId];
-    const cfg = PRODUCTS_CATALOG[productId];
-
-    const revMult = this.activeBoosts.doubleRevenue > 0 ? 2 : 1;
-    // Bono de calidad artesanal progresivo (+3% por nivel de mejora + objetos/máquinas)
-    const upgradeInvestmentLevels =
-      (this.upgrades.ovenSpeed - 1) +
-      (this.upgrades.displayCapacity - 1) +
-      this.upgrades.bakerAssistant +
-      this.upgrades.cashierBot +
-      this.upgrades.autoRestock +
-      this.upgrades.tartaRecipe +
-      (this.upgrades.cafeSeating - 1);
-    const shopValueBonus =
-      (this.ownedShopItems.has('toolPrecisionScale') ? 0.05 : 0) +
-      (this.ownedShopItems.has('machineDoughSheeter') ? 0.07 : 0) +
-      (this.ownedShopItems.has('machineCoolingRack') ? 0.04 : 0);
-    const qualityMult = 1 + Math.min(0.45, upgradeInvestmentLevels * 0.03) + shopValueBonus;
-    const vipPriceMult = c.tier === 'critic' ? 1.35 : c.tier === 'frequent' ? 1.18 : 1.0;
-    const salePrice = Math.round(prod.price * qualityMult * vipPriceMult * revMult * 100) / 100;
-    this.money = Math.round((this.money + salePrice) * 100) / 100;
-    prod.totalSold += 1;
-    this.economy.totalRevenue = Math.round((this.economy.totalRevenue + salePrice) * 100) / 100;
-    this.economy.customersServed += 1;
-    this.economy.currentHappyStreak = (this.economy.currentHappyStreak ?? 0) + 1;
-    this.economy.bestHappyStreak = Math.max(
-      this.economy.bestHappyStreak ?? 0,
-      this.economy.currentHappyStreak,
-    );
-
-    // Ajuste de popularidad por buen precio y servicio rápido
-    const priceFairness =
-      prod.price <= cfg.fairPrice ? 1.4 : prod.price <= cfg.fairPrice * 1.2 ? 0.6 : -0.3;
-    const tierPopBonus = c.tier === 'critic' ? 3.5 : c.tier === 'frequent' ? 1.5 : 0;
-    this.popularity = Math.max(5, Math.min(100, this.popularity + priceFairness + tierPopBonus));
-
-    soundEngine.playCashRegister();
-    this.pendingEvents.push({
-      id: uid('evt'),
-      type: 'sale',
-      x: BAKERY_LAYOUT.registerPaySpot.x,
-      y: 2.0,
-      z: BAKERY_LAYOUT.registerPaySpot.z - 0.5,
-      amount: salePrice,
-    });
-
-    // Clientes VIP dejan una propina dorada generosa (los Tickets son exclusivos de anuncios y referidos)
-    if (c.tier === 'frequent' || c.tier === 'critic') {
-      const secretExtra = this.unlockedRewards.has('perkSecretRecipe') ? 1.3 : 1.0;
-      const baseVipTip = c.tier === 'critic' ? 14 : 7;
-      const vipTip = Math.round(baseVipTip * secretExtra * revMult * 100) / 100;
-      this.money = Math.round((this.money + vipTip) * 100) / 100;
-      this.economy.totalRevenue = Math.round((this.economy.totalRevenue + vipTip) * 100) / 100;
-      this.economy.vipServed += 1;
-      soundEngine.playGoldenTicket();
-      this.pendingEvents.push({
-        id: uid('evt'),
-        type: 'tip',
-        x: BAKERY_LAYOUT.registerPaySpot.x - 0.3,
-        y: 2.55,
-        z: BAKERY_LAYOUT.registerPaySpot.z - 0.3,
-        amount: vipTip,
-      });
-      this.setNotice(c.tier === 'critic' ? 'vip_critic_bonus' : 'vip_frequent_bonus', {
-        amount: vipTip.toFixed(0),
-      });
+  grantAdReward(adType: AdRewardType, ticketsGranted: number): { ticketsGranted: number } {
+    this.goldenTickets += ticketsGranted;
+    if (adType === 'double_revenue') {
+      this.activeBoosts.doubleRevenue = 120;
+    } else if (adType === 'bonus_flour') {
+      this.flourKg = Math.min(this.maxFlourKg, this.flourKg + 20);
     }
-
-    // Ganancia de XP reducida un 50% adicional (regular 1.5, frecuente 2.5, crítico 4)
-    const xpEarned = c.tier === 'critic' ? 4 : c.tier === 'frequent' ? 2.5 : 1.5;
-    this.addXp(xpEarned);
-
-    c.mood = 'happy';
-    c.reservedCellKey = null;
-    c.stuckTimer = 0;
-
-    // 35% de probabilidad de sentarse en una mesa disponible y transitable a disfrutar su pan
-    const freeSeat = this.resolveWalkableSeat();
-
-    if (freeSeat !== -1 && Math.random() < 0.35) {
-      this.occupiedSeats.add(freeSeat);
-      c.seatIndex = freeSeat;
-      c.state = 'sitting';
-      c.actionTimer = 4.5 + Math.random() * 2.5;
-      this.setCustomerGoal(
-        c,
-        BAKERY_LAYOUT.seats[freeSeat].x,
-        BAKERY_LAYOUT.seats[freeSeat].z,
-        true,
-        undefined,
-        true,
-      );
-    } else {
-      this.sendCustomerOut(c, 'leaving_happy');
-    }
+    return { ticketsGranted };
   }
 
-  private makeCustomerLeaveAngry(
-    c: CustomerEntity,
-    reason: 'no_stock' | 'too_expensive' | 'timeout',
-  ) {
-    // Devolver pan a vitrina si ya lo llevaba y se cansó en fila
-    if (c.carriedProduct) {
-      this.products[c.carriedProduct].stock = Math.min(
+  applyStoryEffect(effect: StorySceneChoiceEffect): void {
+    if (effect.bonusMoney && effect.bonusMoney > 0) {
+      this.money += effect.bonusMoney;
+    }
+    if (effect.bonusTickets && effect.bonusTickets > 0) {
+      this.goldenTickets += effect.bonusTickets;
+    }
+    if (effect.bonusXp && effect.bonusXp > 0) {
+      this.addXp(effect.bonusXp);
+    }
+    if (effect.bonusRating && effect.bonusRating > 0) {
+      this.bakeryRating = Math.min(5.0, Math.round((this.bakeryRating + effect.bonusRating) * 100) / 100);
+    }
+    if (effect.bonusBoost === 'turboOven') {
+      this.activeBoosts.turboOven = Math.max(this.activeBoosts.turboOven, effect.bonusBoostSeconds ?? 60);
+    }
+    if (effect.bonusBoost === 'doubleRevenue') {
+      this.activeBoosts.doubleRevenue = Math.max(this.activeBoosts.doubleRevenue, effect.bonusBoostSeconds ?? 60);
+    }
+    if (effect.bonusBoost === 'vipMagnet') {
+      this.activeBoosts.vipMagnet = Math.max(this.activeBoosts.vipMagnet, effect.bonusBoostSeconds ?? 90);
+    }
+    if (effect.bonusStockProduct && effect.bonusStockCount && this.products[effect.bonusStockProduct]) {
+      this.products[effect.bonusStockProduct].stock = Math.min(
         this.getMaxStockPerProduct(),
-        this.products[c.carriedProduct].stock + 1,
+        this.products[effect.bonusStockProduct].stock + effect.bonusStockCount,
       );
-      c.carriedProduct = null;
-    }
-
-    c.mood = 'angry';
-    c.leaveReason = reason;
-    this.economy.customersLost += 1;
-    this.economy.currentHappyStreak = 0;
-    this.popularity = Math.max(5, this.popularity - 2.2);
-
-    const label =
-      reason === 'no_stock'
-        ? 'Sin stock'
-        : reason === 'too_expensive'
-          ? 'Muy caro'
-          : 'Mucha espera';
-
-    this.pendingEvents.push({
-      id: uid('evt'),
-      type: 'angry',
-      x: c.x,
-      y: 2.0,
-      z: c.z,
-      label,
-      eventKey: reason,
-    });
-
-    soundEngine.playCustomerUnhappy();
-    this.sendCustomerOut(c, 'leaving_angry');
-  }
-
-  private sendCustomerOut(
-    c: CustomerEntity,
-    state: 'leaving_happy' | 'leaving_angry',
-  ) {
-    const wasInQueue = c.state === 'queuing' || c.state === 'paying';
-    c.state = state;
-    c.reservedCellKey = null;
-    c.stuckTimer = 0;
-    this.setCustomerGoal(
-      c,
-      BAKERY_LAYOUT.entranceDoor.x + (Math.random() - 0.5) * 0.7,
-      BAKERY_LAYOUT.entranceOutside.z,
-      false,
-      undefined,
-      false,
-    );
-    if (wasInQueue) {
-      this.reassignQueueSlots();
     }
   }
 
-  // --- Misiones y Recompensas de Anuncios ---
+  completeLevelDuelWin(): WorldTravelSummary {
+    const fromCode = this.currentCountryCode;
+    const challenge = buildCityChallengeForWorld(this.level, fromCode);
+    this.money += challenge.rewardMoney;
+    this.goldenTickets += challenge.rewardTickets;
 
-  private getMetricValue(m: MissionItem): number {
-    if (m.type === 'daily') {
-      if (m.metric === 'breadSold') {
-        return Math.max(0, this.economy.customersServed - this.dailyBaseStats.breadSold);
+    if (this.level < MAX_CITY_LEVEL) {
+      this.level = Math.min(MAX_CITY_LEVEL, this.level + 1);
+      this.xp = 0;
+      this.syncLevelUnlocks();
+      this.setNotice(
+        `¡DUELO GANADO! Ascendiste al Nivel ${this.level} (+$${challenge.rewardMoney}).`,
+      );
+    } else {
+      // Duelo Final de Nivel 6 ganado: conquista la ciudad y habilita mudanza opcional
+      this.cityMastered = true;
+      this.xp = getXpRequiredForLevel(this.level);
+      if (!this.conqueredCountries.includes(fromCode)) {
+        this.conqueredCountries.push(fromCode);
       }
-      if (m.metric === 'batchesBaked') {
-        return Math.max(0, this.economy.batchesBaked - this.dailyBaseStats.batchesBaked);
-      }
-      if (m.metric === 'flourBought') {
-        return Math.max(0, this.economy.flourPacksBought - this.dailyBaseStats.flourBought);
-      }
-      if (m.metric === 'vipServed') {
-        return Math.max(0, this.economy.vipServed - this.dailyBaseStats.vipServed);
-      }
+      this.setNotice(
+        `¡CIUDAD CONQUISTADA! +$${challenge.rewardMoney} · Ya puedes mudarte a una nueva ciudad cuando quieras.`,
+      );
     }
 
-    switch (m.metric) {
-      case 'breadSold':
-        return this.economy.customersServed;
-      case 'batchesBaked':
-        return this.economy.batchesBaked;
-      case 'upgradesBought':
-        return this.economy.upgradesBought;
-      case 'flourBought':
-        return this.economy.flourPacksBought;
-      case 'vipServed':
-        return this.economy.vipServed;
-      case 'levelReached':
-        return this.level;
-      case 'baguettesSold':
-        return this.products.baguette.totalSold;
-      case 'croissantsSold':
-        return this.products.croissant.totalSold;
-      case 'hogazasSold':
-        return this.products.hogaza.totalSold;
-      case 'shopItemsBought':
-        return this.ownedShopItems.size;
-      case 'ornamentsBought':
-        return SHOP_ITEMS_CATALOG.filter(
-          (item) => item.category === 'ornament' && this.ownedShopItems.has(item.id),
-        ).length;
-      case 'machinesBought':
-        return SHOP_ITEMS_CATALOG.filter(
-          (item) => item.category === 'machine' && this.ownedShopItems.has(item.id),
-        ).length;
-      case 'happyStreak':
-        return this.economy.bestHappyStreak ?? 0;
-    }
-  }
-
-  private getSyncedMissions(): MissionItem[] {
-    const all = [...this.dailyMissions, ...this.storyMissions, ...this.sideMissions];
-    return all.map((m) => ({
-      ...m,
-      progress: m.claimed ? m.target : Math.min(m.target, this.getMetricValue(m)),
-    }));
-  }
-
-  public claimMission(missionId: string): boolean {
-    const targetMission = [
-      ...this.dailyMissions,
-      ...this.storyMissions,
-      ...this.sideMissions,
-    ].find((m) => m.id === missionId);
-    if (!targetMission || targetMission.claimed) return false;
-
-    const currentProgress = this.getMetricValue(targetMission);
-    if (currentProgress < targetMission.target) return false;
-
-    targetMission.claimed = true;
-    targetMission.progress = targetMission.target;
-
-    if (targetMission.rewardMoney > 0) {
-      this.money = Math.round((this.money + targetMission.rewardMoney) * 100) / 100;
-    }
-    if (targetMission.rewardTickets > 0) {
-      this.goldenTickets += targetMission.rewardTickets;
-      this.economy.goldenTicketsEarned += targetMission.rewardTickets;
-    }
-    if (targetMission.rewardXp > 0) {
-      this.addXp(targetMission.rewardXp);
-    }
-
-    soundEngine.playGoldenTicket();
-    this.setNotice('mission_claimed');
-    return true;
-  }
-
-  private getAchievementMetricValue(
-    a: Omit<AchievementItem, 'progress' | 'claimed'>,
-  ): number {
-    switch (a.metric) {
-      case 'breadSold':
-        return this.economy.customersServed;
-      case 'levelReached':
-        return this.level;
-      case 'upgradesBought':
-        return this.economy.upgradesBought;
-      case 'vipServed':
-        return this.economy.vipServed;
-      case 'revenueEarned':
-        return Math.floor(this.economy.totalRevenue);
-    }
-  }
-
-  private getSyncedAchievements(): AchievementItem[] {
-    return ACHIEVEMENTS_CATALOG.map((tpl) => {
-      const claimed = this.claimedAchievements.has(tpl.id);
-      return {
-        ...tpl,
-        claimed,
-        progress: claimed
-          ? tpl.target
-          : Math.min(tpl.target, this.getAchievementMetricValue(tpl)),
-      };
-    });
-  }
-
-  public claimAchievement(achievementId: string): boolean {
-    const tpl = ACHIEVEMENTS_CATALOG.find((a) => a.id === achievementId);
-    if (!tpl || this.claimedAchievements.has(achievementId)) return false;
-
-    const currentProgress = this.getAchievementMetricValue(tpl);
-    if (currentProgress < tpl.target) return false;
-
-    this.claimedAchievements.add(achievementId);
-
-    if (tpl.rewardMoney > 0) {
-      this.money = Math.round((this.money + tpl.rewardMoney) * 100) / 100;
-    }
-    if (tpl.rewardTickets > 0) {
-      this.goldenTickets += tpl.rewardTickets;
-      this.economy.goldenTicketsEarned += tpl.rewardTickets;
-    }
-    if (tpl.rewardXp > 0) {
-      this.addXp(tpl.rewardXp);
-    }
-
-    soundEngine.playGoldenTicket();
-    this.setNotice('achievement_claimed', { achievementId });
-    return true;
-  }
-
-  public grantAdReward(
-    type: AdRewardType,
-    grantedTickets?: number,
-  ): { ticketsGranted: number } {
-    // Cada anuncio recompensado completado otorga únicamente los Tickets configurados
-    // tras aplicar el factor de reparto del 50% (3 a 5 Tickets).
-    const { min, max } = getNetAdTicketsRange();
-    const tickets =
-      typeof grantedTickets === 'number' && Number.isFinite(grantedTickets)
-        ? Math.max(min, Math.min(max, Math.round(grantedTickets)))
-        : rollNetAdTicketsReward();
-    this.goldenTickets += tickets;
-    this.economy.goldenTicketsEarned += tickets;
-
-    if (type === 'double_revenue') {
-      const seconds = getNetAdDoubleRevenueSeconds();
-      this.activeBoosts.doubleRevenue += seconds;
-      soundEngine.playUpgrade();
-      this.setNotice('ad_double_rev', { seconds, tickets });
-      return { ticketsGranted: tickets };
-    } else if (type === 'free_tickets') {
-      soundEngine.playGoldenTicket();
-      this.setNotice('ad_free_tickets', { tickets });
-      return { ticketsGranted: tickets };
-    } else if (type === 'offline_double') {
-      soundEngine.playGoldenTicket();
-      return { ticketsGranted: tickets };
-    }
-    return { ticketsGranted: tickets };
-  }
-
-  public deductTicketsForPayout(tickets: number): boolean {
-    const safeTickets = Math.floor(Number(tickets));
-    if (
-      !Number.isFinite(safeTickets) ||
-      safeTickets < REWARD_ECONOMY_CONFIG.MIN_PAYPAL_WITHDRAWAL_TICKETS ||
-      safeTickets > this.goldenTickets
-    ) {
-      return false;
-    }
-    this.goldenTickets -= safeTickets;
-    soundEngine.playGoldenTicket();
-    this.setNotice('paypal_payout_submitted', { tickets: safeTickets });
-    return true;
-  }
-
-  public creditReferralTickets(count: number): void {
-    const whole = Math.floor(count);
-    if (whole <= 0) return;
-    this.goldenTickets += whole;
-    this.economy.goldenTicketsEarned += whole;
-    soundEngine.playGoldenTicket();
-    this.setNotice('referral_tickets_credited', { tickets: whole });
-  }
-
-  public claimOfflineEarnings(amount: number, doubled: boolean): number {
-    const multiplier = doubled ? getNetOfflineAdMultiplier() : 1;
-    const finalAmount = Math.round(amount * multiplier * 100) / 100;
-    this.money = Math.round((this.money + finalAmount) * 100) / 100;
-    this.economy.totalRevenue = Math.round((this.economy.totalRevenue + finalAmount) * 100) / 100;
-    soundEngine.playCashRegister();
-    this.setNotice(doubled ? 'offline_doubled' : 'offline_claimed', {
-      amount: finalAmount.toFixed(2),
-    });
-    return finalAmount;
-  }
-
-  public claimDailyStreakReward(day: number, money: number, tickets: number): void {
-    this.money = Math.round((this.money + money) * 100) / 100;
-    this.goldenTickets += tickets;
-    this.economy.goldenTicketsEarned += tickets;
-    soundEngine.playGoldenTicket();
-    this.setNotice('daily_streak_claimed', {
-      day,
-      money,
-      tickets,
-    });
-  }
-
-  // --- Persistencia (localStorage) ---
-
-  public exportSaveState(): BakerySaveData {
     return {
-      version: 1,
+      fromCountryCode: fromCode,
+      toCountryCode: fromCode,
+      newLevel: this.level,
+      rewardMoney: challenge.rewardMoney,
+      rewardTickets: challenge.rewardTickets,
+      conqueredCount: this.conqueredCountries.length,
+      unlockedNames: [challenge.cityName],
+      unlockedNamesEn: [challenge.cityName],
+    };
+  }
+
+  completeLevelDuelLoss(): void {
+    this.setNotice('¡Duelo perdido! Tu dinero y panadería siguen intactos; reintenta cuando quieras.');
+  }
+
+  getOperatingCostPerCycle(): number {
+    return 15 + this.expansionLevel * 5 + this.hiredStaff.length * 3;
+  }
+
+  private updateDailyFeaturedProduct(): void {
+    const prods = this.getOrderableProductIds();
+    if (prods.length > 0) {
+      this.dailyFeaturedProductId = prods[Math.floor(Math.random() * prods.length)];
+    } else {
+      this.dailyFeaturedProductId = 'baguette';
+    }
+  }
+
+  // ==========================================
+  // SERIALIZACIÓN & SNAPSHOT
+  // ==========================================
+
+  exportSaveState(): BakerySaveData {
+    this.saveCurrentCityState();
+    const placed: Partial<Record<MovableObjectId, PlacedItemTransform>> = {};
+    for (const [id, tf] of this.placedObjects.entries()) {
+      placed[id] = { ...tf };
+    }
+
+    return {
+      version: 4,
       lastSavedAt: Date.now(),
-      isOpen: this.isOpen,
-      money: this.money,
-      goldenTickets: this.goldenTickets,
+      bakeryName: this.bakeryName,
+      currentCountryCode: this.currentCountryCode,
+      visitedCountries: [...this.visitedCountries],
+      conqueredCountries: [...this.conqueredCountries],
+      seenUnlockedCountries: [...this.seenUnlockedCountries],
+      cityMastered: this.cityMastered,
       level: this.level,
       xp: this.xp,
+      money: this.money,
+      goldenTickets: this.goldenTickets,
       flourKg: this.flourKg,
       maxFlourKg: this.maxFlourKg,
-      popularity: this.popularity,
+      popularity: Math.round(Math.max(0, Math.min(100, this.popularity))),
+      bakeryRating: Math.round(Math.max(1, Math.min(5, this.bakeryRating)) * 100) / 100,
+      isOpen: this.isOpen,
+      expansionLevel: this.expansionLevel,
+      patioLeftUnlocked: this.patioLeftUnlocked,
+      patioRightUnlocked: this.patioRightUnlocked,
+      parkingUnlocked: this.parkingUnlocked,
+      wallColorId: this.wallColorId,
+      unlockedWallColors: Array.from(this.unlockedWallColors),
       upgrades: { ...this.upgrades },
       unlockedRewards: Array.from(this.unlockedRewards),
       ownedShopItems: Array.from(this.ownedShopItems),
-      placedItems: { ...this.placedItems },
-      activeBoosts: { ...this.activeBoosts },
-      products: this.cloneProducts(),
+      storedShopItems: [...this.storedShopItems],
+      storedMovableObjects: [...this.storedMovableObjects],
+      placedObjects: JSON.parse(JSON.stringify(placed)),
+      cityItemLevels: JSON.parse(JSON.stringify(this.cityItemLevels)),
+      cityLayouts: JSON.parse(JSON.stringify(this.cityLayouts)),
+      layoutPresets: JSON.parse(JSON.stringify(this.layoutPresets)),
+      activeLayoutPreset: this.activeLayoutPreset,
+      products: JSON.parse(JSON.stringify(this.products)),
       economy: { ...this.economy },
-      storyMissions: this.getSyncedMissions().filter((m) => m.type === 'story'),
-      dailyMissions: this.getSyncedMissions().filter((m) => m.type === 'daily'),
-      sideMissions: this.getSyncedMissions().filter((m) => m.type === 'side'),
-      claimedAchievements: Array.from(this.claimedAchievements),
-      currentCountryCode: this.currentCountryCode,
-      visitedCountries: [...this.visitedCountries],
-      conqueredCountries: [...this.conqueredCountries],
-      dailyBaseStats: { ...this.dailyBaseStats },
+      storyMissions: JSON.parse(JSON.stringify(this.storyMissions)),
+      dailyMissions: JSON.parse(JSON.stringify(this.dailyMissions)),
+      sideMissions: JSON.parse(JSON.stringify(this.sideMissions)),
+      claimedAchievements: this.achievements.filter((a) => a.claimed).map((a) => a.id),
+      activeBoosts: { ...this.activeBoosts },
+      dailyFeaturedProductId: this.dailyFeaturedProductId,
+      activeTakeawayOrder: this.activeTakeawayOrder ? { ...this.activeTakeawayOrder } : null,
+      cateringOrder: this.cateringOrder
+        ? {
+            ...this.cateringOrder,
+            items: this.cateringOrder.items.map((it) => ({ ...it })),
+          }
+        : null,
+      hiredStaff: JSON.parse(JSON.stringify(this.hiredStaff)),
+      securityUpgrades: { ...this.securityUpgrades },
+      clockSeconds: this.clockSeconds,
+      dayNumber: this.dayNumber,
+      dailyBaseStats: {
+        breadSold: this.economy.customersServed,
+        batchesBaked: this.economy.batchesBaked,
+        flourBought: this.economy.flourPacksBought,
+        vipServed: this.economy.vipServed,
+      },
     };
   }
 
-  public importSaveState(data: BakerySaveData): void {
-    this.isOpen = Boolean(data.isOpen);
-    this.money = Math.max(0, Number(data.money) || 0);
-    this.goldenTickets = Math.max(0, Math.floor(Number(data.goldenTickets) || 0));
-    this.level = Math.max(1, Math.floor(Number(data.level) || 1));
-    this.xp = Math.max(0, Math.floor(Number(data.xp) || 0));
-    this.flourKg = Math.max(0, Number(data.flourKg) || 0);
-    this.maxFlourKg = Math.max(80, Number(data.maxFlourKg) || 80);
-    this.popularity = Math.max(5, Math.min(100, Number(data.popularity) || 56));
+  importSaveState(data: BakerySaveData): void {
+    if (!data) return;
+    if (typeof data.bakeryName === 'string' && data.bakeryName.trim()) {
+      this.bakeryName = data.bakeryName;
+    }
+    if (typeof data.currentCountryCode === 'string' && data.currentCountryCode) {
+      this.currentCountryCode = data.currentCountryCode;
+    }
+    if (Array.isArray(data.visitedCountries) && data.visitedCountries.length > 0) {
+      this.visitedCountries = [...data.visitedCountries];
+    }
+    if (Array.isArray(data.conqueredCountries)) {
+      this.conqueredCountries = [...data.conqueredCountries];
+    }
+    if (Array.isArray(data.seenUnlockedCountries) && data.seenUnlockedCountries.length > 0) {
+      this.seenUnlockedCountries = [...data.seenUnlockedCountries];
+    }
+    if (typeof data.level === 'number' && Number.isFinite(data.level)) {
+      this.level = Math.max(1, Math.floor(data.level));
+    }
+    if (typeof data.cityMastered === 'boolean') {
+      this.cityMastered = data.cityMastered;
+    } else {
+      this.cityMastered =
+        this.level >= MAX_CITY_LEVEL && this.conqueredCountries.includes(this.currentCountryCode);
+    }
+    if (typeof data.xp === 'number' && Number.isFinite(data.xp)) {
+      this.xp = Math.max(0, Math.floor(data.xp));
+    }
+    if (typeof data.money === 'number' && Number.isFinite(data.money)) {
+      this.money = Math.max(0, Math.round(data.money * 100) / 100);
+    }
+    if (typeof data.goldenTickets === 'number' && Number.isFinite(data.goldenTickets)) {
+      this.goldenTickets = Math.max(0, Math.floor(data.goldenTickets));
+    }
+    if (typeof data.flourKg === 'number' && Number.isFinite(data.flourKg)) {
+      this.flourKg = Math.max(0, Math.round(data.flourKg));
+    }
+    if (typeof data.maxFlourKg === 'number' && Number.isFinite(data.maxFlourKg)) {
+      this.maxFlourKg = Math.max(20, Math.round(data.maxFlourKg));
+    }
+    if (typeof data.popularity === 'number' && Number.isFinite(data.popularity)) {
+      this.popularity = Math.max(0, Math.min(100, Math.round(data.popularity)));
+    }
+    if (typeof data.bakeryRating === 'number' && Number.isFinite(data.bakeryRating)) {
+      this.bakeryRating = Math.max(1, Math.min(5, Math.round(data.bakeryRating * 100) / 100));
+    }
+    if (typeof data.isOpen === 'boolean') this.isOpen = data.isOpen;
+    if (typeof data.expansionLevel === 'number' && Number.isFinite(data.expansionLevel)) {
+      this.expansionLevel = Math.max(0, Math.min(MAX_EXPANSION_LEVEL, Math.floor(data.expansionLevel)));
+    }
+    if (typeof data.patioLeftUnlocked === 'boolean') this.patioLeftUnlocked = data.patioLeftUnlocked;
+    if (typeof data.patioRightUnlocked === 'boolean') this.patioRightUnlocked = data.patioRightUnlocked;
+    if (typeof data.parkingUnlocked === 'boolean') this.parkingUnlocked = data.parkingUnlocked;
+    if (data.wallColorId) this.wallColorId = data.wallColorId;
+    if (Array.isArray(data.unlockedWallColors)) {
+      this.unlockedWallColors = new Set(['cream_vanilla', ...data.unlockedWallColors]);
+    }
+    if (data.upgrades && typeof data.upgrades === 'object') {
+      Object.assign(this.upgrades, data.upgrades);
+    }
+    if (Array.isArray(data.unlockedRewards)) {
+      this.unlockedRewards = new Set(data.unlockedRewards);
+    }
+    if (Array.isArray(data.ownedShopItems)) {
+      this.ownedShopItems = new Set(data.ownedShopItems);
+    }
+    if (Array.isArray(data.storedShopItems)) {
+      this.storedShopItems = [...data.storedShopItems];
+    }
+    if (Array.isArray(data.storedMovableObjects)) {
+      this.storedMovableObjects = [...data.storedMovableObjects];
+    }
+    if (data.cityItemLevels && typeof data.cityItemLevels === 'object') {
+      this.cityItemLevels = JSON.parse(JSON.stringify(data.cityItemLevels));
+    }
+    if (data.cityLayouts && typeof data.cityLayouts === 'object') {
+      this.cityLayouts = JSON.parse(JSON.stringify(data.cityLayouts));
+    }
+    if (data.layoutPresets && typeof data.layoutPresets === 'object') {
+      this.layoutPresets = JSON.parse(JSON.stringify(data.layoutPresets));
+    }
+    if (data.activeLayoutPreset !== undefined) {
+      this.activeLayoutPreset = data.activeLayoutPreset ?? null;
+    }
 
-    if (data.upgrades) {
-      this.upgrades = { ...this.upgrades, ...data.upgrades };
+    if (data.economy && typeof data.economy === 'object') {
+      Object.assign(this.economy, data.economy);
     }
-    this.staff.bakerActive = this.upgrades.bakerAssistant > 0;
-    this.staff.cashierActive = this.upgrades.cashierBot > 0;
-
-    this.unlockedRewards = new Set(data.unlockedRewards ?? []);
-    this.ownedShopItems = new Set(data.ownedShopItems ?? []);
-    this.placedItems = {};
-    const metrics = getBakeryExpansionMetrics(this.level);
-    if (data.placedItems && typeof data.placedItems === 'object') {
-      for (const id of this.ownedShopItems) {
-        const raw = data.placedItems[id];
-        if (
-          raw &&
-          Number.isFinite(raw.gx) &&
-          Number.isFinite(raw.gz)
-        ) {
-          const gx = Math.max(metrics.minGx, Math.min(metrics.maxGx, Math.round(raw.gx)));
-          const gz = Math.max(metrics.minGz, Math.min(metrics.maxGz, Math.round(raw.gz)));
-          const rotSteps = ((Math.round(Number(raw.rotSteps) || 0) % 4) + 4) % 4;
-          if (this.canPlaceItemAt(gx, gz, id)) {
-            this.placedItems[id] = { gx, gz, rotSteps };
-          }
-        }
-      }
+    if (data.activeBoosts && typeof data.activeBoosts === 'object') {
+      Object.assign(this.activeBoosts, data.activeBoosts);
     }
-    // Retrocompatibilidad: asignar celdas libres sin bloquear pasillo a objetos comprados sin coordenadas válidas
-    for (const id of this.ownedShopItems) {
-      if (!this.placedItems[id]) {
-        this.placedItems[id] = this.findFreeGridCell(DEFAULT_SHOP_ITEM_PLACEMENTS[id], id);
-      }
+    if (data.dailyFeaturedProductId && this.products[data.dailyFeaturedProductId]) {
+      this.dailyFeaturedProductId = data.dailyFeaturedProductId;
     }
-    this.placementVersion += 1;
-    this.recalculateAllCustomerRoutes();
-    if (data.activeBoosts) {
-      this.activeBoosts = {
-        doubleRevenue: Math.max(0, data.activeBoosts.doubleRevenue || 0),
-        turboOven: Math.max(0, data.activeBoosts.turboOven || 0),
-        vipMagnet: Math.max(0, data.activeBoosts.vipMagnet || 0),
-      };
-    }
-
-    if (data.products) {
-      (Object.keys(PRODUCTS_CATALOG) as ProductId[]).forEach((pid) => {
-        if (data.products[pid]) {
-          this.products[pid] = {
-            ...this.products[pid],
-            ...data.products[pid],
-          };
-        }
-        const cfg = PRODUCTS_CATALOG[pid];
-        if (cfg.unlockLevel && cfg.unlockLevel <= this.level && pid !== 'tarta') {
-          this.products[pid].unlocked = true;
-        }
-      });
-      if (this.upgrades.tartaRecipe > 0) {
-        this.products.tarta.unlocked = true;
-      }
-    }
-
-    if (data.economy) {
-      this.economy = {
-        ...this.economy,
-        ...data.economy,
-        currentHappyStreak: Number(data.economy.currentHappyStreak) || 0,
-        bestHappyStreak: Number(data.economy.bestHappyStreak) || 0,
-      };
-    }
-
     if (Array.isArray(data.storyMissions) && data.storyMissions.length > 0) {
-      const savedMap = new Map(data.storyMissions.map((m) => [m.id, m]));
-      this.storyMissions = STORY_MISSIONS_TEMPLATES.map((tpl) => {
-        const prev = savedMap.get(tpl.id);
-        return {
-          ...tpl,
-          progress: prev ? prev.progress : 0,
-          claimed: prev ? Boolean(prev.claimed) : false,
-        };
-      });
+      this.storyMissions = JSON.parse(JSON.stringify(data.storyMissions));
     }
-
-    if (Array.isArray(data.sideMissions) && data.sideMissions.length > 0) {
-      const savedSideMap = new Map(data.sideMissions.map((m) => [m.id, m]));
-      this.sideMissions = SIDE_MISSIONS_TEMPLATES.map((tpl) => {
-        const prev = savedSideMap.get(tpl.id);
-        return {
-          ...tpl,
-          progress: prev ? prev.progress : 0,
-          claimed: prev ? Boolean(prev.claimed) : false,
-        };
-      });
-    }
-
     if (Array.isArray(data.dailyMissions) && data.dailyMissions.length > 0) {
-      this.dailyMissions = data.dailyMissions.map((m) => ({ ...m }));
+      this.dailyMissions = JSON.parse(JSON.stringify(data.dailyMissions));
+    } else if (this.dailyMissions.length === 0) {
+      this.initDailyMissionsForDay(this.dayNumber);
     }
-
-    if (data.dailyBaseStats) {
-      this.dailyBaseStats = { ...this.dailyBaseStats, ...data.dailyBaseStats };
+    if (Array.isArray(data.sideMissions) && data.sideMissions.length > 0) {
+      this.sideMissions = JSON.parse(JSON.stringify(data.sideMissions));
     }
-
-    this.claimedAchievements = new Set(data.claimedAchievements ?? []);
-    const loadedCountry = getWorldCityByCode(
-      typeof data.currentCountryCode === 'string'
-        ? data.currentCountryCode
-        : STARTING_COUNTRY_CODE,
-    ).code;
-    this.currentCountryCode = loadedCountry;
-
-    const loadedVisited = Array.isArray(data.visitedCountries)
-      ? Array.from(new Set(data.visitedCountries.map((c) => getWorldCityByCode(c).code)))
-      : [loadedCountry];
-    if (!loadedVisited.includes(loadedCountry)) {
-      loadedVisited.push(loadedCountry);
-    }
-    this.visitedCountries = loadedVisited;
-
-    this.conqueredCountries = Array.isArray(data.conqueredCountries)
-      ? Array.from(new Set(data.conqueredCountries.map((c) => getWorldCityByCode(c).code)))
-      : [];
-
-    // Retrocompatibilidad: desbloquear recetas de países ya conquistados o visitados tras mudarse
-    const unlockedByWorld = new Set<string>(this.conqueredCountries);
-    this.visitedCountries.forEach((code) => {
-      if (code !== STARTING_COUNTRY_CODE || this.conqueredCountries.includes(STARTING_COUNTRY_CODE)) {
-        unlockedByWorld.add(code);
+    if (Array.isArray(data.claimedAchievements)) {
+      const claimedSet = new Set(data.claimedAchievements);
+      for (let i = 0; i < this.achievements.length; i++) {
+        if (claimedSet.has(this.achievements[i].id)) {
+          this.achievements[i].claimed = true;
+        }
       }
-    });
-    unlockedByWorld.forEach((code) => {
-      const rid = getCountryRecipeId(code);
-      if (this.products[rid]) {
-        this.products[rid].unlocked = true;
+    }
+    if (Array.isArray(data.hiredStaff)) {
+      this.hiredStaff = JSON.parse(JSON.stringify(data.hiredStaff));
+    }
+    if (data.securityUpgrades && typeof data.securityUpgrades === 'object') {
+      Object.assign(this.securityUpgrades, data.securityUpgrades);
+    }
+    if (typeof data.clockSeconds === 'number' && Number.isFinite(data.clockSeconds)) {
+      this.clockSeconds = Math.max(0, data.clockSeconds % 360);
+    }
+    if (typeof data.dayNumber === 'number' && Number.isFinite(data.dayNumber)) {
+      this.dayNumber = Math.max(1, Math.floor(data.dayNumber));
+      this.economy.dayNumber = this.dayNumber;
+    } else if (typeof this.economy.dayNumber === 'number' && this.economy.dayNumber >= 1) {
+      this.dayNumber = Math.floor(this.economy.dayNumber);
+    }
+
+    if (data.placedObjects && Object.keys(data.placedObjects).length > 0) {
+      this.placedObjects.clear();
+      for (const [id, tf] of Object.entries(data.placedObjects)) {
+        if (tf) this.placedObjects.set(id as MovableObjectId, tf);
       }
-    });
+    }
 
-    this.duelReady = this.xp >= this.getXpToNextLevel(this.level);
+    if (data.products && typeof data.products === 'object') {
+      for (const [pid, st] of Object.entries(data.products)) {
+        if (st && this.products[pid as ProductId]) {
+          Object.assign(this.products[pid as ProductId], st);
+        }
+      }
+    }
 
-    this.setNotice('save_loaded');
+    if (data.cateringOrder) {
+      this.cateringOrder = {
+        ...data.cateringOrder,
+        items: Array.isArray(data.cateringOrder.items)
+          ? data.cateringOrder.items.map((it) => ({ ...it }))
+          : [],
+      };
+    } else {
+      this.cateringOrder = null;
+    }
+
+    if (data.activeTakeawayOrder) {
+      this.activeTakeawayOrder = { ...data.activeTakeawayOrder };
+    }
+
+    this.ensureStarterArtisanEquipment();
+    this.syncStaffVisuals();
+    this.syncUnlockedCoreObjects();
+    this.syncLevelUnlocks();
+    this.syncMissionsProgress();
+    this.placementVersion++;
   }
 
-  // --- Snapshot ligero para el HUD de React ---
+  getSnapshot(): BakerySnapshot {
+    this.syncMissionsProgress();
+    const placedItems: Partial<Record<ShopItemId, PlacedItemTransform>> = {};
+    const placedObjects: Partial<Record<MovableObjectId, PlacedItemTransform>> = {};
+    for (const [id, tf] of this.placedObjects.entries()) {
+      placedObjects[id] = tf;
+      if (isShopItemId(id)) placedItems[id] = tf;
+    }
 
-  public getSnapshot(): BakerySnapshot {
-    const missions = this.getSyncedMissions();
-    const claimableMissionCount = missions.filter(
-      (m) => !m.claimed && m.progress >= m.target,
-    ).length;
-    const achievements = this.getSyncedAchievements();
-    const claimableAchievementCount = achievements.filter(
-      (a) => !a.claimed && a.progress >= a.target,
-    ).length;
+    const cityChallenge = buildCityChallengeForWorld(this.level, this.currentCountryCode);
+    const unlockedCountries = getUnlockedCitiesForLevel(this.level).map((c) => c.code);
+    const unseenUnlockedCountries = unlockedCountries.filter(
+      (c) => !this.seenUnlockedCountries.includes(c),
+    );
+
+    const safePop = Math.max(0, Math.min(100, Math.round(this.popularity)));
+    const safeXp = Math.max(0, Math.floor(this.xp));
+    const safeFlour = Math.max(0, Math.round(this.flourKg));
+    const safeMaxFlour = Math.max(20, Math.round(this.maxFlourKg));
 
     return {
+      bakeryName: this.bakeryName,
+      expansionLevel: this.expansionLevel,
+      maxExpansionLevel: MAX_EXPANSION_LEVEL,
+      patioLeftUnlocked: this.patioLeftUnlocked,
+      patioRightUnlocked: this.patioRightUnlocked,
+      parkingUnlocked: this.parkingUnlocked,
+      activeDeliveryCount: this.deliveryRiders.length,
+      wallColorId: this.wallColorId,
+      unlockedWallColors: Array.from(this.unlockedWallColors),
       isOpen: this.isOpen,
       speed: this.speed,
-      money: this.money,
-      goldenTickets: this.goldenTickets,
-      level: this.level,
-      xp: this.xp,
-      xpToNext: this.getXpToNextLevel(this.level),
-      duelReady: this.duelReady,
+      money: Math.round(this.money * 100) / 100,
+      goldenTickets: Math.max(0, Math.floor(this.goldenTickets)),
+      level: Math.max(1, Math.floor(this.level)),
+      xp: safeXp,
+      xpToNext: getXpRequiredForLevel(this.level),
+      duelReady:
+        this.level <= MAX_CITY_LEVEL &&
+        !this.cityMastered &&
+        safeXp >= getXpRequiredForLevel(this.level),
       duelTriggerNonce: this.duelTriggerNonce,
-      cityChallenge: buildCityChallengeForWorld(this.level, this.currentCountryCode),
+      cityChallenge,
       currentCountryCode: this.currentCountryCode,
       visitedCountries: [...this.visitedCountries],
       conqueredCountries: [...this.conqueredCountries],
-      flourKg: this.flourKg,
-      maxFlourKg: this.maxFlourKg,
-      popularity: Math.round(this.popularity),
-      ovenLevel: this.upgrades.ovenSpeed,
+      unlockedCountries,
+      unseenUnlockedCountries,
+      prestigeBonusPct: this.getPrestigeBonusPct(),
+      canRelocateCity: this.canRelocateCity(),
+      cityMastered: this.cityMastered,
+      flourKg: safeFlour,
+      maxFlourKg: safeMaxFlour,
+      popularity: safePop,
+      bakeryRating: Math.round(Math.max(1, Math.min(5, this.bakeryRating)) * 100) / 100,
+      ovenLevel: this.upgrades.ovenSpeed + 1,
       maxOvenSlots: this.getMaxOvenSlots(),
-      displayLevel: this.upgrades.displayCapacity,
+      displayLevel: this.upgrades.displayCapacity + 1,
       maxStockPerProduct: this.getMaxStockPerProduct(),
       upgrades: { ...this.upgrades },
       unlockedRewards: Array.from(this.unlockedRewards),
       ownedShopItems: Array.from(this.ownedShopItems),
-      placedItems: { ...this.placedItems },
+      storedShopItems: [...this.storedShopItems],
+      storedMovableObjects: [...this.storedMovableObjects],
+      cityItemLevels: this.cityItemLevels,
+      placedItems,
+      placedObjects,
+      layoutPresets: this.layoutPresets,
+      activeLayoutPreset: this.activeLayoutPreset,
       activeBoosts: { ...this.activeBoosts },
-      missions,
-      claimableMissionCount,
-      achievements,
-      claimableAchievementCount,
-      products: this.cloneProducts(),
-      activeBatches: this.activeBatches.map((b) => ({ ...b })),
+      missions: [
+        ...this.dailyMissions.filter((m) => this.isMissionEligibleForCurrentLevel(m)),
+        ...this.sideMissions.filter((m) => this.isMissionEligibleForCurrentLevel(m)),
+        ...this.storyMissions.filter((m) => this.isMissionEligibleForCurrentLevel(m)),
+      ],
+      claimableMissionCount: [
+        ...this.dailyMissions,
+        ...this.sideMissions,
+        ...this.storyMissions,
+      ].filter(
+        (m) => this.isMissionEligibleForCurrentLevel(m) && !m.claimed && m.progress >= m.target,
+      ).length,
+      achievements: [...this.achievements],
+      claimableAchievementCount: this.achievements.filter((a) => !a.claimed && a.progress >= a.target).length,
+      products: { ...this.products },
+      activeBatches: [...this.activeBatches],
       economy: { ...this.economy },
       customerCount: this.customers.length,
-      queueLength: this.customers.filter(
-        (c) => c.state === 'queuing' || c.state === 'paying',
-      ).length,
+      queueLength: this.customers.filter((c) => c.state === 'queuing').length,
+      comboStreak: this.comboStreak,
+      comboMultiplier: this.comboMultiplier,
+      rushHourActive: this.rushHourActive,
+      rushHourRemaining: this.rushHourRemaining,
+      rushHourDuration: this.rushHourDuration,
+      rushHourNonce: this.rushHourNonce,
+      sessionMissions: [...this.sessionMissions],
+      dailyFeaturedProductId: this.dailyFeaturedProductId,
+      activeTakeawayOrder: this.activeTakeawayOrder,
+      cateringOrder: this.cateringOrder,
+      lastVipReview: this.lastVipReview,
+      vipReviewNonce: this.vipReviewNonce,
       lastNotice: this.lastNotice,
       lastNoticeSpec: this.lastNoticeSpec,
+      clockTimeStr: this.getClockTimeStr(),
+      inGameHour: this.getInGameHour(),
+      timeOfDay: this.getTimeOfDay(),
+      dayNumber: this.dayNumber,
+      lastDaySummary: this.lastDaySummary,
+      lastDaySummaryNonce: this.lastDaySummaryNonce,
+      hiredStaff: [...this.hiredStaff],
+      securityUpgrades: { ...this.securityUpgrades },
+      activeThief: this.activeThief ? { ...this.activeThief } : null,
+      waitingCounterCount: this.customers.filter((c) => c.state === 'paying').length,
+      hasBakerStaff: this.hasBakerStaff(),
+      hasCashierStaff: this.hasCashierStaff(),
+      hasGuardStaff: this.hasGuardStaff(),
     };
   }
 }

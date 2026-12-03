@@ -83,8 +83,16 @@ export interface LoginCredentials {
   password: string;
 }
 
+export interface LastProfileHint {
+  displayName: string;
+  contact?: string;
+  isGuest: boolean;
+  provider: AuthProviderId;
+}
+
 export const USERS_DIRECTORY_KEY = 'bakery_users';
 export const ACTIVE_USER_KEY = 'bakery_active_user';
+const LAST_PROFILE_KEY = 'bakery_last_profile';
 const LEGACY_SESSION_KEY = 'boulangerie_sol_session_v1';
 const INTRO_SEEN_KEY_PREFIX = 'bakery_intro_seen_';
 
@@ -171,6 +179,7 @@ function getIntroKey(accountId?: string | null): string {
 
 export interface IAuthAdapter {
   getSession(): AuthUser | null;
+  getLastProfileHint(): LastProfileHint | null;
   getRegisteredUsers(): StoredBakeryUser[];
   findUserByReferralCode(code: string): StoredBakeryUser | null;
   registerAccount(creds: RegisterCredentials): AuthUser;
@@ -369,9 +378,35 @@ class LocalDirectoryAuthAdapter implements IAuthAdapter {
     }
   }
 
+  public getLastProfileHint(): LastProfileHint | null {
+    try {
+      const raw = localStorage.getItem(LAST_PROFILE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<LastProfileHint>;
+      if (!parsed || typeof parsed.displayName !== 'string' || !parsed.displayName.trim()) {
+        return null;
+      }
+      return {
+        displayName: parsed.displayName.trim(),
+        contact: typeof parsed.contact === 'string' ? parsed.contact : undefined,
+        isGuest: Boolean(parsed.isGuest),
+        provider: (parsed.provider ?? (parsed.isGuest ? 'guest' : 'email')) as AuthProviderId,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   private saveSession(user: AuthUser): AuthUser {
     try {
       localStorage.setItem(ACTIVE_USER_KEY, JSON.stringify(user));
+      const hint: LastProfileHint = {
+        displayName: user.displayName,
+        contact: user.contact,
+        isGuest: user.isGuest,
+        provider: user.provider,
+      };
+      localStorage.setItem(LAST_PROFILE_KEY, JSON.stringify(hint));
       localStorage.removeItem(LEGACY_SESSION_KEY);
     } catch {
       // Ignorar errores de cuota de almacenamiento

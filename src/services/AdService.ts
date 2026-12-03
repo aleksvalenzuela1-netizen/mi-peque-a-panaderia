@@ -14,6 +14,7 @@
 import { Capacitor, PluginListenerHandle } from '@capacitor/core';
 import { AdMob, RewardAdPluginEvents } from '@capacitor-community/admob';
 import { AdRewardType } from '../types/bakery';
+import { AdManager, WebAdLiveSource } from './AdManager';
 import {
   getNetAdTicketsRange,
   REWARD_ECONOMY_CONFIG,
@@ -97,16 +98,17 @@ export interface AdPlacementConfig {
 }
 
 const ticketRange = getNetAdTicketsRange();
+const SIMULATED_AD_DURATION_SECONDS = AdManager.getSimulatedDurationSeconds();
 
 export const AD_PLACEMENTS: Record<AdRewardType, AdPlacementConfig> = {
   double_revenue: {
     id: 'double_revenue',
     adUnitId: REWARDED_AD_UNIT_ID,
-    title: 'Duplicar Ganancias (2× €)',
+    title: 'Duplicar Ganancias (2× $)',
     sponsorName: 'Molinos del Valle Dorado',
     sponsorTagline: 'Harina artesanal molida en piedra para panaderías exigentes.',
     rewardSummary: `2× ganancias por ventas (2 min) + ${ticketRange.min} a ${ticketRange.max} Tickets`,
-    durationSeconds: 5,
+    durationSeconds: SIMULATED_AD_DURATION_SECONDS,
   },
   free_tickets: {
     id: 'free_tickets',
@@ -115,7 +117,7 @@ export const AD_PLACEMENTS: Record<AdRewardType, AdPlacementConfig> = {
     sponsorName: 'Hornos Imperiales Sol',
     sponsorTagline: 'Calor envolvente y cocción uniforme para tu negocio.',
     rewardSummary: `+${ticketRange.min} a +${ticketRange.max} Tickets al instante (10,000 = $1.50 USD)`,
-    durationSeconds: 5,
+    durationSeconds: SIMULATED_AD_DURATION_SECONDS,
   },
   offline_double: {
     id: 'offline_double',
@@ -124,7 +126,34 @@ export const AD_PLACEMENTS: Record<AdRewardType, AdPlacementConfig> = {
     sponsorName: 'Café & Granos del Sur',
     sponsorTagline: 'El mejor acompañante para el pan recién salido del horno.',
     rewardSummary: `Duplica (×2) ganancias offline + ${ticketRange.min} a ${ticketRange.max} Tickets`,
-    durationSeconds: 5,
+    durationSeconds: SIMULATED_AD_DURATION_SECONDS,
+  },
+  session_mission_double: {
+    id: 'session_mission_double',
+    adUnitId: REWARDED_AD_UNIT_ID,
+    title: 'Duplicar Recompensa de Misión (×2)',
+    sponsorName: 'Escuela Maestra de Panadería',
+    sponsorTagline: 'Premiamos tu agilidad y buen ritmo en cada jornada.',
+    rewardSummary: `Duplica (×2) la recompensa de tu misión + ${ticketRange.min} a ${ticketRange.max} Tickets`,
+    durationSeconds: SIMULATED_AD_DURATION_SECONDS,
+  },
+  bonus_flour: {
+    id: 'bonus_flour',
+    adUnitId: REWARDED_AD_UNIT_ID,
+    title: 'Harina Artesanal Gratis (+20 kg)',
+    sponsorName: 'Molinos del Valle Dorado',
+    sponsorTagline: 'Saco extra de harina fina para que nunca se detengan tus hornos.',
+    rewardSummary: `+20 kg de harina al instante + ${ticketRange.min} a ${ticketRange.max} Tickets`,
+    durationSeconds: SIMULATED_AD_DURATION_SECONDS,
+  },
+  duel_retry: {
+    id: 'duel_retry',
+    adUnitId: REWARDED_AD_UNIT_ID,
+    title: 'Revancha Rápida de Duelo',
+    sponsorName: 'Copa Maestra Panadera',
+    sponsorTagline: 'Vuelve al duelo culinario con energía renovada y tickets extra.',
+    rewardSummary: `Reintento inmediato del duelo + ${ticketRange.min} a ${ticketRange.max} Tickets`,
+    durationSeconds: SIMULATED_AD_DURATION_SECONDS,
   },
 };
 
@@ -132,6 +161,8 @@ export interface WebAdRequest {
   sessionId: number;
   rewardType: AdRewardType;
 }
+
+export type RewardedAdSource = 'native_admob' | WebAdLiveSource;
 
 export interface RewardedAdCompletionResult {
   sessionId: number;
@@ -144,7 +175,7 @@ export interface RewardedAdCompletionResult {
   /** Tasa de bono para la cuenta invitadora si el usuario fue referido (0.10 = 10%) */
   referralBonusRate: number;
   /** Origen del anuncio completado */
-  source: 'native_admob' | 'web_simulated';
+  source: RewardedAdSource;
 }
 
 export interface ShowRewardedAdOptions {
@@ -164,7 +195,7 @@ interface ActiveAdSession {
   id: number;
   rewardType: AdRewardType;
   settled: boolean;
-  grantOnce: (source: 'native_admob' | 'web_simulated') => void;
+  grantOnce: (source: RewardedAdSource) => void;
   onDismissed?: () => void;
   onFailed?: (reason: string) => void;
 }
@@ -252,6 +283,28 @@ class RewardedAdService {
     return canUseNativeCommunityAdMob();
   }
 
+  private withTimeout<T>(
+    promise: Promise<T>,
+    timeoutMs: number,
+    errorCode: string,
+  ): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const timerId = window.setTimeout(() => {
+        reject(new Error(errorCode));
+      }, timeoutMs);
+      promise.then(
+        (value) => {
+          window.clearTimeout(timerId);
+          resolve(value);
+        },
+        (err) => {
+          window.clearTimeout(timerId);
+          reject(err);
+        },
+      );
+    });
+  }
+
   /**
    * Inicializa @capacitor-community/admob en plataforma nativa Android.
    * En navegador web es una operación segura sin efectos secundarios.
@@ -261,18 +314,23 @@ class RewardedAdService {
     if (this.initPromise) return this.initPromise;
 
     if (!canUseNativeCommunityAdMob()) {
+      AdManager.init();
       this.initialized = true;
       return;
     }
 
     this.initPromise = (async () => {
       try {
-        await AdMob.initialize({
-          initializeForTesting: ADMOB_IS_TESTING,
-        });
+        await this.withTimeout(
+          AdMob.initialize({
+            initializeForTesting: ADMOB_IS_TESTING,
+          }),
+          12_000,
+          'admob_init_timeout',
+        );
         this.initialized = true;
       } catch {
-        // Si falla la inicialización, se volverá a intentar al mostrar el anuncio
+        // Si falla la inicialización o expira por red lenta, se volverá a intentar al mostrar el anuncio
       } finally {
         this.initPromise = null;
       }
@@ -290,10 +348,14 @@ class RewardedAdService {
     const adUnitId = AD_PLACEMENTS[rewardType]?.adUnitId || REWARDED_AD_UNIT_ID;
     void this.initialize().then(async () => {
       try {
-        await AdMob.prepareRewardVideoAd({
-          adId: adUnitId,
-          isTesting: ADMOB_IS_TESTING,
-        });
+        await this.withTimeout(
+          AdMob.prepareRewardVideoAd({
+            adId: adUnitId,
+            isTesting: ADMOB_IS_TESTING,
+          }),
+          16_000,
+          'admob_preload_timeout',
+        );
         this.preparedAdUnitId = adUnitId;
       } catch {
         this.preparedAdUnitId = null;
@@ -355,12 +417,46 @@ class RewardedAdService {
     if (canUseNativeCommunityAdMob()) {
       this.isNativeAdActive = true;
       this.webAdRequest = null;
+      AdManager.beginAdPresentation();
       this.emitState();
       void this.runNativeAndroidRewardedAd(session);
     } else {
       this.isNativeAdActive = false;
-      this.webAdRequest = { sessionId, rewardType };
+      this.webAdRequest = null;
       this.emitState();
+
+      AdManager.showRewardedAd(
+        (liveSource) => {
+          if (this.activeSession?.id !== sessionId) return;
+          try {
+            session.grantOnce(liveSource);
+          } finally {
+            this.releaseSession(sessionId);
+          }
+        },
+        {
+          placementName: rewardType,
+          onDismissed: () => {
+            if (this.activeSession?.id !== sessionId) return;
+            session.settled = true;
+            const onDismissed = session.onDismissed;
+            this.releaseSession(sessionId);
+            onDismissed?.();
+          },
+          onFailed: (reason) => {
+            if (this.activeSession?.id !== sessionId) return;
+            session.settled = true;
+            const onFailed = session.onFailed;
+            this.releaseSession(sessionId);
+            onFailed?.(reason);
+          },
+          onFallbackToSimulatedModal: () => {
+            if (this.activeSession?.id !== sessionId) return;
+            this.webAdRequest = { sessionId, rewardType };
+            this.emitState();
+          },
+        },
+      );
     }
 
     return true;
@@ -394,12 +490,23 @@ class RewardedAdService {
     onDismissed?.();
   }
 
+  /**
+   * Cancela de forma segura cualquier sesión web activa (útil al reiniciar partida,
+   * cambiar de cuenta o desmontar overlays sin depender de closures viejos).
+   */
+  public cancelActiveWebAd(): void {
+    if (this.webAdRequest) {
+      this.dismissWebAd(this.webAdRequest.sessionId);
+    }
+  }
+
   private releaseSession(sessionId: number): void {
     if (this.activeSession?.id !== sessionId) return;
     this.activeSession = null;
     this.isNativeAdActive = false;
     this.webAdRequest = null;
     this.lastFinishedAt = Date.now();
+    AdManager.endAdPresentation();
     this.emitState();
   }
 
@@ -411,21 +518,54 @@ class RewardedAdService {
       await this.initialize();
 
       let rewardEarned = false;
+      let loadOrShowFailedReason: string | null = null;
 
       const rewardHandle = await AdMob.addListener(RewardAdPluginEvents.Rewarded, () => {
         rewardEarned = true;
       });
       listenerHandles.push(rewardHandle);
 
+      const failedLoadHandle = await AdMob.addListener(
+        RewardAdPluginEvents.FailedToLoad,
+        () => {
+          loadOrShowFailedReason = 'native_ad_failed_to_load';
+        },
+      );
+      listenerHandles.push(failedLoadHandle);
+
+      const failedShowHandle = await AdMob.addListener(
+        RewardAdPluginEvents.FailedToShow,
+        () => {
+          loadOrShowFailedReason = 'native_ad_failed_to_show';
+        },
+      );
+      listenerHandles.push(failedShowHandle);
+
+      const dismissedHandle = await AdMob.addListener(
+        RewardAdPluginEvents.Dismissed,
+        () => {
+          this.preparedAdUnitId = null;
+        },
+      );
+      listenerHandles.push(dismissedHandle);
+
       if (this.preparedAdUnitId !== adUnitId) {
-        await AdMob.prepareRewardVideoAd({
-          adId: adUnitId,
-          isTesting: ADMOB_IS_TESTING,
-        });
+        await this.withTimeout(
+          AdMob.prepareRewardVideoAd({
+            adId: adUnitId,
+            isTesting: ADMOB_IS_TESTING,
+          }),
+          18_000,
+          'native_ad_prepare_timeout',
+        );
         this.preparedAdUnitId = adUnitId;
       }
 
-      const rewardItem = await AdMob.showRewardVideoAd({ adId: adUnitId });
+      const rewardItem = await this.withTimeout(
+        AdMob.showRewardVideoAd({ adId: adUnitId }),
+        75_000,
+        'native_ad_show_timeout',
+      );
       this.preparedAdUnitId = null;
 
       const hasValidRewardItem =
@@ -435,6 +575,9 @@ class RewardedAdService {
 
       if (rewardEarned || hasValidRewardItem) {
         session.grantOnce('native_admob');
+      } else if (loadOrShowFailedReason) {
+        session.settled = true;
+        session.onFailed?.(loadOrShowFailedReason);
       } else {
         session.settled = true;
         session.onDismissed?.();

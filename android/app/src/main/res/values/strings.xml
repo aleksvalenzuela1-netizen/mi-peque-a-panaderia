@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Mi Pequeña Panadería</string>
-    <string name="title_activity_main">Mi Pequeña Panadería</string>
+    <string name="app_name">Miga Mía</string>
+    <string name="title_activity_main">Miga Mía</string>
     <string name="package_name">com.mipequenapanaderia.app</string>
     <string name="custom_url_scheme">com.mipequenapanaderia.app</string>
     <string name="admob_app_id">ca-app-pub-6355988050308103~1498970725</string>

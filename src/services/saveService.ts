@@ -7,29 +7,60 @@
 
 import {
   BakerySaveData,
+  CityPlacementSaveState,
   DAILY_STREAK_REWARDS,
   DailyStreakState,
   DailyStreakStatus,
+  FpsLimit,
+  GRAPHICS_QUALITY_PRESETS,
+  GraphicsQuality,
+  GraphicsSettings,
   OfflineEarningsReport,
   ProductId,
   PRODUCTS_CATALOG,
+  ResolutionScale,
 } from '../types/bakery';
 
 const SAVE_KEY_PREFIX = 'bakery_save_';
+const CITY_STATE_KEY_PREFIX = 'migamia_state_';
 const TUTORIAL_KEY_PREFIX = 'bakery_tutorial_seen_';
 const DAILY_STREAK_KEY_PREFIX = 'bakery_daily_streak_';
 
 // Preferencias globales del dispositivo (se mantienen entre sesiones)
 const MUTE_STORAGE_KEY = 'boulangerie_sol_muted_v1';
+const MUSIC_MUTE_STORAGE_KEY = 'boulangerie_sol_music_muted_v1';
 const MUSIC_VOL_STORAGE_KEY = 'boulangerie_sol_music_vol_v1';
 const SFX_VOL_STORAGE_KEY = 'boulangerie_sol_sfx_vol_v1';
 const LANGUAGE_STORAGE_KEY = 'boulangerie_sol_lang_v1';
+const GRAPHICS_SETTINGS_STORAGE_KEY = 'bakery_graphics_settings_v1';
+
+const VALID_QUALITIES: ReadonlyArray<GraphicsQuality> = ['low', 'medium', 'high'];
+const VALID_RESOLUTIONS: ReadonlyArray<ResolutionScale> = [0.5, 0.75, 1.0];
+const VALID_FPS: ReadonlyArray<FpsLimit> = [30, 60];
+
+function getDefaultGraphicsSettings(): GraphicsSettings {
+  if (typeof window !== 'undefined') {
+    const isLikelyMobile =
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+      (typeof window.innerWidth === 'number' && window.innerWidth <= 820);
+    if (isLikelyMobile) {
+      return { ...GRAPHICS_QUALITY_PRESETS.medium };
+    }
+  }
+  return { ...GRAPHICS_QUALITY_PRESETS.high };
+}
 
 export const MAX_OFFLINE_SECONDS = 8 * 60 * 60; // 8 horas máximo
 export const MIN_OFFLINE_SECONDS = 15;          // Mínimo 15 segundos para mostrar bienvenida
 
 function getSaveKey(accountId: string): string {
   return `${SAVE_KEY_PREFIX}${accountId}`;
+}
+
+export function getCityStateStorageKey(accountId: string, cityCode: string): string {
+  const safeUser = String(accountId || 'guest').trim() || 'guest';
+  const safeCity = String(cityCode || 'mx').trim().toLowerCase() || 'mx';
+  return `${CITY_STATE_KEY_PREFIX}${safeUser}_${safeCity}`;
 }
 
 function getTutorialKey(accountId: string): string {
@@ -52,6 +83,175 @@ function getPreviousDateKey(date = new Date()): string {
   return getLocalDateKey(prev);
 }
 
+const SAVE_BACKUP_KEY_PREFIX = 'bakery_save_backup_';
+
+function getBackupSaveKey(accountId: string): string {
+  return `${SAVE_BACKUP_KEY_PREFIX}${accountId}`;
+}
+
+function getLegacySaveKeys(accountId: string): string[] {
+  const keys = [
+    `migamia_save_${accountId}`,
+    `miga_mia_save_${accountId}`,
+    `boulangerie_sol_save_${accountId}`,
+  ];
+  if (accountId === 'guest') {
+    keys.push(
+      'boulangerie_sol_save_v1',
+      'boulangerie_sol_save',
+      'miga_mia_save_v1',
+      'miga_mia_save',
+      'bakery_save_default',
+    );
+  }
+  return keys;
+}
+
+function safeNumber(val: unknown, fallback: number): number {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string' && val.trim() !== '') {
+    const parsed = Number(val);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
+function normalizeSaveData(rawObj: unknown): BakerySaveData | null {
+  if (!rawObj || typeof rawObj !== 'object') return null;
+  const parsed = rawObj as Partial<BakerySaveData> & Record<string, unknown>;
+
+  // Validar que al menos contiene señales de una partida real (dinero, nivel, xp o productos)
+  const hasAnySignal =
+    parsed.money !== undefined ||
+    parsed.level !== undefined ||
+    parsed.xp !== undefined ||
+    parsed.products !== undefined ||
+    parsed.placedObjects !== undefined ||
+    parsed.bakeryName !== undefined;
+  if (!hasAnySignal) return null;
+
+  const level = Math.max(1, Math.floor(safeNumber(parsed.level, 1)));
+  const xp = Math.max(0, Math.floor(safeNumber(parsed.xp, 0)));
+  const money = Math.max(0, Math.round(safeNumber(parsed.money, 180) * 100) / 100);
+  const goldenTickets = Math.max(0, Math.floor(safeNumber(parsed.goldenTickets, 0)));
+  const flourKg = Math.max(0, Math.round(safeNumber(parsed.flourKg, 20)));
+  const maxFlourKg = Math.max(20, Math.round(safeNumber(parsed.maxFlourKg, 30)));
+  const popularity = Math.max(0, Math.min(100, Math.round(safeNumber(parsed.popularity, 65))));
+  const bakeryRating = Math.max(
+    1,
+    Math.min(5, Math.round(safeNumber(parsed.bakeryRating, 3.2) * 100) / 100),
+  );
+  const lastSavedAt = safeNumber(parsed.lastSavedAt, Date.now());
+
+  const defaultUpgrades: BakerySaveData['upgrades'] = {
+    ovenSpeed: 0,
+    displayCapacity: 0,
+    bakerAssistant: 0,
+    cashierBot: 0,
+    autoRestock: 0,
+    tartaRecipe: 0,
+    cafeSeating: 0,
+  };
+  const upgrades = {
+    ...defaultUpgrades,
+    ...(parsed.upgrades && typeof parsed.upgrades === 'object' ? parsed.upgrades : {}),
+  };
+
+  const defaultEconomy: BakerySaveData['economy'] = {
+    totalRevenue: 0,
+    totalIngredientCost: 0,
+    totalOperatingCost: 0,
+    totalUpgradeSpend: 0,
+    customersServed: 0,
+    customersLost: 0,
+    vipServed: 0,
+    goldenTicketsEarned: 0,
+    batchesBaked: 0,
+    upgradesBought: 0,
+    flourPacksBought: 0,
+    dayTimeSeconds: 0,
+    dayNumber: Math.max(1, Math.floor(safeNumber(parsed.dayNumber, 1))),
+    currentHappyStreak: 0,
+    bestHappyStreak: 0,
+    totalBreadsBaked: 0,
+    patioGuestsServed: 0,
+    deliveriesCompleted: 0,
+    takeawayOrdersCompleted: 0,
+  };
+  const economy = {
+    ...defaultEconomy,
+    ...(parsed.economy && typeof parsed.economy === 'object' ? parsed.economy : {}),
+  };
+
+  const defaultBoosts = { doubleRevenue: 0, turboOven: 0, vipMagnet: 0 };
+  const activeBoosts = {
+    ...defaultBoosts,
+    ...(parsed.activeBoosts && typeof parsed.activeBoosts === 'object' ? parsed.activeBoosts : {}),
+  };
+
+  return {
+    ...(parsed as BakerySaveData),
+    version: Math.max(1, Math.floor(safeNumber(parsed.version, 4))),
+    lastSavedAt,
+    isOpen: typeof parsed.isOpen === 'boolean' ? parsed.isOpen : true,
+    money,
+    goldenTickets,
+    level,
+    xp,
+    flourKg,
+    maxFlourKg,
+    popularity,
+    bakeryRating,
+    upgrades,
+    unlockedRewards: Array.isArray(parsed.unlockedRewards) ? parsed.unlockedRewards : [],
+    activeBoosts,
+    products:
+      parsed.products && typeof parsed.products === 'object'
+        ? parsed.products
+        : {},
+    economy,
+    storyMissions: Array.isArray(parsed.storyMissions) ? parsed.storyMissions : [],
+    dailyMissions: Array.isArray(parsed.dailyMissions) ? parsed.dailyMissions : [],
+    sideMissions: Array.isArray(parsed.sideMissions) ? parsed.sideMissions : [],
+    dailyBaseStats: {
+      breadSold: safeNumber(parsed.dailyBaseStats?.breadSold, economy.customersServed),
+      batchesBaked: safeNumber(parsed.dailyBaseStats?.batchesBaked, economy.batchesBaked),
+      flourBought: safeNumber(parsed.dailyBaseStats?.flourBought, economy.flourPacksBought),
+      vipServed: safeNumber(parsed.dailyBaseStats?.vipServed, economy.vipServed),
+    },
+  };
+}
+
+function readNormalizedKey(storageKey: string): BakerySaveData | null {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return null;
+    return normalizeSaveData(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function getSaveProgressScore(data: BakerySaveData): number {
+  return (
+    (data.level ?? 1) * 100000 +
+    (data.xp ?? 0) * 10 +
+    (data.economy?.customersServed ?? 0) * 5 +
+    (data.ownedShopItems?.length ?? 0) * 20
+  );
+}
+
+function isFreshUninitializedSave(data: BakerySaveData): boolean {
+  return (
+    (data.level ?? 1) <= 1 &&
+    (data.xp ?? 0) === 0 &&
+    (data.economy?.customersServed ?? 0) === 0 &&
+    (data.economy?.batchesBaked ?? 0) === 0 &&
+    (data.ownedShopItems?.length ?? 0) === 0 &&
+    !data.bakeryName?.trim()
+  );
+}
+
 export const saveService = {
   loadLanguage(): 'es' | 'en' {
     try {
@@ -69,15 +269,134 @@ export const saveService = {
     }
   },
 
+  saveCityState(
+    accountId: string | null,
+    cityCode: string,
+    state: CityPlacementSaveState,
+  ): void {
+    if (!accountId || !cityCode) return;
+    try {
+      const cloned = JSON.parse(JSON.stringify(state)) as CityPlacementSaveState;
+      localStorage.setItem(
+        getCityStateStorageKey(accountId, cityCode),
+        JSON.stringify(cloned),
+      );
+    } catch {
+      // Ignorar errores de cuota
+    }
+  },
+
+  loadCityState(
+    accountId: string | null,
+    cityCode: string,
+  ): CityPlacementSaveState | null {
+    if (!accountId || !cityCode) return null;
+    try {
+      const raw = localStorage.getItem(getCityStateStorageKey(accountId, cityCode));
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as CityPlacementSaveState;
+      if (!parsed || typeof parsed !== 'object' || !parsed.placedObjects) {
+        return null;
+      }
+      return JSON.parse(JSON.stringify(parsed)) as CityPlacementSaveState;
+    } catch {
+      return null;
+    }
+  },
+
   loadGame(accountId: string | null): BakerySaveData | null {
     if (!accountId) return null;
     try {
-      const raw = localStorage.getItem(getSaveKey(accountId));
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as BakerySaveData;
-      if (!parsed || typeof parsed.money !== 'number' || typeof parsed.lastSavedAt !== 'number') {
-        return null;
+      const primaryKey = getSaveKey(accountId);
+      const backupKey = getBackupSaveKey(accountId);
+      let parsed = readNormalizedKey(primaryKey);
+      const backup = readNormalizedKey(backupKey);
+
+      // Si el guardado principal falta o se vio sobrescrito por un estado vacío, recuperar respaldo
+      if (!parsed && backup) {
+        parsed = backup;
+      } else if (parsed && backup && isFreshUninitializedSave(parsed) && getSaveProgressScore(backup) > getSaveProgressScore(parsed)) {
+        parsed = backup;
       }
+
+      // Buscar claves heredadas si todavía no hay partida en la clave actual
+      if (!parsed) {
+        for (const legacyKey of getLegacySaveKeys(accountId)) {
+          const legacy = readNormalizedKey(legacyKey);
+          if (legacy) {
+            parsed = legacy;
+            break;
+          }
+        }
+      }
+
+      if (!parsed) return null;
+
+      const cityLayouts: Record<string, CityPlacementSaveState> = parsed.cityLayouts
+        ? (JSON.parse(JSON.stringify(parsed.cityLayouts)) as Record<string, CityPlacementSaveState>)
+        : {};
+      const prefix = `${CITY_STATE_KEY_PREFIX}${accountId}_`;
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(prefix)) {
+          const cityCode = k.slice(prefix.length);
+          const loadedCity = this.loadCityState(accountId, cityCode);
+          if (loadedCity) {
+            cityLayouts[cityCode] = loadedCity;
+          }
+        }
+      }
+      const activeCity = (parsed.currentCountryCode || 'mx').toLowerCase();
+      const activeCityState = this.loadCityState(accountId, activeCity) ?? cityLayouts[activeCity];
+      if (activeCityState) {
+        cityLayouts[activeCity] = activeCityState;
+        if (activeCityState.placedObjects && Object.keys(activeCityState.placedObjects).length > 0) {
+          parsed.placedObjects = JSON.parse(JSON.stringify(activeCityState.placedObjects));
+        }
+        parsed.storedShopItems = JSON.parse(JSON.stringify(activeCityState.storedShopItems ?? parsed.storedShopItems ?? []));
+        parsed.storedMovableObjects = JSON.parse(
+          JSON.stringify(activeCityState.storedMovableObjects ?? parsed.storedMovableObjects ?? []),
+        );
+        if (activeCityState.ownedShopItems && activeCityState.ownedShopItems.length > 0) {
+          const mergedOwned = new Set([
+            ...(parsed.ownedShopItems ?? []),
+            ...activeCityState.ownedShopItems,
+          ]);
+          parsed.ownedShopItems = Array.from(mergedOwned);
+        }
+        if (activeCityState.wallColorId) {
+          parsed.wallColorId = activeCityState.wallColorId;
+        }
+        if (activeCityState.unlockedWallColors && activeCityState.unlockedWallColors.length > 0) {
+          const mergedWalls = new Set([
+            ...(parsed.unlockedWallColors ?? []),
+            ...activeCityState.unlockedWallColors,
+          ]);
+          parsed.unlockedWallColors = Array.from(mergedWalls);
+        }
+        if (typeof activeCityState.expansionLevel === 'number') {
+          parsed.expansionLevel = Math.max(parsed.expansionLevel ?? 0, activeCityState.expansionLevel);
+        }
+        if (typeof activeCityState.patioLeftUnlocked === 'boolean') {
+          parsed.patioLeftUnlocked = Boolean(parsed.patioLeftUnlocked || activeCityState.patioLeftUnlocked);
+        }
+        if (typeof activeCityState.patioRightUnlocked === 'boolean') {
+          parsed.patioRightUnlocked = Boolean(parsed.patioRightUnlocked || activeCityState.patioRightUnlocked);
+        }
+        if (typeof activeCityState.parkingUnlocked === 'boolean') {
+          parsed.parkingUnlocked = Boolean(parsed.parkingUnlocked || activeCityState.parkingUnlocked);
+        }
+        parsed.layoutPresets = JSON.parse(JSON.stringify(activeCityState.layoutPresets ?? parsed.layoutPresets ?? {}));
+        parsed.activeLayoutPreset = activeCityState.activeLayoutPreset ?? parsed.activeLayoutPreset ?? null;
+        if (!parsed.cityItemLevels) parsed.cityItemLevels = {};
+        if (activeCityState.itemLevels) {
+          parsed.cityItemLevels[activeCity] = {
+            ...(parsed.cityItemLevels[activeCity] ?? {}),
+            ...(JSON.parse(JSON.stringify(activeCityState.itemLevels)) as Record<string, number>),
+          };
+        }
+      }
+      parsed.cityLayouts = cityLayouts;
       return parsed;
     } catch {
       return null;
@@ -87,7 +406,36 @@ export const saveService = {
   saveGame(accountId: string | null, data: BakerySaveData): void {
     if (!accountId) return;
     try {
-      localStorage.setItem(getSaveKey(accountId), JSON.stringify(data));
+      const normalized = normalizeSaveData(data);
+      if (!normalized) return;
+
+      // Protección anti-regresión: nunca sobrescribir progreso real con un estado vacío de Nivel 1
+      const primaryKey = getSaveKey(accountId);
+      const existing = readNormalizedKey(primaryKey);
+      if (
+        existing &&
+        isFreshUninitializedSave(normalized) &&
+        !isFreshUninitializedSave(existing) &&
+        getSaveProgressScore(existing) > getSaveProgressScore(normalized)
+      ) {
+        return;
+      }
+
+      const serialized = JSON.stringify(normalized);
+      localStorage.setItem(primaryKey, serialized);
+
+      // Mantener respaldo automático en cuanto haya progreso del jugador
+      if (!isFreshUninitializedSave(normalized)) {
+        localStorage.setItem(getBackupSaveKey(accountId), serialized);
+      }
+
+      if (normalized.cityLayouts) {
+        for (const [cityCode, cityState] of Object.entries(normalized.cityLayouts)) {
+          if (cityState) {
+            this.saveCityState(accountId, cityCode, cityState);
+          }
+        }
+      }
     } catch {
       // Ignorar errores de cuota de almacenamiento
     }
@@ -97,8 +445,20 @@ export const saveService = {
     if (!accountId) return;
     try {
       localStorage.removeItem(getSaveKey(accountId));
+      localStorage.removeItem(getBackupSaveKey(accountId));
       localStorage.removeItem(getTutorialKey(accountId));
       localStorage.removeItem(getDailyStreakKey(accountId));
+      const prefix = `${CITY_STATE_KEY_PREFIX}${accountId}_`;
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(prefix)) {
+          keysToRemove.push(k);
+        }
+      }
+      for (let i = 0; i < keysToRemove.length; i++) {
+        localStorage.removeItem(keysToRemove[i]);
+      }
     } catch {
       // Ignorar
     }
@@ -191,6 +551,22 @@ export const saveService = {
     }
   },
 
+  loadMusicMuted(): boolean {
+    try {
+      return localStorage.getItem(MUSIC_MUTE_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  },
+
+  saveMusicMuted(muted: boolean): void {
+    try {
+      localStorage.setItem(MUSIC_MUTE_STORAGE_KEY, muted ? 'true' : 'false');
+    } catch {
+      // Ignorar
+    }
+  },
+
   loadMusicVolume(): number {
     try {
       const raw = localStorage.getItem(MUSIC_VOL_STORAGE_KEY);
@@ -226,6 +602,53 @@ export const saveService = {
     try {
       const clamped = Math.max(0, Math.min(100, Math.round(vol)));
       localStorage.setItem(SFX_VOL_STORAGE_KEY, String(clamped));
+    } catch {
+      // Ignorar
+    }
+  },
+
+  loadGraphicsSettings(): GraphicsSettings {
+    const fallback = getDefaultGraphicsSettings();
+    try {
+      const raw = localStorage.getItem(GRAPHICS_SETTINGS_STORAGE_KEY);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw) as Partial<GraphicsSettings>;
+      if (!parsed || typeof parsed !== 'object') return fallback;
+
+      const quality: GraphicsQuality = VALID_QUALITIES.includes(parsed.quality as GraphicsQuality)
+        ? (parsed.quality as GraphicsQuality)
+        : fallback.quality;
+      const preset = GRAPHICS_QUALITY_PRESETS[quality];
+      const resolutionScale: ResolutionScale = VALID_RESOLUTIONS.includes(
+        parsed.resolutionScale as ResolutionScale,
+      )
+        ? (parsed.resolutionScale as ResolutionScale)
+        : preset.resolutionScale;
+      const shadowsEnabled =
+        typeof parsed.shadowsEnabled === 'boolean' ? parsed.shadowsEnabled : preset.shadowsEnabled;
+      const particlesEnabled =
+        typeof parsed.particlesEnabled === 'boolean'
+          ? parsed.particlesEnabled
+          : preset.particlesEnabled;
+      const fpsLimit: FpsLimit = VALID_FPS.includes(parsed.fpsLimit as FpsLimit)
+        ? (parsed.fpsLimit as FpsLimit)
+        : preset.fpsLimit;
+
+      return {
+        quality,
+        resolutionScale,
+        shadowsEnabled,
+        particlesEnabled,
+        fpsLimit,
+      };
+    } catch {
+      return fallback;
+    }
+  },
+
+  saveGraphicsSettings(settings: GraphicsSettings): void {
+    try {
+      localStorage.setItem(GRAPHICS_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
     } catch {
       // Ignorar
     }

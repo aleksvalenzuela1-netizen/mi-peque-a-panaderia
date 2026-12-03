@@ -56,13 +56,15 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = ({
   onLineChange,
   topVisual,
 }) => {
-  const { lang, text } = useLanguage();
+  const { lang, setLang, text } = useLanguage();
   const d = text.dialogue;
 
   const [lineIndex, setLineIndex] = useState(0);
   const [visibleChars, setVisibleChars] = useState(0);
   const [speechActive, setSpeechActive] = useState(false);
+  const [audioEnglishOnly, setAudioEnglishOnly] = useState(false);
   const [replayNonce, setReplayNonce] = useState(0);
+  const typingTimerRef = useRef<number | null>(null);
   const speechSupported = voiceEngine.isSpeechSupported();
 
   const safeIndex = Math.max(0, Math.min(lines.length - 1, lineIndex));
@@ -78,12 +80,21 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = ({
     onLineChangeRef.current?.(safeIndex);
   }, [safeIndex]);
 
-  // Limpiar voz narrada al desmontar
+  const stopAllMedia = useCallback(() => {
+    if (typingTimerRef.current !== null) {
+      window.clearInterval(typingTimerRef.current);
+      typingTimerRef.current = null;
+    }
+    voiceEngine.stopSpeech();
+    setSpeechActive(false);
+  }, []);
+
+  // Limpiar voz narrada y temporizadores al desmontar
   useEffect(() => {
     return () => {
-      voiceEngine.stopSpeech();
+      stopAllMedia();
     };
-  }, []);
+  }, [stopAllMedia]);
 
   // Efecto de escritura letra por letra + narración permanente automática (ES/EN)
   useEffect(() => {
@@ -94,6 +105,7 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = ({
     voiceEngine.stopSpeech();
 
     const targetText = current.text;
+    const voiceLang = audioEnglishOnly ? 'en' : lang;
     let cursor = 0;
     let usingSpeech = false;
 
@@ -101,7 +113,7 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = ({
       setSpeechActive(true);
       usingSpeech = voiceEngine.speakLine(
         targetText,
-        lang,
+        voiceLang,
         current.character,
         current.expression,
         current.voiceSeed ?? current.countryCode ?? current.speakerName,
@@ -130,43 +142,55 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = ({
 
       if (cursor >= targetText.length) {
         window.clearInterval(timer);
+        if (typingTimerRef.current === timer) {
+          typingTimerRef.current = null;
+        }
       }
     }, CHAR_INTERVAL_MS);
+    typingTimerRef.current = timer;
 
     return () => {
       window.clearInterval(timer);
+      if (typingTimerRef.current === timer) {
+        typingTimerRef.current = null;
+      }
       voiceEngine.stopSpeech();
     };
-  }, [current, lang, speechSupported, replayNonce]);
+  }, [current, lang, audioEnglishOnly, speechSupported, replayNonce]);
 
   const handleAdvance = useCallback(() => {
     if (!current) {
+      stopAllMedia();
       onComplete();
       return;
     }
 
     // Si aún está escribiendo, muestra toda la línea al instante (avance rápido)
     if (visibleChars < current.text.length) {
+      if (typingTimerRef.current !== null) {
+        window.clearInterval(typingTimerRef.current);
+        typingTimerRef.current = null;
+      }
       setVisibleChars(current.text.length);
       return;
     }
 
-    voiceEngine.stopSpeech();
+    stopAllMedia();
     if (isLast) {
       onComplete();
     } else {
       setLineIndex((prev) => Math.min(lines.length - 1, prev + 1));
     }
-  }, [current, visibleChars, isLast, lines.length, onComplete]);
+  }, [current, visibleChars, isLast, lines.length, onComplete, stopAllMedia]);
 
   const handleSkipAll = useCallback(() => {
-    voiceEngine.stopSpeech();
+    stopAllMedia();
     if (onSkip) {
       onSkip();
     } else {
       onComplete();
     }
-  }, [onSkip, onComplete]);
+  }, [onSkip, onComplete, stopAllMedia]);
 
   const handleReplay = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -203,7 +227,7 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = ({
         className="pointer-events-none fixed inset-x-0 bottom-0 z-40 h-44 bg-gradient-to-t from-[#241108]/72 via-[#241108]/28 to-transparent"
       />
 
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex flex-col items-center justify-end gap-2.5 px-3 pb-3 pt-16 sm:px-6 sm:pb-4">
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex flex-col items-center justify-end gap-2 px-3 pb-2.5 pt-14 sm:px-6 sm:pb-4">
         {/* Escena visual opcional compacta encima de la caja (ej. bienvenida inicial) */}
         {topVisual && (
           <div className="pointer-events-auto flex w-full max-w-xl justify-center">
@@ -221,8 +245,8 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = ({
           aria-label={current.speakerName}
           className="pointer-events-auto flex w-full max-w-2xl flex-col overflow-hidden rounded-2xl border-2 border-[#f4b956] bg-[#fffcf5]/98 text-[#361c10] shadow-[0_18px_40px_rgba(32,14,6,0.46)]"
         >
-          {/* Barra superior compacta del diálogo: personaje + controles de voz + Saltar */}
-          <div className="flex items-center justify-between gap-2 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-3 py-1.5 text-[#fff9ef] sm:px-4">
+          {/* Barra superior compacta del diálogo: personaje + controles de idioma/voz + Saltar */}
+          <div className="flex items-center justify-between gap-1.5 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-3 py-1.5 text-[#fff9ef] sm:px-4">
             <div className="flex min-w-0 items-center gap-1.5 text-xs">
               <span className="font-display truncate text-sm font-bold text-[#ffd54f]">
                 {current.speakerName}
@@ -250,15 +274,76 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = ({
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
+              {/* Toggle ES / EN de historia y subtítulos */}
+              <div
+                role="group"
+                aria-label={text.langLabel}
+                className="inline-flex items-center rounded-lg border border-[#f4ba54]/45 bg-[#3b1708]/75 p-0.5 text-[10px] font-extrabold leading-none"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (lang !== 'es') setLang('es');
+                  }}
+                  aria-pressed={lang === 'es'}
+                  className={`cursor-pointer rounded px-1.5 py-0.5 transition-colors ${
+                    lang === 'es'
+                      ? 'bg-[#ffd54f] text-[#3a1606]'
+                      : 'text-[#ffefd6]/80 hover:text-white'
+                  }`}
+                >
+                  ES
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (lang !== 'en') setLang('en');
+                  }}
+                  aria-pressed={lang === 'en'}
+                  className={`cursor-pointer rounded px-1.5 py-0.5 transition-colors ${
+                    lang === 'en'
+                      ? 'bg-[#ffd54f] text-[#3a1606]'
+                      : 'text-[#ffefd6]/80 hover:text-white'
+                  }`}
+                >
+                  EN
+                </button>
+              </div>
+
+              {/* Alternar voz narrada en inglés */}
+              {speechSupported && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setAudioEnglishOnly((prev) => !prev);
+                  }}
+                  aria-pressed={audioEnglishOnly}
+                  title={
+                    lang === 'en'
+                      ? 'Toggle English voice narration'
+                      : 'Alternar audio en inglés'
+                  }
+                  className={`flex h-6.5 cursor-pointer items-center rounded-lg border px-1.5 text-[10px] font-bold transition-colors whitespace-nowrap ${
+                    audioEnglishOnly
+                      ? 'border-[#14b8a6] bg-[#0f766e] text-white'
+                      : 'border-[#f4ba54]/45 bg-[#fffaf0]/15 text-[#ffefd6] hover:bg-[#fffaf0]/25'
+                  }`}
+                >
+                  {audioEnglishOnly ? 'Audio EN' : lang === 'en' ? 'Voice EN' : 'Voz ES'}
+                </button>
+              )}
+
               {/* Botón de altavoz para repetir la frase */}
               <button
                 type="button"
                 onClick={handleReplay}
-                className="flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-2 text-[11px] font-bold text-[#fff9ef] transition-colors hover:bg-[#fffaf0]/25 whitespace-nowrap"
+                className="flex h-6.5 cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-2 text-[10.5px] font-bold text-[#fff9ef] transition-colors hover:bg-[#fffaf0]/25 whitespace-nowrap"
                 title={d.replayAria}
                 aria-label={d.replayAria}
               >
-                <Volume2 className="h-3.5 w-3.5 shrink-0 text-[#ffd54f]" />
+                <Volume2 className="h-3 w-3 shrink-0 text-[#ffd54f]" />
                 <span className="hidden sm:inline">{d.replayBtn}</span>
               </button>
 
@@ -269,7 +354,7 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = ({
                   e.stopPropagation();
                   handleSkipAll();
                 }}
-                className="flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-2 text-[11px] font-bold text-[#ffefd6] transition-colors hover:bg-[#fffaf0]/25 hover:text-white whitespace-nowrap"
+                className="flex h-6.5 cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-2 text-[10.5px] font-bold text-[#ffefd6] transition-colors hover:bg-[#fffaf0]/25 hover:text-white whitespace-nowrap"
                 title={d.skipBtn}
               >
                 <SkipForward className="h-3 w-3 shrink-0" />

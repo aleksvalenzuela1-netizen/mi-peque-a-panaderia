@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="38%" r="72%">
+      <stop offset="0%" stop-color="#7c4723" />
+      <stop offset="65%" stop-color="#4a2c18" />
+      <stop offset="100%" stop-color="#2c170b" />
+    </radialGradient>
+    <linearGradient id="goldRing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffe580" />
+      <stop offset="50%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#b45309" />
+    </linearGradient>
+    <linearGradient id="breadBody" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#ffe28a" />
+      <stop offset="45%" stop-color="#f4a22c" />
+      <stop offset="100%" stop-color="#b95814" />
+    </linearGradient>
+    <linearGradient id="ribbon" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#14b8a6" />
+      <stop offset="50%" stop-color="#22c7b3" />
+      <stop offset="100%" stop-color="#0f766e" />
+    </linearGradient>
+  </defs>
+
+  <!-- Full-bleed background -->
+  <rect width="512" height="512" rx="108" fill="url(#bgGrad)" />
+
+  <!-- Subtle artisan badge frame -->
+  <circle cx="256" cy="244" r="184" fill="#3a2010" stroke="url(#goldRing)" stroke-width="10" />
+  <circle cx="256" cy="244" r="168" fill="none" stroke="#ffd875" stroke-opacity="0.32" stroke-width="3" stroke-dasharray="10 8" />
+
+  <!-- Warm bakery glow behind croissant -->
+  <circle cx="256" cy="226" r="118" fill="#ffb84d" fill-opacity="0.16" />
+
+  <!-- Golden Croissant emblem -->
+  <g transform="translate(256, 224)">
+    <!-- Left tip -->
+    <path d="M-112 22 C-124 -8, -96 -42, -62 -46 C-52 -16, -60 22, -74 44 C-92 48, -106 38, -112 22 Z" fill="url(#breadBody)" stroke="#5c2808" stroke-width="7" stroke-linejoin="round" />
+    <!-- Right tip -->
+    <path d="M112 22 C124 -8, 96 -42, 62 -46 C52 -16, 60 22, 74 44 C92 48, 106 38, 112 22 Z" fill="url(#breadBody)" stroke="#5c2808" stroke-width="7" stroke-linejoin="round" />
+    <!-- Left mid fold -->
+    <path d="M-76 34 C-86 -12, -64 -58, -28 -68 C-24 -26, -30 22, -44 48 C-58 50, -70 44, -76 34 Z" fill="url(#breadBody)" stroke="#5c2808" stroke-width="7" stroke-linejoin="round" />
+    <!-- Right mid fold -->
+    <path d="M76 34 C86 -12, 64 -58, 28 -68 C24 -26, 30 22, 44 48 C58 50, 70 44, 76 34 Z" fill="url(#breadBody)" stroke="#5c2808" stroke-width="7" stroke-linejoin="round" />
+    <!-- Center crown -->
+    <path d="M-44 44 C-52 -20, -34 -82, 0 -86 C34 -82, 52 -20, 44 44 C24 56, -24 56, -44 44 Z" fill="url(#breadBody)" stroke="#5c2808" stroke-width="8" stroke-linejoin="round" />
+    <!-- Gloss highlights -->
+    <path d="M-16 -56 C-4 -66, 12 -64, 18 -48" fill="none" stroke="#fff7d6" stroke-width="8" stroke-linecap="round" opacity="0.82" />
+    <path d="M-54 -28 C-48 -42, -38 -46, -32 -38" fill="none" stroke="#fff7d6" stroke-width="6" stroke-linecap="round" opacity="0.65" />
+    <path d="M54 -28 C48 -42, 38 -46, 32 -38" fill="none" stroke="#fff7d6" stroke-width="6" stroke-linecap="round" opacity="0.65" />
+  </g>
+
+  <!-- Floating steam wisps -->
+  <path d="M214 118 C206 102, 222 92, 214 78" fill="none" stroke="#fff3cf" stroke-width="7" stroke-linecap="round" opacity="0.72" />
+  <path d="M256 108 C248 90, 264 78, 256 64" fill="none" stroke="#fff3cf" stroke-width="8" stroke-linecap="round" opacity="0.86" />
+  <path d="M298 118 C290 102, 306 92, 298 78" fill="none" stroke="#fff3cf" stroke-width="7" stroke-linecap="round" opacity="0.72" />
+
+  <!-- Bottom banner ribbon -->
+  <rect x="92" y="324" width="328" height="72" rx="36" fill="url(#ribbon)" stroke="#fff2c6" stroke-width="6" />
+  <text x="256" y="372" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="40" letter-spacing="2" fill="#fffaf0">MIGA MÍA</text>
+
+  <!-- Accent stars -->
+  <circle cx="128" cy="360" r="6" fill="#ffe580" />
+  <circle cx="384" cy="360" r="6" fill="#ffe580" />
+</svg>

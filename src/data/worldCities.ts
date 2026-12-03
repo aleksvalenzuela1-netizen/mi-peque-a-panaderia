@@ -27,6 +27,8 @@ export interface WorldTheme3D {
 
 export interface WorldCityEntry {
   code: string;
+  requiredLevel: number;
+  stepDelta: number;
   cityEs: string;
   countryEs: string;
   cityEn: string;
@@ -49,7 +51,27 @@ export interface WorldCityEntry {
 
 export const STARTING_COUNTRY_CODE = 'mx';
 
-export const WORLD_CITIES: WorldCityEntry[] = [
+/**
+ * Escalón de niveles requerido respecto a la ciudad anterior:
+ * Ciudad 1: inicio (0), Ciudad 2: +2, Ciudad 3: +4, Ciudad 4: +6, Ciudad 5: +8...
+ */
+export function getCityStepDelta(index: number): number {
+  const safeIdx = Math.max(0, Math.floor(index));
+  return safeIdx * 2;
+}
+
+/**
+ * Meta de nivel acumulativa para desbloquear la ciudad en `index`:
+ * 1, 3 (+2), 7 (+4), 13 (+6), 21 (+8), 31 (+10), 43 (+12)...
+ */
+export function getCityUnlockLevel(index: number): number {
+  const safeIdx = Math.max(0, Math.floor(index));
+  return 1 + safeIdx * (safeIdx + 1);
+}
+
+type RawWorldCityEntry = Omit<WorldCityEntry, 'requiredLevel' | 'stepDelta'>;
+
+const RAW_WORLD_CITIES: RawWorldCityEntry[] = [
   {
     code: 'mx',
     cityEs: 'Ciudad de México',
@@ -912,51 +934,171 @@ export const WORLD_CITIES: WorldCityEntry[] = [
   },
 ];
 
+export const WORLD_CITIES: WorldCityEntry[] = RAW_WORLD_CITIES.map((city, idx) => ({
+  ...city,
+  requiredLevel: getCityUnlockLevel(idx),
+  stepDelta: getCityStepDelta(idx),
+}));
+
 export const TOTAL_WORLD_COUNTRIES = WORLD_CITIES.length;
 
 export function getWorldCityByCode(code: string): WorldCityEntry {
   return WORLD_CITIES.find((c) => c.code === code) ?? WORLD_CITIES[0];
 }
 
+export function isCityUnlockedAtLevel(code: string, level: number): boolean {
+  const city = getWorldCityByCode(code);
+  return Math.max(1, Math.floor(level)) >= city.requiredLevel;
+}
+
+export function getUnlockedCitiesForLevel(level: number): WorldCityEntry[] {
+  const safeLv = Math.max(1, Math.floor(level));
+  return WORLD_CITIES.filter((c) => c.requiredLevel <= safeLv);
+}
+
+export function getNextLockedCityForLevel(
+  level: number,
+): { city: WorldCityEntry; levelsRemaining: number } | null {
+  const safeLv = Math.max(1, Math.floor(level));
+  const next = WORLD_CITIES.find((c) => c.requiredLevel > safeLv);
+  if (!next) return null;
+  return {
+    city: next,
+    levelsRemaining: Math.max(1, next.requiredLevel - safeLv),
+  };
+}
+
 /**
- * Elige aleatoriamente una ciudad de un país que NUNCA ha sido visitado.
- * Si el jugador ya conquistó los 20 países del catálogo, elige otro país distinto al actual
- * para continuar su gira mundial sin repetir el actual.
+ * Elige la siguiente ciudad recién desbloqueada o desbloqueada aún no visitada
+ * sin permitir viajar a ciudades que todavía requieren más nivel.
  */
 export function pickNextRandomUnvisitedCity(
   visitedCountryCodes: string[],
   currentCountryCode: string,
+  level = 999,
 ): WorldCityEntry {
   const visitedSet = new Set(visitedCountryCodes);
-  const unvisited = WORLD_CITIES.filter((c) => !visitedSet.has(c.code));
-  if (unvisited.length > 0) {
-    return unvisited[Math.floor(Math.random() * unvisited.length)];
+  const unlockedPool = getUnlockedCitiesForLevel(level);
+  const unvisitedUnlocked = unlockedPool.filter((c) => !visitedSet.has(c.code));
+  if (unvisitedUnlocked.length > 0) {
+    return unvisitedUnlocked[0];
   }
-  const others = WORLD_CITIES.filter((c) => c.code !== currentCountryCode);
-  return others[Math.floor(Math.random() * others.length)] ?? WORLD_CITIES[0];
+  return getWorldCityByCode(currentCountryCode);
 }
 
 /**
- * Construye la configuración del Duelo Culinario combinando la dificultad del nivel actual
- * con el Maestro Panadero y la identidad de la ciudad/país actual.
+ * Devuelve las ciudades candidatas para mudarse al abrir una nueva sucursal,
+ * priorizando ciudades aún no conquistadas y excluyendo la ciudad actual.
+ */
+export function getRelocationCandidateCities(
+  currentCountryCode: string,
+  conqueredCountries: string[],
+): WorldCityEntry[] {
+  const conqueredSet = new Set(conqueredCountries);
+  const others = WORLD_CITIES.filter((c) => c.code !== currentCountryCode);
+  const unconquered = others.filter((c) => !conqueredSet.has(c.code));
+  const conquered = others.filter((c) => conqueredSet.has(c.code));
+  return [...unconquered, ...conquered];
+}
+
+interface LevelDuelTierSpec {
+  tier: 1 | 2 | 3 | 4 | 5 | 6;
+  durationSec: number;
+  targetScore: number;
+  rewardMoney: number;
+  rewardTickets: number;
+  nameEs: string;
+  nameEn: string;
+  objectiveEs: string;
+  objectiveEn: string;
+  isCityFinale?: boolean;
+}
+
+const LEVEL_DUEL_TIERS: LevelDuelTierSpec[] = [
+  {
+    tier: 1,
+    durationSec: 35,
+    targetScore: 680,
+    rewardMoney: 280,
+    rewardTickets: 0,
+    nameEs: 'Hora Pico Matutina',
+    nameEn: 'Morning Rush Bake & Serve',
+    objectiveEs: 'Hornea y sirve panes básicos (Baguette, Croissant, Hogaza) al ritmo de la mañana.',
+    objectiveEn: 'Bake and serve core morning breads (Baguette, Croissant, Loaf) under rush pressure.',
+  },
+  {
+    tier: 2,
+    durationSec: 38,
+    targetScore: 980,
+    rewardMoney: 480,
+    rewardTickets: 0,
+    nameEs: 'Salón de Café y Pan',
+    nameEn: 'Seated Coffee & Bread Service',
+    objectiveEs: 'Combina Brioche y café recién hecho con pedidos cronometrados para mesas satisfechas.',
+    objectiveEn: 'Pair fresh Brioche and coffee in timed combos to keep seated guests delighted.',
+  },
+  {
+    tier: 3,
+    durationSec: 40,
+    targetScore: 1280,
+    rewardMoney: 760,
+    rewardTickets: 1,
+    nameEs: 'Defensa Nocturna Antirrobo',
+    nameEn: 'Night-Shift Theft Defense',
+    objectiveEs: 'Hornea de noche y activa la alarma al instante cuando aparezca un ladrón nocturno.',
+    objectiveEn: 'Bake on the night shift and trigger the security alarm fast whenever a prowler strikes.',
+  },
+  {
+    tier: 4,
+    durationSec: 42,
+    targetScore: 1620,
+    rewardMoney: 1120,
+    rewardTickets: 1,
+    nameEs: 'Desafío de Catering Cronometrado',
+    nameEn: 'Timed Catering Challenge',
+    objectiveEs: 'Completa grandes bandejas de catering de 5 piezas contra reloj sin perder tu racha.',
+    objectiveEn: 'Assemble large 5-item catering trays against the clock without breaking your streak.',
+  },
+  {
+    tier: 5,
+    durationSec: 44,
+    targetScore: 1960,
+    rewardMoney: 1540,
+    rewardTickets: 2,
+    nameEs: 'Exhibición Maestro Chocolatero',
+    nameEn: 'Master Chocolatier Showcase',
+    objectiveEs: 'Precisión milimétrica en el horno y combos de repostería fina y tartas de autor.',
+    objectiveEn: 'Razor-thin oven timing paired with fine pastry and signature tart combinations.',
+  },
+  {
+    tier: 6,
+    durationSec: 48,
+    targetScore: 2350,
+    rewardMoney: 2200,
+    rewardTickets: 3,
+    nameEs: 'Gran Final de la Ciudad',
+    nameEn: 'Full-Service City Finale',
+    objectiveEs: 'Prueba definitiva: horneado experto, banquetes gourmet y defensa antirrobo en vivo.',
+    objectiveEn: 'Ultimate showdown: precision baking, gourmet banquets, and live night-theft defense.',
+    isCityFinale: true,
+  },
+];
+
+/**
+ * Construye la configuración del Duelo de Promoción de Nivel (Niveles 1–6)
+ * combinando la dificultad escalada del nivel actual con el Maestro Panadero de la ciudad.
  */
 export function buildCityChallengeForWorld(
   currentLevel: number,
   countryCode: string,
 ): CityDuelConfig {
-  const safeLv = Math.max(1, Math.floor(currentLevel));
+  const safeLv = Math.max(1, Math.min(6, Math.floor(currentLevel)));
   const city = getWorldCityByCode(countryCode);
-
-  const durationTable = [35, 38, 40, 42, 45];
-  const scoreTable = [780, 1050, 1320, 1620, 1920];
-  const moneyTable = [280, 480, 760, 1080, 1520];
-
-  const idx = Math.min(safeLv - 1, scoreTable.length - 1);
-  const extraTiers = Math.max(0, safeLv - scoreTable.length);
+  const spec = LEVEL_DUEL_TIERS[safeLv - 1] ?? LEVEL_DUEL_TIERS[0];
 
   return {
     fromLevel: safeLv,
-    targetLevel: safeLv + 1,
+    targetLevel: spec.isCityFinale ? 6 : safeLv + 1,
     countryCode: city.code,
     cityName: city.cityEs,
     countryName: city.countryEs,
@@ -964,10 +1106,16 @@ export function buildCityChallengeForWorld(
     rivalTitle: city.rivalTitleEs,
     rivalQuote: city.rivalQuoteEs,
     challengeTitle: city.challengeTitleEs,
-    duelDurationSeconds: durationTable[idx],
-    rivalTargetScore: scoreTable[idx] + extraTiers * 260,
-    rewardMoney: moneyTable[idx] + extraTiers * 420,
-    rewardTickets: 0,
+    duelDurationSeconds: spec.durationSec,
+    rivalTargetScore: spec.targetScore,
+    rewardMoney: spec.rewardMoney,
+    rewardTickets: spec.rewardTickets,
+    duelTier: spec.tier,
+    tierNameEs: spec.nameEs,
+    tierNameEn: spec.nameEn,
+    tierObjectiveEs: spec.objectiveEs,
+    tierObjectiveEn: spec.objectiveEn,
+    isCityFinale: Boolean(spec.isCityFinale),
     avatarPalette: city.avatarPalette,
   };
 }

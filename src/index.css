@@ -12,6 +12,7 @@
   #root {
     width: 100%;
     height: 100%;
+    height: 100dvh;
     margin: 0;
     padding: 0;
     overflow: hidden;
@@ -43,4 +44,313 @@
 .bakery-scroll::-webkit-scrollbar-thumb {
   background: rgba(120, 82, 48, 0.28);
   border-radius: 9999px;
+}
+
+/* Animaciones ligeras solo por compositor (transform / opacity) para pantalla de carga y portada */
+@keyframes bakery-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0);
+  }
+}
+
+@keyframes bakery-warm-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes bakery-crowd-sway-a {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0);
+  }
+}
+
+@keyframes bakery-crowd-sway-b {
+  0%,
+  100% {
+    transform: translate3d(0, -2px, 0);
+  }
+  50% {
+    transform: translate3d(0, 1.5px, 0);
+  }
+}
+
+.bakery-emblem-float {
+  animation: bakery-float 3.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.bakery-warm-glow {
+  animation: bakery-warm-pulse 2.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.bakery-crowd-sway-a {
+  animation: bakery-crowd-sway-a 3.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.bakery-crowd-sway-b {
+  animation: bakery-crowd-sway-b 3.9s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes bakery-map-beacon {
+  0% {
+    opacity: 0.78;
+    transform: scale(0.92);
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: scale(1.52);
+  }
+}
+
+@keyframes bakery-map-node-bob {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+.bakery-map-beacon {
+  animation: bakery-map-beacon 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.bakery-map-node-bob {
+  animation: bakery-map-node-bob 2.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Animaciones ligeras (transform / opacity) para los minijuegos post-nivel */
+@keyframes bakery-duel-modal-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.93);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.012);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes bakery-duel-round-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes bakery-duel-score-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes bakery-duel-vs-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes bakery-duel-zone-glow {
+  0%,
+  100% {
+    opacity: 0.78;
+    transform: scaleY(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleY(1.04);
+  }
+}
+
+@keyframes bakery-duel-flame-dance {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-3deg) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -2px, 0) rotate(3deg) scale(1.1);
+  }
+}
+
+@keyframes bakery-duel-slot-active {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0) scale(1.04);
+  }
+}
+
+@keyframes bakery-duel-feedback-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0) scale(0.86);
+  }
+  60% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0) scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes bakery-duel-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  45% {
+    transform: translate3d(5px, 0, 0);
+  }
+  70% {
+    transform: translate3d(-3px, 0, 0);
+  }
+  88% {
+    transform: translate3d(2px, 0, 0);
+  }
+}
+
+@keyframes bakery-duel-urgent {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes bakery-duel-trophy-celebrate {
+  0% {
+    opacity: 0;
+    transform: scale(0.65) rotate(-10deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.14) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.bakery-duel-modal-in {
+  animation: bakery-duel-modal-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.bakery-duel-round-in {
+  animation: bakery-duel-round-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.bakery-duel-score-pop {
+  animation: bakery-duel-score-pop 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bakery-duel-vs-pulse {
+  animation: bakery-duel-vs-pulse 1.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.bakery-duel-zone-glow {
+  animation: bakery-duel-zone-glow 1.25s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.bakery-duel-flame-dance {
+  animation: bakery-duel-flame-dance 0.9s ease-in-out infinite;
+  will-change: transform;
+}
+
+.bakery-duel-slot-active {
+  animation: bakery-duel-slot-active 0.95s ease-in-out infinite;
+  will-change: transform;
+}
+
+.bakery-duel-feedback-pop {
+  animation: bakery-duel-feedback-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.bakery-duel-shake {
+  animation: bakery-duel-shake 0.32s ease-out;
+}
+
+.bakery-duel-urgent {
+  animation: bakery-duel-urgent 0.7s ease-in-out infinite;
+  will-change: transform;
+}
+
+.bakery-duel-trophy-celebrate {
+  animation: bakery-duel-trophy-celebrate 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bakery-emblem-float,
+  .bakery-warm-glow,
+  .bakery-crowd-sway-a,
+  .bakery-crowd-sway-b,
+  .bakery-map-beacon,
+  .bakery-map-node-bob,
+  .bakery-duel-modal-in,
+  .bakery-duel-round-in,
+  .bakery-duel-score-pop,
+  .bakery-duel-vs-pulse,
+  .bakery-duel-zone-glow,
+  .bakery-duel-flame-dance,
+  .bakery-duel-slot-active,
+  .bakery-duel-feedback-pop,
+  .bakery-duel-shake,
+  .bakery-duel-urgent,
+  .bakery-duel-trophy-celebrate {
+    animation: none;
+    will-change: auto;
+  }
 }

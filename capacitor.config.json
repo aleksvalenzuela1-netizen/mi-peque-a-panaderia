@@ -1,6 +1,6 @@
 {
   "appId": "com.mipequenapanaderia.app",
-  "appName": "Mi Pequeña Panadería",
+  "appName": "Miga Mía",
   "webDir": "dist",
   "plugins": {
     "AdMob": {

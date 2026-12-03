@@ -5,7 +5,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Coins, Play, Ticket, TrendingUp, X } from 'lucide-react';
+import { CheckCircle2, Coins, Play, Swords, Ticket, TrendingUp, Wheat, X } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { AD_PLACEMENTS_TRANSLATIONS } from '../i18n/translations';
 import { AD_PLACEMENTS, AdService } from '../services/AdService';
@@ -34,6 +34,14 @@ export const AdRewardModal: React.FC<AdRewardModalProps> = ({
     setSecondsLeft(placementMeta.durationSeconds);
     setSettled(false);
     settledRef.current = false;
+
+    return () => {
+      // Si el modal se desmonta inesperadamente antes de resolverse, liberar sesión para evitar bloqueo
+      if (!settledRef.current) {
+        settledRef.current = true;
+        AdService.dismissWebAd(sessionId);
+      }
+    };
   }, [sessionId, placementMeta.durationSeconds]);
 
   useEffect(() => {
@@ -70,17 +78,35 @@ export const AdRewardModal: React.FC<AdRewardModalProps> = ({
     AdService.dismissWebAd(sessionId);
   };
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (settledRef.current) return;
+        settledRef.current = true;
+        setSettled(true);
+        if (finished) {
+          AdService.completeWebAd(sessionId);
+        } else {
+          AdService.dismissWebAd(sessionId);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [finished, sessionId]);
+
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#241108]/75 p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#241108]/78 p-2 pt-11 sm:p-3 sm:pt-12"
       onClick={handleCloseEarly}
     >
       <div
-        className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#c87d2e]/50 bg-[#fffcf5] text-[#361c10] shadow-2xl"
+        className="flex max-h-[78dvh] w-full max-w-[92vw] flex-col overflow-hidden rounded-2xl border border-[#c87d2e]/50 bg-[#fffcf5] text-[#361c10] shadow-xl sm:max-w-[440px]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Barra superior fija de anuncio */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-4 py-2.5 text-[#fff9ef]">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-3.5 py-2 text-[#fff9ef]">
           <div className="flex min-w-0 items-center gap-2 text-xs font-bold">
             <Play className="h-3.5 w-3.5 shrink-0 text-[#ffd54f]" />
             <span className="truncate">{t.header}</span>
@@ -94,7 +120,7 @@ export const AdRewardModal: React.FC<AdRewardModalProps> = ({
               type="button"
               disabled={settled}
               onClick={handleCloseEarly}
-              className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-2.5 py-1 text-xs font-bold text-[#fff9ef] transition-colors hover:bg-[#fffaf0]/25 disabled:opacity-50"
+              className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-2 py-0.5 text-[11px] font-bold text-[#fff9ef] transition-colors hover:bg-[#fffaf0]/25 disabled:opacity-50"
               title={c.close}
               aria-label={c.close}
             >
@@ -104,36 +130,40 @@ export const AdRewardModal: React.FC<AdRewardModalProps> = ({
           </div>
         </div>
 
-        {/* Vista central compacta (única zona con scroll si la pantalla es muy baja) */}
-        <div className="bakery-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
-          <div className="rounded-xl border border-[#e3be8a] bg-[#fffaf0] px-3.5 py-3 text-center">
-            <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-b from-[#ffd95a] to-[#e98c15] text-[#471e07] shadow-xs">
+        {/* Vista central sin scroll */}
+        <div className="flex min-h-0 flex-1 flex-col justify-center overflow-hidden px-3.5 py-2.5">
+          <div className="rounded-xl border border-[#e3be8a] bg-[#fffaf0] px-3 py-2.5 text-center">
+            <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-b from-[#ffd95a] to-[#e98c15] text-[#471e07] shadow-xs">
               {adType === 'double_revenue' ? (
-                <TrendingUp className="h-5 w-5" />
-              ) : adType === 'offline_double' ? (
-                <Coins className="h-5 w-5" />
+                <TrendingUp className="h-4 w-4" />
+              ) : adType === 'bonus_flour' ? (
+                <Wheat className="h-4 w-4" />
+              ) : adType === 'duel_retry' ? (
+                <Swords className="h-4 w-4" />
+              ) : adType === 'offline_double' || adType === 'session_mission_double' ? (
+                <Coins className="h-4 w-4" />
               ) : (
-                <Ticket className="h-5 w-5" />
+                <Ticket className="h-4 w-4" />
               )}
             </div>
 
-            <div className="mt-2 text-[11px] font-bold text-[#0d9488]">
+            <div className="mt-1.5 text-[10px] font-bold text-[#0d9488]">
               {t.sponsorPrefix} · {placement.sponsorName}
             </div>
-            <h3 className="font-display mt-0.5 text-lg font-bold leading-tight text-[#361c10]">
+            <h3 className="font-display mt-0.5 text-base font-bold leading-tight text-[#361c10]">
               {placement.title}
             </h3>
-            <p className="mt-1 text-[11px] leading-snug text-[#6b4228]">
+            <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[#6b4228]">
               {placement.sponsorTagline}
             </p>
 
-            <div className="mt-2.5 rounded-lg border border-[#f59e0b]/60 bg-gradient-to-b from-[#fff5cc] to-[#ffe699] px-2.5 py-1.5 text-[11px] font-bold leading-snug text-[#6e3500]">
+            <div className="mt-2 rounded-lg border border-[#f59e0b]/60 bg-gradient-to-b from-[#fff5cc] to-[#ffe699] px-2.5 py-1 text-[11px] font-bold leading-snug text-[#6e3500]">
               {t.rewardPrefix} {placement.rewardSummary}
             </div>
           </div>
 
-          {/* Barra de progreso de 5 segundos */}
-          <div className="mt-3">
+          {/* Barra de progreso de vista previa (3 segundos) */}
+          <div className="mt-2.5">
             <div className="mb-1 flex items-center justify-between text-[11px] text-[#6b4228]">
               <span>{finished ? t.completed : t.watching}</span>
               <span className="font-mono-tabular font-bold text-[#7c3aed]">{elapsedPct}%</span>
@@ -152,12 +182,12 @@ export const AdRewardModal: React.FC<AdRewardModalProps> = ({
         </div>
 
         {/* Pie fijo con acciones siempre visibles */}
-        <div className="flex shrink-0 items-center justify-between gap-2.5 border-t border-[#e5c290] bg-[#fff4de] px-4 py-2.5">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#e5c290] bg-[#fff4de] px-3.5 py-2">
           <button
             type="button"
             disabled={settled}
             onClick={handleCloseEarly}
-            className="cursor-pointer rounded-lg border border-[#dfb580] bg-[#fffcf5] px-3.5 py-2 text-xs font-bold text-[#6b4228] transition-colors hover:bg-[#ffeed2] disabled:opacity-50 whitespace-nowrap"
+            className="cursor-pointer rounded-lg border border-[#dfb580] bg-[#fffcf5] px-3 py-1.5 text-xs font-bold text-[#6b4228] transition-colors hover:bg-[#ffeed2] disabled:opacity-50 whitespace-nowrap"
           >
             {c.cancel}
           </button>
@@ -166,13 +196,13 @@ export const AdRewardModal: React.FC<AdRewardModalProps> = ({
             type="button"
             disabled={!finished || settled}
             onClick={handleClaim}
-            className={`flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold transition-colors whitespace-nowrap ${
+            className={`flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
               finished && !settled
                 ? 'bg-gradient-to-b from-[#16be7e] to-[#047857] text-white shadow-sm hover:from-[#1ad18c] hover:to-[#058c65]'
                 : 'cursor-not-allowed bg-[#ede0ce] text-[#9b7d66]'
             }`}
           >
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
             <span>
               {finished ? t.claim : t.wait.replace('{s}', String(secondsLeft))}
             </span>

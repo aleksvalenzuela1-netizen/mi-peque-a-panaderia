@@ -9,8 +9,14 @@ import {
   AchievementItem,
   AdRewardType,
   CityDuelConfig,
+  CoreMovableId,
+  getBaseMovableId,
+  getMovableInstanceNumber,
   GoldenRewardId,
+  getWallColorConfig,
+  isShopItemId,
   MissionItem,
+  MovableObjectId,
   NoticeSpec,
   ProductId,
   ShopItemId,
@@ -52,6 +58,11 @@ export const PRODUCTS_TRANSLATIONS: Record<
     recipe_pt: { name: 'Pastel de Nata', shortName: 'Pastel Nata' },
     recipe_se: { name: 'Kanelbulle de Canela', shortName: 'Kanelbulle' },
     recipe_pe: { name: 'Pan Chuta Andino', shortName: 'Pan Chuta' },
+    cafe_espresso: { name: 'Café Espresso', shortName: 'Espresso' },
+    cappuccino: { name: 'Cappuccino Crema', shortName: 'Cappuccino' },
+    matcha_latte: { name: 'Matcha Latte', shortName: 'Matcha' },
+    pan_chocolate: { name: 'Pan de Chocolate', shortName: 'Chocolatín' },
+    pretzel_artesanal: { name: 'Pretzel Salado', shortName: 'Pretzel' },
   },
   en: {
     baguette: { name: 'Classic Baguette', shortName: 'Baguette' },
@@ -80,6 +91,11 @@ export const PRODUCTS_TRANSLATIONS: Record<
     recipe_pt: { name: 'Pastel de Nata', shortName: 'Pastel Nata' },
     recipe_se: { name: 'Swedish Kanelbulle', shortName: 'Kanelbulle' },
     recipe_pe: { name: 'Andean Pan Chuta', shortName: 'Pan Chuta' },
+    cafe_espresso: { name: 'Espresso Coffee', shortName: 'Espresso' },
+    cappuccino: { name: 'Cappuccino Cream', shortName: 'Cappuccino' },
+    matcha_latte: { name: 'Matcha Latte', shortName: 'Matcha' },
+    pan_chocolate: { name: 'Chocolate Bread', shortName: 'Chocolatine' },
+    pretzel_artesanal: { name: 'Artisan Pretzel', shortName: 'Pretzel' },
   },
 };
 
@@ -114,7 +130,7 @@ export const UPGRADES_TRANSLATIONS: Record<
     },
     cafeSeating: {
       name: 'Terraza y Mesas Café',
-      description: 'Suma +1.5s de paciencia y +€0.35 de propina base en mesa por nivel.',
+      description: 'Suma +1.5s de paciencia y +$0.55 de propina base en mesa por nivel.',
     },
   },
   en: {
@@ -144,7 +160,7 @@ export const UPGRADES_TRANSLATIONS: Record<
     },
     cafeSeating: {
       name: 'Café Terrace & Tables',
-      description: 'Adds +1.5s customer patience and +€0.35 base table tip per level.',
+      description: 'Adds +1.5s customer patience and +$0.55 base table tip per level.',
     },
   },
 };
@@ -186,6 +202,14 @@ export const SHOP_ITEMS_TRANSLATIONS: Record<
       name: 'Faroles de Latón Cálido',
       description: 'Iluminación 3D elegante: +8% propinas en mesa y +4% probabilidad VIP.',
     },
+    machArtisanOven: {
+      name: 'Horno Artesanal',
+      description: 'Horno de ladrillo y cobre movible: +1 ranura de horneado simultáneo (máx. 4 por nivel).',
+    },
+    machArtisanDisplay: {
+      name: 'Vitrina Artesanal',
+      description: 'Vitrina iluminada de pan movible: +8 uds de capacidad máxima de stock por receta (máx. 4).',
+    },
     machineDoughMixer: {
       name: 'Amasadora Espiral Industrial',
       description: 'Máquina 3D en cocina: ahorra 1 kg de harina en recetas grandes y acelera +8% al panadero.',
@@ -201,6 +225,234 @@ export const SHOP_ITEMS_TRANSLATIONS: Record<
     machineDoughSheeter: {
       name: 'Laminadora Industrial de Masa',
       description: 'Mesa laminadora 3D: hojaldre uniforme que da +7% valor de venta y +5% velocidad.',
+    },
+    objPaddedChair: {
+      name: 'Silla Acolchada de Café',
+      description: 'Asiento cómodo 3D para clientes: aporta +0.4s de paciencia al esperar.',
+    },
+    objOakBistroTable: {
+      name: 'Mesa Bistró de Roble',
+      description: 'Mesa cálida de madera 3D: +0.4s paciencia y +2% propinas en salón.',
+    },
+    objCopperBarStool: {
+      name: 'Taburete Alto de Cobre',
+      description: 'Asiento elegante de barra 3D: mejora el ambiente con +3% propinas.',
+    },
+    objRoundCafeTable: {
+      name: 'Velador Redondo de Mármol',
+      description: 'Mesa parisina 3D: suma +2% popularidad y +0.5s paciencia de clientes.',
+    },
+    objTuftedBench: {
+      name: 'Banco Tapizado Boutique',
+      description: 'Banca de espera confortable 3D: otorga +0.8s extra de paciencia.',
+    },
+    objTrayOrganizer: {
+      name: 'Organizador de Bandejas',
+      description: 'Torre de charolas 3D para horneado ágil: +3% velocidad de horneado.',
+    },
+    objSpiceCrateRack: {
+      name: 'Estantería de Especias',
+      description: 'Especiero de roble 3D con frascos aromáticos: +3% valor en cada venta.',
+    },
+    objCutleryCondimentBar: {
+      name: 'Barra de Cubiertos y Azúcar',
+      description: 'Estación de autoservicio 3D para café y pan: +4% propinas en mesa.',
+    },
+    objTastingBar: {
+      name: 'Mostrador de Degustación',
+      description: 'Isla de muestras frescas 3D: eleva +3% el valor percibido de tus panes.',
+    },
+    objMenuStandPodium: {
+      name: 'Atril Menú Ilustrado',
+      description: 'Pizarra en atril 3D junto al pasillo: atrae +2% flujo y +4% popularidad.',
+    },
+    objWickerBreadShelf: {
+      name: 'Estante Panadero de Mimbre',
+      description: 'Exhibidor artesanal 3D: impulsa +3% el flujo de clientes en la tienda.',
+    },
+    objFlourBinCart: {
+      name: 'Carrito Tolva de Harina',
+      description: 'Contenedor móvil 3D de acero: suma +10 kg de almacenamiento máximo de harina.',
+    },
+    objGlassPastryCase: {
+      name: 'Vitrina Auxiliar de Cristal',
+      description: 'Vitrina compacta 3D: añade +1 unidad extra de capacidad por receta.',
+    },
+    objPackagingStation: {
+      name: 'Estación de Empaque Rápido',
+      description: 'Mesa con cajas y lazos 3D: acelera +4% el cobro en caja registradora.',
+    },
+    objBoutiqueCheckoutDesk: {
+      name: 'Mostrador Boutique de Mármol',
+      description: 'Caja auxiliar de lujo 3D: aporta +5% valor de venta y +3% propinas.',
+    },
+    ornTerracottaOlivePot: {
+      name: 'Maceta Terracota de Olivo',
+      description: 'Árbol decorativo 3D en barro cocido: aporta +2% popularidad al local.',
+    },
+    ornWovenBreadBaskets: {
+      name: 'Cestas Tejidas Decorativas',
+      description: 'Conjunto rústico de mimbre 3D: atrae +2% flujo de clientes curiosos.',
+    },
+    ornLavenderPlanterBox: {
+      name: 'Jardinera Aromática de Lavanda',
+      description: 'Caja floral 3D relajante: suma +0.6s de paciencia a los comensales.',
+    },
+    ornBrassTableLamp: {
+      name: 'Lámpara de Mesa en Latón',
+      description: 'Luz cálida 3D sobre pedestal: aumenta +3% las propinas de mesa.',
+    },
+    ornArtisanPaintingFrame: {
+      name: 'Cuadro Dorado de Panadería',
+      description: 'Obra enmarcada sobre caballete 3D: añade +3% propinas por ambiente.',
+    },
+    ornMiniGarlandStand: {
+      name: 'Arco Miniatura de Banderines',
+      description: 'Soporte festivo 3D de pie: suma +3% popularidad al instante.',
+    },
+    ornVintageWallClock: {
+      name: 'Reloj Clásico de Pedestal',
+      description: 'Reloj artesanal 3D con péndulo: hace más amena la espera (+0.6s paciencia).',
+    },
+    ornGoldenWheatSheaf: {
+      name: 'Gavilla Dorada de Trigo',
+      description: 'Emblema tradicional panadero 3D: otorga +3% popularidad permanente.',
+    },
+    ornRoseVasePedestal: {
+      name: 'Pedestal con Rosas Frescas',
+      description: 'Columna floral de mármol 3D: atrae +3% más clientes VIP críticos.',
+    },
+    ornHangingHerbRack: {
+      name: 'Colgador de Hierbas Frescas',
+      description: 'Aros de romero y laurel 3D: mejora el aroma y da +2% tolerancia de precio.',
+    },
+    ornCeramicCookieJars: {
+      name: 'Frascos Cerámicos de Galletas',
+      description: 'Exhibición nostálgica 3D sobre cómoda: suma +4% propinas de clientes.',
+    },
+    ornNeonCroissantSign: {
+      name: 'Letrero Luminoso Croissant',
+      description: 'Tótem luminoso 3D muy llamativo: impulsa +5% el flujo de visitantes.',
+    },
+    ornParisianStreetLamp: {
+      name: 'Farola Parisina Clásica',
+      description: 'Poste de hierro forjado 3D: aumenta +4% probabilidad de clientes VIP.',
+    },
+    ornChocolateFountain: {
+      name: 'Fuente de Chocolate Artesanal',
+      description: 'Cascada dulce 3D en mármol: otorga +5% propinas y +3% clientes VIP.',
+    },
+    ornMasterTrophyCase: {
+      name: 'Vitrina de Trofeos Maestros',
+      description: 'Galardones dorados 3D: +5% popularidad y +4% probabilidad de clientes VIP.',
+    },
+    machChilledJuiceDispenser: {
+      name: 'Dispensador de Jugos Fríos',
+      description: 'Bebidas frescas 3D junto al café: +0.5s paciencia y +4% propinas.',
+    },
+    machGrainMill: {
+      name: 'Molino Artesanal de Grano',
+      description: 'Molino 3D de madera y acero: +4 kg extra por saco y +10 kg almacén.',
+    },
+    machBreadSlicer: {
+      name: 'Rebanadora de Pan Clásica',
+      description: 'Corte automático 3D de precisión: acelera +4% el despacho en caja.',
+    },
+    machPlanetaryBeatMixer: {
+      name: 'Batidora Planetaria Profesional',
+      description: 'Mezclado uniforme 3D: +4% velocidad de horneado y +2% valor de venta.',
+    },
+    machEspressoBarista: {
+      name: 'Cafetera Espresso Barista',
+      description: 'Estación italiana 3D de doble grupo: +3% valor de venta y +5% propinas.',
+    },
+    machCreamWhipper: {
+      name: 'Montadora de Crema Fría',
+      description: 'Acabados finos de repostería 3D: añade +3% tolerancia de precio.',
+    },
+    machGlazeWarmer: {
+      name: 'Bañadora Térmica de Glaseado',
+      description: 'Brillo perfecto en tartas y roles 3D: +4% valor en todas las ventas.',
+    },
+    machStoneDeckOven: {
+      name: 'Horno Auxiliar de Piedra',
+      description: 'Cámara refractaria 3D compacta: suma +5% velocidad de horneado.',
+    },
+    machPastryRollerMini: {
+      name: 'Estiradora Compacta de Hojaldre',
+      description: 'Rodillo continuo 3D: +4% valor de venta y +3% velocidad de horneado.',
+    },
+    machColdGelatoDisplay: {
+      name: 'Módulo Refrigerado de Postres',
+      description: 'Vitrina fría 3D: +1 capacidad por producto y +3% valor por frescura.',
+    },
+    machFermentationProofer: {
+      name: 'Cámara de Fermentación Controlada',
+      description: 'Cabina acristalada 3D con humedad ideal: +6% velocidad de horneado.',
+    },
+    machCocoaRoaster: {
+      name: 'Tostador Aromático de Cacao',
+      description: 'Tambor giratorio 3D: atrae +3% flujo de clientes y +5% probabilidad VIP.',
+    },
+    machCupcakeDepositor: {
+      name: 'Dosificadora Automática de Masa',
+      description: 'Tolva de precisión 3D: eleva +5% el valor artesanal de tus piezas.',
+    },
+    machSteamRotaryOven: {
+      name: 'Horno Rotatorio a Vapor',
+      description: 'Gran torre horneadora 3D: añade +8% velocidad total de horneado.',
+    },
+    machColdBlastChiller: {
+      name: 'Abatidor de Frío Industrial',
+      description: 'Conservación ultrarrápida 3D: +1 capacidad por vitrina y +5% valor de venta.',
+    },
+    objWroughtIronChair: {
+      name: 'Silla de Forja Artesanal',
+      description: 'Asiento 3D de hierro forjado para interior o patio: +0.5s paciencia y +2% propinas.',
+    },
+    objVelvetBarStool: {
+      name: 'Taburete de Terciopelo Real',
+      description: 'Asiento alto 3D con cojín capitoné: +4% propinas de mesa y +0.4s paciencia.',
+    },
+    objRusticWoodenTable: {
+      name: 'Mesa Rústica de Roble',
+      description: 'Mesa doble 3D con dos bancos para sentarse a comer: +0.7s paciencia y +3% propinas.',
+    },
+    objCornerBench: {
+      name: 'Banca Esquinera Acolchada',
+      description: 'Asiento doble 3D de madera y lino: +1.0s paciencia de espera y +0.08⭐ reputación.',
+    },
+    objCushionedBooth: {
+      name: 'Cabina Tapizada Boutique',
+      description: 'Reservado doble 3D con mesa integrada: +1.2s paciencia, +5% propinas y +0.10⭐.',
+    },
+    objPastryDisplayIsland: {
+      name: 'Isla Central de Pastelería',
+      description: 'Expositor panorámico 3D: +2 capacidad de stock por pan y +4% flujo de clientes.',
+    },
+    ornVintagePendulumClock: {
+      name: 'Reloj de Pared con Péndulo',
+      description: 'Reloj clásico de latón 3D: ameniza la espera (+0.7s paciencia y +0.06⭐).',
+    },
+    ornFramedPastryArt: {
+      name: 'Cuadro de Pastelería Dorada',
+      description: 'Galería enmarcada 3D de bollería: +4% propinas de mesa y +0.06⭐ reputación.',
+    },
+    ornWoodenBakerySign: {
+      name: 'Letrero Artesanal Tallado',
+      description: 'Emblema de cedro y oro 3D: atrae +5% flujo de clientes y +0.07⭐ reputación.',
+    },
+    ornAromaticFlowerPlanter: {
+      name: 'Jardinera Aromática Imperial',
+      description: 'Macetero floral perfumado 3D: +0.9s paciencia a clientes y +0.08⭐ reputación.',
+    },
+    ornWarmPendantLamp: {
+      name: 'Lámpara Colgante Ámbar',
+      description: 'Luminaria cálida de cristal y cobre 3D: +6% propinas de mesa y +0.09⭐ reputación.',
+    },
+    ornMenuChalkboard: {
+      name: 'Pizarra de Especialidades',
+      description: 'Cartelera gourmet ilustrada 3D: +6% flujo de clientes y +3% valor de venta.',
     },
   },
   en: {
@@ -236,6 +488,14 @@ export const SHOP_ITEMS_TRANSLATIONS: Record<
       name: 'Warm Brass Wall Lanterns',
       description: '3D facade lighting: +8% table tips and +4% VIP arrival chance.',
     },
+    machArtisanOven: {
+      name: 'Artisan Oven',
+      description: 'Freely placeable brick & copper oven: +1 simultaneous baking slot (max 4 by level).',
+    },
+    machArtisanDisplay: {
+      name: 'Artisan Display Case',
+      description: 'Freely placeable illuminated bread display: +8 max shelf stock per recipe (max 4).',
+    },
     machineDoughMixer: {
       name: 'Industrial Spiral Mixer',
       description: '3D kitchen mixer: saves 1 kg flour on large recipes and speeds up baker +8%.',
@@ -251,6 +511,234 @@ export const SHOP_ITEMS_TRANSLATIONS: Record<
     machineDoughSheeter: {
       name: 'Industrial Dough Sheeter',
       description: '3D pastry laminator table: flaky precision adding +7% sale value & +5% bake speed.',
+    },
+    objPaddedChair: {
+      name: 'Padded Café Chair',
+      description: 'Comfortable 3D guest seat: grants +0.4s customer patience while waiting.',
+    },
+    objOakBistroTable: {
+      name: 'Oak Bistro Table',
+      description: 'Warm 3D timber dining spot: +0.4s patience and +2% table tips.',
+    },
+    objCopperBarStool: {
+      name: 'Copper Bar Stool',
+      description: 'Sleek 3D counter stool: elevates ambiance with +3% extra tips.',
+    },
+    objRoundCafeTable: {
+      name: 'Round Marble Café Table',
+      description: 'Parisian 3D table: adds +2% popularity and +0.5s customer patience.',
+    },
+    objTuftedBench: {
+      name: 'Tufted Boutique Bench',
+      description: 'Plush 3D waiting bench: grants +0.8s extra customer patience.',
+    },
+    objTrayOrganizer: {
+      name: 'Baking Tray Organizer',
+      description: '3D rack for hot sheets: speeds up bakery turnaround by +3% bake speed.',
+    },
+    objSpiceCrateRack: {
+      name: 'Artisan Spice Rack',
+      description: '3D oak shelf with aromatic jars: +3% value across all bakery sales.',
+    },
+    objCutleryCondimentBar: {
+      name: 'Cutlery & Condiment Bar',
+      description: '3D self-serve café station: increases table tips by +4%.',
+    },
+    objTastingBar: {
+      name: 'Fresh Tasting Bar',
+      description: '3D sample stand: raises perceived quality for +3% higher sale value.',
+    },
+    objMenuStandPodium: {
+      name: 'Menu Stand Podium',
+      description: '3D illustrated menu lectern: draws +2% traffic and +4% popularity.',
+    },
+    objWickerBreadShelf: {
+      name: 'Wicker Bread Shelf',
+      description: '3D rustic display stand: boosts customer foot traffic by +3%.',
+    },
+    objFlourBinCart: {
+      name: 'Rolling Flour Bin Cart',
+      description: '3D stainless storage bin: adds +10 kg maximum flour capacity.',
+    },
+    objGlassPastryCase: {
+      name: 'Aux Glass Pastry Case',
+      description: 'Compact 3D glass display: adds +1 stock capacity per product.',
+    },
+    objPackagingStation: {
+      name: 'Gift Packaging Station',
+      description: '3D wrapping bench with ribbon boxes: speeds up checkout by +4%.',
+    },
+    objBoutiqueCheckoutDesk: {
+      name: 'Marble Checkout Desk',
+      description: '3D boutique service counter: grants +5% sale value and +3% table tips.',
+    },
+    ornTerracottaOlivePot: {
+      name: 'Terracotta Olive Pot',
+      description: '3D Mediterranean olive tree: adds +2% bakery popularity.',
+    },
+    ornWovenBreadBaskets: {
+      name: 'Woven Bread Baskets',
+      description: '3D rustic wicker basket trio: boosts customer foot traffic by +2%.',
+    },
+    ornLavenderPlanterBox: {
+      name: 'Lavender Planter Box',
+      description: '3D fragrant floral box: gives waiting guests +0.6s extra patience.',
+    },
+    ornBrassTableLamp: {
+      name: 'Brass Table Lamp',
+      description: '3D warm glow lamp stand: boosts table tips by +3%.',
+    },
+    ornArtisanPaintingFrame: {
+      name: 'Framed Bakery Painting',
+      description: '3D gilded artwork easel: adds +3% table tips from cozy atmosphere.',
+    },
+    ornMiniGarlandStand: {
+      name: 'Mini Bunting Stand',
+      description: '3D festive floor pennant post: immediately adds +3% popularity.',
+    },
+    ornVintageWallClock: {
+      name: 'Vintage Pedestal Clock',
+      description: '3D classic pendulum clock: keeps waiting pleasant (+0.6s patience).',
+    },
+    ornGoldenWheatSheaf: {
+      name: 'Golden Wheat Sheaf',
+      description: '3D harvest emblem on oak stand: grants +3% permanent popularity.',
+    },
+    ornRoseVasePedestal: {
+      name: 'Rose Vase Pedestal',
+      description: '3D marble floral column: increases VIP critic arrival chance by +3%.',
+    },
+    ornHangingHerbRack: {
+      name: 'Hanging Herb Rack',
+      description: '3D aromatic rosemary rings: adds +2% customer price tolerance.',
+    },
+    ornCeramicCookieJars: {
+      name: 'Ceramic Cookie Jars',
+      description: '3D nostalgic cookie jar cabinet: increases customer tips by +4%.',
+    },
+    ornNeonCroissantSign: {
+      name: 'Illuminated Croissant Sign',
+      description: '3D glowing bakery totem: boosts customer arrival traffic by +5%.',
+    },
+    ornParisianStreetLamp: {
+      name: 'Parisian Street Lamp',
+      description: '3D wrought-iron lamp post: raises VIP customer chance by +4%.',
+    },
+    ornChocolateFountain: {
+      name: 'Artisan Chocolate Fountain',
+      description: '3D tiered cocoa centerpiece: +5% table tips and +3% VIP arrival chance.',
+    },
+    ornMasterTrophyCase: {
+      name: 'Master Trophy Case',
+      description: '3D golden awards cabinet: +5% popularity and +4% VIP arrival chance.',
+    },
+    machChilledJuiceDispenser: {
+      name: 'Chilled Juice Dispenser',
+      description: '3D twin beverage cooler: +0.5s patience and +4% customer tips.',
+    },
+    machGrainMill: {
+      name: 'Stone Grain Mill',
+      description: '3D wooden flour mill: +4 kg extra per flour sack and +10 kg max storage.',
+    },
+    machBreadSlicer: {
+      name: 'Classic Bread Slicer',
+      description: '3D stainless loaf slicer: speeds up register service by +4%.',
+    },
+    machPlanetaryBeatMixer: {
+      name: 'Planetary Stand Mixer',
+      description: '3D heavy-duty mixer: +4% baking speed and +2% sale value.',
+    },
+    machEspressoBarista: {
+      name: 'Barista Espresso Machine',
+      description: '3D dual-group coffee station: +3% sale value and +5% table tips.',
+    },
+    machCreamWhipper: {
+      name: 'Cold Cream Whipper',
+      description: '3D patisserie finishing unit: adds +3% price tolerance.',
+    },
+    machGlazeWarmer: {
+      name: 'Thermal Glaze Warmer',
+      description: '3D glossy pastry finisher: +4% sale value across all products.',
+    },
+    machStoneDeckOven: {
+      name: 'Aux Stone Deck Oven',
+      description: '3D hearth deck unit: increases overall baking speed by +5%.',
+    },
+    machPastryRollerMini: {
+      name: 'Compact Pastry Roller',
+      description: '3D tabletop dough roller: +4% sale value and +3% baking speed.',
+    },
+    machColdGelatoDisplay: {
+      name: 'Chilled Dessert Display',
+      description: '3D refrigerated counter: +1 stock capacity per bread and +3% value.',
+    },
+    machFermentationProofer: {
+      name: 'Climate Proofer Cabinet',
+      description: '3D glass-front fermentation unit: +6% baking speed.',
+    },
+    machCocoaRoaster: {
+      name: 'Aromatic Cocoa Roaster',
+      description: '3D rotating roaster drum: +3% customer traffic and +5% VIP chance.',
+    },
+    machCupcakeDepositor: {
+      name: 'Precision Batter Depositor',
+      description: '3D automated pastry hopper: boosts sale value by +5%.',
+    },
+    machSteamRotaryOven: {
+      name: 'Steam Rotary Tower Oven',
+      description: '3D industrial rotary oven: grants +8% total baking speed.',
+    },
+    machColdBlastChiller: {
+      name: 'Industrial Blast Chiller',
+      description: '3D rapid chiller cabinet: +1 display capacity per bread and +5% sale value.',
+    },
+    objWroughtIronChair: {
+      name: 'Wrought-Iron Bistro Chair',
+      description: '3D iron seat for indoor or patio guests: +0.5s patience and +2% table tips.',
+    },
+    objVelvetBarStool: {
+      name: 'Royal Velvet Bar Stool',
+      description: '3D plush counter stool for guests: +4% table tips and +0.4s customer patience.',
+    },
+    objRusticWoodenTable: {
+      name: 'Rustic Oak Dining Table',
+      description: '3D two-seat timber table for dining guests: +0.7s patience and +3% table tips.',
+    },
+    objCornerBench: {
+      name: 'Cushioned Corner Bench',
+      description: '3D two-seat oak & linen waiting bench: +1.0s patience and +0.08⭐ star rating.',
+    },
+    objCushionedBooth: {
+      name: 'Boutique Cushioned Booth',
+      description: '3D two-seat dining booth with table: +1.2s patience, +5% tips, and +0.10⭐.',
+    },
+    objPastryDisplayIsland: {
+      name: 'Pastry Display Island',
+      description: '3D center bakery island: +2 display capacity per bread and +4% foot traffic.',
+    },
+    ornVintagePendulumClock: {
+      name: 'Vintage Wall Pendulum Clock',
+      description: '3D brass bakery clock: keeps waiting pleasant (+0.7s patience and +0.06⭐).',
+    },
+    ornFramedPastryArt: {
+      name: 'Framed Golden Pastry Art',
+      description: '3D gilded patisserie canvas: boosts table tips by +4% and +0.06⭐ star rating.',
+    },
+    ornWoodenBakerySign: {
+      name: 'Carved Wooden Bakery Sign',
+      description: '3D cedar & gold emblem: draws +5% foot traffic and +0.07⭐ star rating.',
+    },
+    ornAromaticFlowerPlanter: {
+      name: 'Aromatic Flower Planter',
+      description: '3D fragrant floral planter box: grants +0.9s patience and +0.08⭐ star rating.',
+    },
+    ornWarmPendantLamp: {
+      name: 'Warm Amber Pendant Lamp',
+      description: '3D copper & warm glass luminaire: adds +6% table tips and +0.09⭐ star rating.',
+    },
+    ornMenuChalkboard: {
+      name: 'Specialty Menu Chalkboard',
+      description: '3D illustrated gourmet menu board: +6% foot traffic and +3% sale value.',
     },
   },
 };
@@ -492,6 +980,22 @@ export const ACHIEVEMENTS_TRANSLATIONS: Record<
   Record<string, { title: string; description: string }>
 > = {
   es: {
+    ach_bake_100: {
+      title: 'Maestro del Horno',
+      description: 'Hornea 100 panes en total.',
+    },
+    ach_patio_50: {
+      title: 'Anfitrión de Terraza',
+      description: 'Atiende a 50 clientes sentados en el patio o mesas.',
+    },
+    ach_deliveries_20: {
+      title: 'Ruta de Reparto',
+      description: 'Completa 20 entregas con repartidores.',
+    },
+    ach_cities_3: {
+      title: 'Sabor Sin Fronteras',
+      description: 'Desbloquea 3 ciudades en el mapa mundial.',
+    },
     ach_sell_25: {
       title: 'Panadero Prometedor',
       description: 'Vende 25 panes en total.',
@@ -526,10 +1030,26 @@ export const ACHIEVEMENTS_TRANSLATIONS: Record<
     },
     ach_revenue_1000: {
       title: 'Caja Fuerte Llena',
-      description: 'Genera €1,000 en ingresos totales.',
+      description: 'Genera $1,000 en ingresos totales.',
     },
   },
   en: {
+    ach_bake_100: {
+      title: 'Oven Master',
+      description: 'Bake 100 breads in total.',
+    },
+    ach_patio_50: {
+      title: 'Patio Host',
+      description: 'Serve 50 guests seated in the patio or tables.',
+    },
+    ach_deliveries_20: {
+      title: 'Delivery Route',
+      description: 'Complete 20 orders with delivery riders.',
+    },
+    ach_cities_3: {
+      title: 'Flavor Without Borders',
+      description: 'Unlock 3 cities on the world map.',
+    },
     ach_sell_25: {
       title: 'Promising Baker',
       description: 'Sell 25 baked goods in total.',
@@ -564,7 +1084,7 @@ export const ACHIEVEMENTS_TRANSLATIONS: Record<
     },
     ach_revenue_1000: {
       title: 'Full Vault',
-      description: 'Generate €1,000 in total revenue.',
+      description: 'Generate $1,000 in total revenue.',
     },
   },
 };
@@ -578,7 +1098,7 @@ export const AD_PLACEMENTS_TRANSLATIONS: Record<
 > = {
   es: {
     double_revenue: {
-      title: 'Duplicar Ganancias (2× €)',
+      title: 'Duplicar Ganancias (2× $)',
       sponsorName: 'Molinos del Valle Dorado',
       sponsorTagline: 'Harina artesanal molida en piedra para panaderías exigentes.',
       rewardSummary: '2× ganancias por ventas (2 min) + 3 a 5 Tickets',
@@ -595,10 +1115,28 @@ export const AD_PLACEMENTS_TRANSLATIONS: Record<
       sponsorTagline: 'El mejor acompañante para el pan recién salido del horno.',
       rewardSummary: 'Duplica (×2) ganancias offline + 3 a 5 Tickets',
     },
+    session_mission_double: {
+      title: 'Duplicar Recompensa de Misión (×2)',
+      sponsorName: 'Escuela Maestra de Panadería',
+      sponsorTagline: 'Premiamos tu agilidad y buen ritmo en cada jornada.',
+      rewardSummary: 'Duplica (×2) tu recompensa de misión + 3 a 5 Tickets',
+    },
+    bonus_flour: {
+      title: 'Harina Artesanal Gratis (+20 kg)',
+      sponsorName: 'Molinos del Valle Dorado',
+      sponsorTagline: 'Saco extra de harina fina para que nunca se detengan tus hornos.',
+      rewardSummary: '+20 kg de harina al instante + 3 a 5 Tickets',
+    },
+    duel_retry: {
+      title: 'Revancha Rápida de Duelo',
+      sponsorName: 'Copa Maestra Panadera',
+      sponsorTagline: 'Vuelve al duelo culinario con energía renovada y tickets extra.',
+      rewardSummary: 'Reintento inmediato del duelo + 3 a 5 Tickets',
+    },
   },
   en: {
     double_revenue: {
-      title: 'Double Revenue (2× €)',
+      title: 'Double Revenue (2× $)',
       sponsorName: 'Golden Valley Mills',
       sponsorTagline: 'Stone-ground artisan flour for demanding bakeries.',
       rewardSummary: '2× sales revenue (2 min) + 3 to 5 Tickets',
@@ -614,6 +1152,24 @@ export const AD_PLACEMENTS_TRANSLATIONS: Record<
       sponsorName: 'Southern Roast Coffee',
       sponsorTagline: 'The finest pairing for bread fresh out of the oven.',
       rewardSummary: 'Doubles (×2) offline earnings + 3 to 5 Tickets',
+    },
+    session_mission_double: {
+      title: 'Double Mission Reward (×2)',
+      sponsorName: 'Master Bakers Guild',
+      sponsorTagline: 'Extra rewards for fast service and steady bakery rhythm.',
+      rewardSummary: 'Doubles (×2) your mission reward + 3 to 5 Tickets',
+    },
+    bonus_flour: {
+      title: 'Free Artisan Flour (+20 kg)',
+      sponsorName: 'Golden Valley Mills',
+      sponsorTagline: 'An extra sack of fine flour so your ovens never stop baking.',
+      rewardSummary: '+20 kg flour instantly + 3 to 5 Tickets',
+    },
+    duel_retry: {
+      title: 'Instant Duel Rematch',
+      sponsorName: 'Master Baker Cup',
+      sponsorTagline: 'Jump straight back into the culinary duel with bonus tickets.',
+      rewardSummary: 'Immediate duel retry + 3 to 5 Tickets',
     },
   },
 };
@@ -700,7 +1256,60 @@ export function getGoldenRewardText(rid: GoldenRewardId, lang: Language) {
 }
 
 export function getShopItemText(itemId: ShopItemId, lang: Language) {
-  return SHOP_ITEMS_TRANSLATIONS[lang][itemId];
+  const baseId = getBaseMovableId(itemId) as ShopItemId;
+  const entry =
+    SHOP_ITEMS_TRANSLATIONS[lang][baseId] ??
+    SHOP_ITEMS_TRANSLATIONS[lang].toolPrecisionScale;
+  const num = getMovableInstanceNumber(itemId);
+  if (num > 1) {
+    return {
+      ...entry,
+      name: `${entry.name} #${num}`,
+    };
+  }
+  return entry;
+}
+
+const CORE_MOVABLE_NAMES: Record<Language, Record<CoreMovableId, string>> = {
+  es: {
+    station_oven_0: 'Horno Artesanal',
+    station_oven_1: 'Horno Artesanal',
+    station_display_0: 'Vitrina Artesanal',
+    station_display_1: 'Vitrina Artesanal',
+    station_register: 'Mostrador y Caja Registradora',
+    station_flour: 'Estantería de Harina',
+    station_table_0: 'Mesa de Café #1',
+    station_table_1: 'Mesa de Café #2',
+    station_table_2: 'Mesa de Café #3',
+    station_plant_a: 'Maceta Floral (Fondo)',
+    station_plant_b: 'Maceta Floral (Izq.)',
+    station_plant_c: 'Maceta Floral (Der.)',
+    decorBrassLamp: 'Araña de Latón Artesanal',
+    decorGoldenMonument: 'Escultura Croissant Dorado',
+  },
+  en: {
+    station_oven_0: 'Artisan Oven',
+    station_oven_1: 'Artisan Oven',
+    station_display_0: 'Artisan Display Case',
+    station_display_1: 'Artisan Display Case',
+    station_register: 'Sales Counter & Register',
+    station_flour: 'Flour Storage Rack',
+    station_table_0: 'Café Table #1',
+    station_table_1: 'Café Table #2',
+    station_table_2: 'Café Table #3',
+    station_plant_a: 'Floral Planter (Back)',
+    station_plant_b: 'Floral Planter (Left)',
+    station_plant_c: 'Floral Planter (Right)',
+    decorBrassLamp: 'Artisan Brass Chandelier',
+    decorGoldenMonument: 'Golden Croissant Monument',
+  },
+};
+
+export function getMovableObjectName(id: MovableObjectId, lang: Language): string {
+  if (isShopItemId(id)) {
+    return getShopItemText(id, lang).name;
+  }
+  return CORE_MOVABLE_NAMES[lang][id] ?? id;
 }
 
 export function getCoinPackText(packId: CoinPackId, lang: Language) {
@@ -812,8 +1421,22 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
         const toCity = getWorldCityByCode(String(p.toCityCode ?? 'mx'));
         const tks = Number(p.tickets ?? 0);
         return tks > 0
-          ? `¡Victoria ante ${p.rivalName}! Nivel ${p.level} · Viajas a ${toCity.cityEs}, ${toCity.countryEs} (+€${p.money}, +${tks} Tickets).`
-          : `¡Victoria ante ${p.rivalName}! Nivel ${p.level} · Viajas a ${toCity.cityEs}, ${toCity.countryEs} (+€${p.money}). ¡Tu local creció!`;
+          ? `¡Victoria ante ${p.rivalName}! Nivel ${p.level} · Viajas a ${toCity.cityEs}, ${toCity.countryEs} (+$${p.money}, +${tks} Tickets).`
+          : `¡Victoria ante ${p.rivalName}! Nivel ${p.level} · Viajas a ${toCity.cityEs}, ${toCity.countryEs} (+$${p.money}). ¡Prestigio en aumento!`;
+      }
+      case 'duel_win_stay': {
+        const unlocks = String(p.unlocked ?? '').trim();
+        return unlocks
+          ? `¡Victoria ante ${p.rivalName}! Subiste al Nivel ${p.level} (+$${p.money}). Desbloqueado: ${unlocks}.`
+          : `¡Victoria ante ${p.rivalName}! Subiste al Nivel ${p.level} (+$${p.money}). ¡Más cerca de la próxima ciudad!`;
+      }
+      case 'city_traveled': {
+        const city = getWorldCityByCode(String(p.cityCode ?? 'mx'));
+        return `Tu panadería ahora atiende desde ${city.cityEs}, ${city.countryEs}. ¡Todo tu progreso y muebles se conservan!`;
+      }
+      case 'city_locked': {
+        const city = getWorldCityByCode(String(p.cityCode ?? 'mx'));
+        return `${city.cityEs} se desbloquea al alcanzar el Nivel ${p.level}.`;
       }
       case 'duel_lost': {
         const city = getWorldCityByCode(String(p.countryCode ?? 'mx'));
@@ -843,8 +1466,13 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
         return 'Saldo insuficiente para esta mejora.';
       case 'upgrade_bought':
         return `Mejora instalada: ${getUpgradeText((p.upgradeId as UpgradeId) || 'ovenSpeed', 'es').name} (Niv. ${p.level}).`;
-      case 'new_day':
+      case 'new_day': {
+        const featuredId = p.featuredId as ProductId | undefined;
+        if (featuredId) {
+          return `¡Comienza el Día ${p.day}! Especial del Día (+35%): ${getProductText(featuredId, 'es').shortName}.`;
+        }
         return `¡Comienza el Día ${p.day}! Nuevas misiones diarias disponibles.`;
+      }
       case 'tickets_not_enough':
         return 'No tienes suficientes Tickets.';
       case 'boost_activated':
@@ -856,9 +1484,9 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
       case 'vip_frequent_ticket':
         return `Cliente frecuente dejó +${p.tickets} Ticket${Number(p.tickets) > 1 ? 's' : ''}.`;
       case 'vip_critic_bonus':
-        return `¡Crítico encantado! Dejó una propina especial de +€${p.amount}.`;
+        return `¡Crítico encantado! Dejó una propina especial de +$${p.amount}.`;
       case 'vip_frequent_bonus':
-        return `Cliente frecuente VIP dejó +€${p.amount} de propina extra.`;
+        return `Cliente frecuente VIP dejó +$${p.amount} de propina extra.`;
       case 'mission_claimed':
         return `Misión completada. ¡Recompensa reclamada!`;
       case 'achievement_claimed':
@@ -866,8 +1494,8 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
       case 'ad_double_rev': {
         const tks = Number(p.tickets ?? 0);
         return tks > 0
-          ? `Anuncio completado: ¡Ganancias 2× € (2 min) y +${tks} Tickets!`
-          : 'Anuncio completado: ¡Ganancias duplicadas (2× €) durante 2 minutos!';
+          ? `Anuncio completado: ¡Ganancias 2× $ (2 min) y +${tks} Tickets!`
+          : 'Anuncio completado: ¡Ganancias duplicadas (2× $) durante 2 minutos!';
       }
       case 'ad_free_tickets': {
         const tks = Number(p.tickets ?? 3);
@@ -882,18 +1510,20 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
         return `Solicitud PayPal enviada (${tks.toLocaleString()} Tickets) · Estado: Pendiente / En revisión.`;
       }
       case 'item_placed':
-        return `Objeto ubicado en el local: ${getShopItemText((p.itemId as ShopItemId) || 'toolPrecisionScale', 'es').name}.`;
+        return `Objeto ubicado en el local: ${getMovableObjectName((p.itemId as MovableObjectId) || 'toolPrecisionScale', 'es')}.`;
       case 'placement_blocks_path':
         return 'No puedes colocar aquí: bloquea el paso entre la entrada y el mostrador.';
+      case 'placement_requires_table':
+        return 'Este objeto de sobremesa debe colocarse encima de una mesa o mostrador libre.';
       case 'offline_doubled':
-        return `¡Ganancias offline duplicadas! Recibiste +€${p.amount}.`;
+        return `¡Ganancias offline duplicadas! Recibiste +$${p.amount}.`;
       case 'offline_claimed':
-        return `Ganancias offline reclamadas: +€${p.amount}.`;
+        return `Ganancias offline reclamadas: +$${p.amount}.`;
       case 'daily_streak_claimed': {
         const tks = Number(p.tickets ?? 0);
         return tks > 0
-          ? `¡Regalo Diario (Día ${p.day})! +€${p.money} y +${tks} Ticket${tks > 1 ? 's' : ''}.`
-          : `¡Regalo Diario (Día ${p.day})! +€${p.money}.`;
+          ? `¡Regalo Diario (Día ${p.day})! +$${p.money} y +${tks} Ticket${tks > 1 ? 's' : ''}.`
+          : `¡Regalo Diario (Día ${p.day})! +$${p.money}.`;
       }
       case 'save_loaded':
         return 'Progreso cargado automáticamente.';
@@ -901,12 +1531,72 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
         return `Requiere Nivel ${p.level} para comprar ${getShopItemText((p.itemId as ShopItemId) || 'toolPrecisionScale', 'es').name}.`;
       case 'shop_item_bought':
         return `Artículo adquirido: ${getShopItemText((p.itemId as ShopItemId) || 'toolPrecisionScale', 'es').name}.`;
+      case 'shop_item_bought_stored':
+        return `Adquirido y guardado en almacén (local lleno): ${getShopItemText((p.itemId as ShopItemId) || 'toolPrecisionScale', 'es').name}.`;
+      case 'item_stored':
+        return `Almacenado en inventario (-$${p.cost ?? 49}, conserva su nivel): ${getMovableObjectName((p.itemId as MovableObjectId) || 'toolPrecisionScale', 'es')}.`;
+      case 'store_no_money':
+        return `Necesitas $${p.cost ?? 49} para almacenar este objeto en tu inventario.`;
+      case 'item_level_upgraded':
+        return `¡${getMovableObjectName((p.itemId as MovableObjectId) || 'toolPrecisionScale', 'es')} mejorado a Nivel ${p.level}/25 en esta ciudad!`;
+      case 'item_max_level':
+        return `Este objeto ya alcanzó el Nivel máximo (Nivel ${p.maxLevel ?? 25}) en esta ciudad.`;
+      case 'shop_floor_full':
+        return 'Sin espacio libre en el suelo. Retira otro objeto o amplía el local para colocarlo.';
       case 'coin_pack_credited': {
         const tks = Number(p.tickets ?? 0);
         return tks > 0
-          ? `¡Transferencia confirmada (${p.ref})! +€${p.money} y +${tks} Tickets acreditados.`
-          : `¡Transferencia confirmada (${p.ref})! +€${p.money} acreditados.`;
+          ? `¡Transferencia confirmada (${p.ref})! +$${p.money} y +${tks} Tickets acreditados.`
+          : `¡Transferencia confirmada (${p.ref})! +$${p.money} acreditados.`;
       }
+      case 'rush_hour_start':
+        return '¡Hora Pico activa (20s)! Llegan más clientes y todas las propinas valen el doble (×2).';
+      case 'session_mission_claimed': {
+        const doubled = Number(p.doubled ?? 0) === 1;
+        const boostSec = Number(p.boostSeconds ?? 0);
+        const boostKind = String(p.boostKind ?? '');
+        const boostTxt =
+          boostSec > 0
+            ? boostKind === 'turbo_oven'
+              ? ` + Turbo Horno ${boostSec}s`
+              : ` + Ganancias 2× ${boostSec}s`
+            : '';
+        return `${doubled ? '¡Recompensa ×2 reclamada!' : '¡Misión completada!'} +$${p.money}${boostTxt}. Nueva misión lista.`;
+      }
+      case 'expansion_bought':
+        return `¡Local ampliado a Etapa ${p.stage}! Ya puedes mover y colocar muebles en el nuevo espacio.`;
+      case 'expansion_no_money':
+        return 'Saldo insuficiente para ampliar el local.';
+      case 'thief_alert':
+        return '¡Alerta de seguridad! ¡Un ladrón ha entrado a la panadería! ¡Haz clic para espantarlo!';
+      case 'thief_caught':
+        return `¡Ladrón atrapado! Recuperaste $${p.amount} y espantaste al intruso.`;
+      case 'thief_escaped':
+        return `¡El ladrón escapó con ${p.itemsLost} producto(s)! Instala mejoras de seguridad.`;
+      case 'staff_hired':
+        return `¡Contratado con éxito: ${p.name}!`;
+      case 'wall_color_bought':
+        return `Pintura aplicada: ${getWallColorConfig(String(p.colorId ?? '')).nameEs}.`;
+      case 'wall_color_applied':
+        return `Color de pared cambiado a ${getWallColorConfig(String(p.colorId ?? '')).nameEs}.`;
+      case 'wall_color_no_money':
+        return 'Saldo insuficiente para este color de pared.';
+      case 'patio_bought':
+        return p.side === 'left'
+          ? '¡Patio izquierdo desbloqueado! Ya puedes colocar sillas y mesas afuera.'
+          : '¡Patio derecho desbloqueado! Ya puedes colocar sillas y mesas afuera.';
+      case 'patio_no_money':
+        return 'Saldo insuficiente para comprar el patio contiguo.';
+      case 'parking_bought':
+        return '¡Estacionamiento desbloqueado! Llegan repartidores a recoger pedidos.';
+      case 'parking_no_money':
+        return 'Saldo insuficiente para desbloquear el estacionamiento.';
+      case 'takeaway_completed':
+        return `¡Caja Para Llevar entregada (${p.count} panes)! Cobraste +$${p.money} con bono especial.`;
+      case 'layout_preset_saved':
+        return `Distribución de muebles guardada en Diseño ${p.slot}.`;
+      case 'layout_preset_applied':
+        return `Diseño ${p.slot} aplicado al local y patio.`;
       default:
         return null;
     }
@@ -925,8 +1615,22 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
       const toCity = getWorldCityByCode(String(p.toCityCode ?? 'mx'));
       const tks = Number(p.tickets ?? 0);
       return tks > 0
-        ? `Victory over ${p.rivalName}! Level ${p.level} · Traveling to ${toCity.cityEn}, ${toCity.countryEn} (+€${p.money}, +${tks} Tickets).`
-        : `Victory over ${p.rivalName}! Level ${p.level} · Traveling to ${toCity.cityEn}, ${toCity.countryEn} (+€${p.money}). Your shop expanded!`;
+        ? `Victory over ${p.rivalName}! Level ${p.level} · Traveling to ${toCity.cityEn}, ${toCity.countryEn} (+$${p.money}, +${tks} Tickets).`
+        : `Victory over ${p.rivalName}! Level ${p.level} · Traveling to ${toCity.cityEn}, ${toCity.countryEn} (+$${p.money}). Bakery prestige rising!`;
+    }
+    case 'duel_win_stay': {
+      const unlocks = String(p.unlockedEn ?? p.unlocked ?? '').trim();
+      return unlocks
+        ? `Victory over ${p.rivalName}! Reached Level ${p.level} (+$${p.money}). Unlocked: ${unlocks}.`
+        : `Victory over ${p.rivalName}! Reached Level ${p.level} (+$${p.money}). Getting closer to the next city!`;
+    }
+    case 'city_traveled': {
+      const city = getWorldCityByCode(String(p.cityCode ?? 'mx'));
+      return `Your bakery is now open in ${city.cityEn}, ${city.countryEn}. All progress and furniture preserved!`;
+    }
+    case 'city_locked': {
+      const city = getWorldCityByCode(String(p.cityCode ?? 'mx'));
+      return `${city.cityEn} unlocks once you reach Level ${p.level}.`;
     }
     case 'duel_lost': {
       const city = getWorldCityByCode(String(p.countryCode ?? 'mx'));
@@ -956,8 +1660,13 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
       return 'Not enough funds for this upgrade.';
     case 'upgrade_bought':
       return `Upgrade installed: ${getUpgradeText((p.upgradeId as UpgradeId) || 'ovenSpeed', 'en').name} (Lv. ${p.level}).`;
-    case 'new_day':
+    case 'new_day': {
+      const featuredId = p.featuredId as ProductId | undefined;
+      if (featuredId) {
+        return `Day ${p.day} begins! Today’s Special (+35%): ${getProductText(featuredId, 'en').shortName}.`;
+      }
       return `Day ${p.day} begins! New daily missions available.`;
+    }
     case 'tickets_not_enough':
       return 'Not enough Tickets.';
     case 'boost_activated':
@@ -969,9 +1678,9 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
     case 'vip_frequent_ticket':
       return `Regular VIP left +${p.tickets} Ticket${Number(p.tickets) > 1 ? 's' : ''}.`;
     case 'vip_critic_bonus':
-      return `Delighted critic! Left a generous +€${p.amount} cash tip.`;
+      return `Delighted critic! Left a generous +$${p.amount} cash tip.`;
     case 'vip_frequent_bonus':
-      return `Regular VIP left an extra +€${p.amount} tip.`;
+      return `Regular VIP left an extra +$${p.amount} tip.`;
     case 'mission_claimed':
       return 'Mission complete. Reward claimed!';
     case 'achievement_claimed':
@@ -979,8 +1688,8 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
     case 'ad_double_rev': {
       const tks = Number(p.tickets ?? 0);
       return tks > 0
-        ? `Ad completed: 2× € revenue (2 min) and +${tks} Tickets!`
-        : 'Ad completed: Double revenue (2× €) active for 2 minutes!';
+        ? `Ad completed: 2× $ revenue (2 min) and +${tks} Tickets!`
+        : 'Ad completed: Double revenue (2× $) active for 2 minutes!';
     }
     case 'ad_free_tickets': {
       const tks = Number(p.tickets ?? 3);
@@ -995,18 +1704,20 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
       return `PayPal request submitted (${tks.toLocaleString()} Tickets) · Status: Pending / Under review.`;
     }
     case 'item_placed':
-      return `Item positioned in bakery: ${getShopItemText((p.itemId as ShopItemId) || 'toolPrecisionScale', 'en').name}.`;
+      return `Item positioned in bakery: ${getMovableObjectName((p.itemId as MovableObjectId) || 'toolPrecisionScale', 'en')}.`;
     case 'placement_blocks_path':
       return 'Cannot place here: blocks the walkway between entrance and counter.';
+    case 'placement_requires_table':
+      return 'This tabletop item must be placed on top of a free table or counter.';
     case 'offline_doubled':
-      return `Offline earnings doubled! Received +€${p.amount}.`;
+      return `Offline earnings doubled! Received +$${p.amount}.`;
     case 'offline_claimed':
-      return `Offline earnings claimed: +€${p.amount}.`;
+      return `Offline earnings claimed: +$${p.amount}.`;
     case 'daily_streak_claimed': {
       const tks = Number(p.tickets ?? 0);
       return tks > 0
-        ? `Daily Gift (Day ${p.day})! +€${p.money} & +${tks} Ticket${tks > 1 ? 's' : ''}.`
-        : `Daily Gift (Day ${p.day})! +€${p.money}.`;
+        ? `Daily Gift (Day ${p.day})! +$${p.money} & +${tks} Ticket${tks > 1 ? 's' : ''}.`
+        : `Daily Gift (Day ${p.day})! +$${p.money}.`;
     }
     case 'save_loaded':
       return 'Progress loaded automatically.';
@@ -1014,12 +1725,72 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
       return `Requires Level ${p.level} to buy ${getShopItemText((p.itemId as ShopItemId) || 'toolPrecisionScale', 'en').name}.`;
     case 'shop_item_bought':
       return `Item purchased: ${getShopItemText((p.itemId as ShopItemId) || 'toolPrecisionScale', 'en').name}.`;
+    case 'shop_item_bought_stored':
+      return `Purchased and kept in storage (floor full): ${getShopItemText((p.itemId as ShopItemId) || 'toolPrecisionScale', 'en').name}.`;
+    case 'item_stored':
+      return `Stored in inventory (-$${p.cost ?? 49}, level preserved): ${getMovableObjectName((p.itemId as MovableObjectId) || 'toolPrecisionScale', 'en')}.`;
+    case 'store_no_money':
+      return `You need $${p.cost ?? 49} to store this item in your inventory.`;
+    case 'item_level_upgraded':
+      return `${getMovableObjectName((p.itemId as MovableObjectId) || 'toolPrecisionScale', 'en')} upgraded to Level ${p.level}/25 in this city!`;
+    case 'item_max_level':
+      return `This item has already reached Max Level (Level ${p.maxLevel ?? 25}) in this city.`;
+    case 'shop_floor_full':
+      return 'No free floor tile right now. Store another item or expand your bakery first.';
     case 'coin_pack_credited': {
       const tks = Number(p.tickets ?? 0);
       return tks > 0
-        ? `Transfer confirmed (${p.ref})! +€${p.money} & +${tks} Tickets credited.`
-        : `Transfer confirmed (${p.ref})! +€${p.money} credited.`;
+        ? `Transfer confirmed (${p.ref})! +$${p.money} & +${tks} Tickets credited.`
+        : `Transfer confirmed (${p.ref})! +$${p.money} credited.`;
     }
+    case 'rush_hour_start':
+      return 'Rush Hour active (20s)! More customers arriving and all tips are doubled (2×).';
+    case 'session_mission_claimed': {
+      const doubled = Number(p.doubled ?? 0) === 1;
+      const boostSec = Number(p.boostSeconds ?? 0);
+      const boostKind = String(p.boostKind ?? '');
+      const boostTxt =
+        boostSec > 0
+          ? boostKind === 'turbo_oven'
+            ? ` + Turbo Oven ${boostSec}s`
+            : ` + 2× Revenue ${boostSec}s`
+          : '';
+      return `${doubled ? '2× Reward claimed!' : 'Mission complete!'} +$${p.money}${boostTxt}. New objective ready.`;
+    }
+    case 'expansion_bought':
+      return `Bakery expanded to Stage ${p.stage}! Place or move furniture into the new floor space.`;
+    case 'expansion_no_money':
+      return 'Not enough funds to expand the bakery.';
+    case 'thief_alert':
+      return 'Security alert! A thief has entered the bakery! Click to chase them away!';
+    case 'thief_caught':
+      return `Thief caught! Recovered $${p.amount} and chased away the intruder.`;
+    case 'thief_escaped':
+      return `Thief escaped with ${p.itemsLost} item(s)! Install security upgrades.`;
+    case 'staff_hired':
+      return `Successfully hired: ${p.name}!`;
+    case 'wall_color_bought':
+      return `Wall paint applied: ${getWallColorConfig(String(p.colorId ?? '')).nameEn}.`;
+    case 'wall_color_applied':
+      return `Wall color changed to ${getWallColorConfig(String(p.colorId ?? '')).nameEn}.`;
+    case 'wall_color_no_money':
+      return 'Not enough funds for this wall color.';
+    case 'patio_bought':
+      return p.side === 'left'
+        ? 'Left outdoor patio unlocked! Place chairs and tables outside.'
+        : 'Right outdoor patio unlocked! Place chairs and tables outside.';
+    case 'patio_no_money':
+      return 'Not enough cash to unlock the outdoor patio.';
+    case 'parking_bought':
+      return 'Delivery parking unlocked! Riders are arriving to pick up orders.';
+    case 'parking_no_money':
+      return 'Not enough cash to unlock the delivery parking bay.';
+    case 'takeaway_completed':
+      return `Takeaway combo packed (${p.count} items)! Earned +$${p.money} with bonus payout.`;
+    case 'layout_preset_saved':
+      return `Current furniture arrangement saved to Layout ${p.slot}.`;
+    case 'layout_preset_applied':
+      return `Layout ${p.slot} applied to shop and patio.`;
     default:
       return null;
   }
@@ -1027,7 +1798,7 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
 
 export const UI_TEXT = {
   es: {
-    documentTitle: 'Mi Pequeña Panadería — Simulador de Panadería 3D',
+    documentTitle: 'Miga Mía — Simulador de Panadería 3D',
     langLabel: 'Idioma',
     common: {
       close: 'Cerrar',
@@ -1042,6 +1813,10 @@ export const UI_TEXT = {
       soundMuted: 'Silenciado',
       muteAria: 'Silenciar sonido',
       unmuteAria: 'Activar sonido',
+      musicOn: 'Música',
+      musicOff: 'Sin música',
+      musicMuteAria: 'Silenciar música ambiental',
+      musicUnmuteAria: 'Activar música ambiental',
       goldenTickets: 'Billetes Dorados',
       ticketSingular: 'Billete',
       ticketPlural: 'Billetes',
@@ -1049,7 +1824,8 @@ export const UI_TEXT = {
       day: 'Día',
     },
     title: {
-      gameName: 'Mi Pequeña Panadería',
+      gameName: 'Miga Mía',
+      creatorCredit: 'Creado por Aleks Valenzuela',
       play: 'Jugar',
       continuePlay: 'Continuar',
       subtitle: 'Hornea, compite y conquista el mundo',
@@ -1106,6 +1882,37 @@ export const UI_TEXT = {
       inviteesCountShort: '{count} invitados',
       guestName: 'Panadero Invitado',
       providerGuest: 'Invitado',
+      lastProfilePrefix: 'Último perfil:',
+      useLastProfile: 'Usar',
+      dailyRewardReady: 'Recompensa diaria lista',
+      lowPowerActive: 'Modo ligero activo',
+      tapForMusicHint: 'Toca para activar música',
+    },
+    loading: {
+      subtitle: 'Horneando tu experiencia...',
+      initialRosterNote: '25 clientes y personajes variados se sumarán cada ciertos niveles',
+      stageOven: 'Precalentando los hornos de piedra...',
+      stageDisplay: 'Acomodando vitrinas y recetas...',
+      stageNeighborhood: 'Abriendo las puertas al vecindario...',
+      stageReady: '¡Pan recién salido del horno!',
+      transitionTitle: 'Preparando escena...',
+      transitionSubtitle: 'Acomodando tu panadería y el ritmo del servicio',
+      transitionStage1: 'Ordenando bandejas y mostrador...',
+      transitionStage2: 'Ajustando iluminación y ambiente...',
+      transitionStage3: '¡Listo para continuar!',
+      accountTitle: 'Entrando a tu cuenta',
+      accountSubtitle: 'Cargando texturas y datos de cuenta...',
+      accountStage1: 'Cargando datos de cuenta y progreso...',
+      accountStage2: 'Preparando texturas y modelos del local...',
+      accountStage3: 'Sincronizando inventario y recompensas...',
+      accountStageReady: '¡Cuenta y texturas listas!',
+      tipLabel: 'Consejo',
+      tips: [
+        'Atiende rápido a los clientes para encadenar combos ×1.5, ×2 y ×3 en propinas.',
+        'Durante la Hora Pico llegan más vecinos y las propinas valen el doble.',
+        'Puedes activar Calidad Baja y 30 FPS en Ajustes para ahorrar batería en cualquier celular.',
+        'Completa misiones cortas y reclama tu racha diaria para sumar monedas y Tickets.',
+      ],
     },
     intro: {
       closeTitle: 'Cerrar historia',
@@ -1120,7 +1927,7 @@ export const UI_TEXT = {
           title: 'Heredas una panadería de barrio',
           bodyPrefix: 'Bienvenido, ',
           bodyText:
-            'Acabas de recibir las llaves de Mi Pequeña Panadería: un rincón cálido con años de historia y un enorme potencial por despertar.',
+            'Acabas de recibir las llaves de Miga Mía: un rincón cálido con años de historia y un enorme potencial por despertar.',
         },
         {
           chapter: 'Escena 2 de 4 · El Vecindario',
@@ -1197,9 +2004,9 @@ export const UI_TEXT = {
       welcomeStartBtn: '¡Abrir panadería!',
       welcomeLines: {
         line1Named:
-          '¡Bienvenido, {name}! Qué alegría verte al frente de Mi Pequeña Panadería. ¡Hoy encendemos los hornos de tu gran sueño!',
+          '¡Bienvenido, {name}! Qué alegría verte al frente de Miga Mía. ¡Hoy encendemos los hornos de tu gran sueño!',
         line1Anon:
-          '¡Qué alegría verte al frente de Mi Pequeña Panadería! Soy Clara, tu mentora, y juntos encenderemos estos hornos.',
+          '¡Qué alegría verte al frente de Miga Mía! Soy Clara, tu mentora, y juntos encenderemos estos hornos.',
         line2Vip:
           '¿Huelo masa fresca? ¡Vaya sorpresa! Si logras hornear baguettes crujientes y croissants dorados, dejaré Billetes Dorados en tu caja.',
         line3Mentor:
@@ -1249,6 +2056,21 @@ export const UI_TEXT = {
       dailyGiftBtn: 'Regalo',
       dailyGiftReady: 'Listo',
       dailyGiftTitle: 'Regalo Diario (Racha de 7 días)',
+      comboLabel: 'Combo',
+      comboTitle: 'Racha de entregas rápidas sin clientes molestos',
+      rushHourTitle: '¡Hora Pico!',
+      rushHourTips: 'Propinas ×2',
+      rushHourCueSub: 'Llegan más vecinos · Propinas al doble',
+      renameBakeryTitle: 'Cambiar nombre de la panadería',
+      mapBtn: 'Mapa',
+      mapOpenTitle: 'Abrir mapa mundial de ciudades',
+      mapNewBadge: '¡Nueva!',
+      mapNextShort: 'Próx. Nv.{lv}',
+      mapRemainingShort: '-{rem} nv.',
+      mapAllShort: '20/20',
+      ratingTitle:
+        'Calificación del local ({rating}★) · Bonos de tráfico pasivo: 3.5★ (+10%), 4.5★ (+18%), 5.0★ (+28%)',
+      ratingBonusShort: '+{pct}%',
     },
     bottomBar: {
       speedAria: 'Velocidad del juego',
@@ -1263,6 +2085,8 @@ export const UI_TEXT = {
       missions: 'Misiones y Logros',
       stats: 'Estadísticas del negocio',
       shop: 'Tienda de Billetes Dorados',
+      rewards: 'Recompensas y Referidos',
+      design: 'Ampliar y pintar local',
       openTitle: 'Panadería abierta (clic para cerrar)',
       closedTitle: 'Panadería cerrada (clic para abrir)',
       settings: 'Ajustes y guía',
@@ -1275,8 +2099,36 @@ export const UI_TEXT = {
       tabUpgrades: 'Mejoras',
       tabFinances: 'Finanzas',
       tabAchievements: 'Logros',
+      tabStaff: 'Personal y Seguridad',
+      tabRecipes: 'Recetas y Bebidas',
+      recipesTitle: 'Laboratorio de Recetas y Bebidas de Especialidad',
+      recipesSubtitle: 'Investiga productos con $ y gana XP de Maestría (Nv. 1-5) para aumentar el precio de venta.',
+      researchBtn: 'Investigar',
+      researchedBadge: 'Desbloqueado',
+      beverageBadge: 'Bebida',
+      specialtyBadge: 'Especialidad',
+      masteryLevel: 'Maestría Nv.',
+      masteryBonus: '+3% valor de venta por nivel',
+      cateringPill: 'Encargo',
+      cateringDeliver: 'Entregar Pedido',
+      staffTitle: 'Equipo de Personal y Seguridad Antirrobo',
+      hireWaiter: 'Contratar Mesero',
+      hireBaker: 'Contratar Chef Panadero',
+      hireOperator: 'Contratar Operario',
+      train: 'Entrenar',
+      fire: 'Despedir',
+      waiterRole: 'Mesero (Propinas y Servicio)',
+      bakerRole: 'Chef (Velocidad de Horno)',
+      operatorRole: 'Operario (Eficiencia)',
+      securityTitle: 'Sistemas de Seguridad Antirrobo',
+      alarm: 'Alarma antirrobo',
+      cameras: 'Cámaras de vigilancia',
+      locks: 'Cerraduras reforzadas',
+      guard: 'Guardia de seguridad',
+      securityDesc: 'Reduce drásticamente la frecuencia de robos durante el ciclo de 24 horas.',
+      designBtn: 'Ampliar / Paredes',
       ovens: 'Hornos',
-      adBoostBtn: '2× € (Anuncio)',
+      adBoostBtn: '2× $ (Anuncio)',
       adBoostTitle: 'Ver anuncio de 5s para duplicar ganancias por 2 minutos',
       flourBtn: '+Harina',
       hide: 'Ocultar',
@@ -1314,6 +2166,8 @@ export const UI_TEXT = {
       adTicketsBtn: 'Ver anuncio para recibir Billetes Dorados gratis',
       buyCoinsBtn: 'Comprar Monedas',
       boost2xOven: '2× Horno',
+      dailySpecialBadge: 'Especial del Día',
+      dailySpecialBonus: '+35% $ y XP',
     },
     missions: {
       title: 'Misiones de la Panadería',
@@ -1339,7 +2193,7 @@ export const UI_TEXT = {
       ingredientSpend: 'Gastos en ingredientes',
       flourBought: 'sacos de harina comprados',
       netProfit: 'Ganancia neta',
-      includesRent: 'Incluye €{amount} de renta y sueldos',
+      includesRent: 'Incluye ${amount} de renta y sueldos',
       vipServed: 'Clientes VIP atendidos',
       ticketsEarned: 'Billetes Dorados obtenidos',
       investment: 'Inversión y Servicio',
@@ -1361,8 +2215,11 @@ export const UI_TEXT = {
       tabPaypal: 'Canjear / PayPal',
       tabCoins: 'Monedas',
       moveItemBtn: 'Mover',
+      storeItemBtn: 'Retirar',
+      placeItemBtn: 'Colocar',
+      storedTag: 'En almacén',
       toolsSection: 'Objetos y Herramientas Útiles',
-      ornamentsCashSection: 'Adornos 3D de Fachada y Local (€)',
+      ornamentsCashSection: 'Adornos 3D de Fachada y Local ($)',
       machinesSection: 'Maquinaria Industrial 3D',
       coinsSection: 'Paquetes de Monedas',
       coinsSubtitle: 'Elige un paquete para continuar con Pago por Transferencia (simulado en web, listo para Android).',
@@ -1387,8 +2244,8 @@ export const UI_TEXT = {
       transferProcessing: 'Verificando transferencia...',
       transferBackBtn: 'Volver a paquetes',
       transferSuccessTitle: '¡Transferencia acreditada!',
-      transferSuccessBody: 'Se agregaron +€{money} y +{tickets} Billetes (Ref. {ref}).',
-      transferSuccessBodyCashOnly: 'Se agregaron +€{money} a tu caja (Ref. {ref}).',
+      transferSuccessBody: 'Se agregaron +${money} y +{tickets} Billetes (Ref. {ref}).',
+      transferSuccessBodyCashOnly: 'Se agregaron +${money} a tu caja (Ref. {ref}).',
       transferErrMsg: 'No se pudo completar la transferencia. Intenta con otro paquete.',
       vipServed: 'Clientes VIP atendidos:',
       totalTicketsEarned: 'Billetes Dorados obtenidos en total:',
@@ -1433,6 +2290,7 @@ export const UI_TEXT = {
       headerKicker: 'Nivel {lv} completado · 100% XP',
       title: '¡Desafío del Maestro Panadero!',
       champion: 'Campeón',
+      goalBanner: 'Objetivo: alcanza {target} pts o vence a {rival} en {sec}s',
       duration: 'Duración',
       rivalGoal: 'Meta rival',
       promotion: 'Ascenso',
@@ -1444,6 +2302,21 @@ export const UI_TEXT = {
     },
     duel: {
       yourBakery: 'Tu Panadería',
+      briefingBadge: 'Reto del Duelo',
+      briefingGoal: 'Alcanza {target} pts o supera a {rival} antes de que acaben los {sec}s.',
+      briefingOvenHint: 'Horno exacto: saca en la zona dorada',
+      briefingComboHint: 'Pedido VIP: arma la bandeja en orden',
+      briefingRewardLabel: 'Recompensa:',
+      startDuelBtn: '¡Comenzar Duelo!',
+      targetGoalTag: 'Meta: {target} pts',
+      aheadTag: 'Arriba +{diff}',
+      behindTag: 'Rival +{diff}',
+      tiedTag: '¡Empate!',
+      toGoalTag: 'A {gap} de la meta',
+      goalReachedBadge: '¡Meta de {target} pts alcanzada con {sec}s de sobra!',
+      timeUpVictoryBadge: '¡Superaste a {rival} al terminar el tiempo!',
+      defeatGapBadge: 'Te faltaron {gap} pts frente a {rival}. Puedes reintentar ahora sin perder XP.',
+      defeatLeaveHint: 'Si vuelves al local ahora, tu barra de XP bajará al 50%.',
       precisionKicker: 'Reto {n} · Horno de Precisión',
       precisionTitle: 'Saca el {dish} en la zona dorada',
       raw: 'Crudo',
@@ -1459,23 +2332,24 @@ export const UI_TEXT = {
       overbakedMsg: '¡Pasado de cocción! (+{pts} pts)',
       comboCompleteMsg: '¡Pedido completo! +{pts} pts',
       comboWrongMsg: 'Orden incorrecto, intenta desde el primero',
+      comboTimeoutMsg: '¡Se agotó el tiempo del pedido! +0 pts',
       victoryTitle: '¡Victoria sobre {rival}!',
       defeatTitle: '{rival} conservó el título',
       victoryBody:
         'Tu panadería conquista {city}, sube al Nivel {lv} y desbloquea su mudanza a un nuevo país.',
       defeatBody:
-        'Quedaste en {p} vs {r} pts. Sigues en {city} y tu XP bajó a la mitad: vuelve a llenar la barra para retarlo de nuevo.',
-      defeatPenaltyBadge: 'Penalización: -50% XP acumulada · Sin cambio de ciudad',
+        'Terminaste {p} vs {r} pts en {city}. Reintenta el duelo al instante o vuelve a tu panadería.',
+      defeatPenaltyBadge: 'Al salir al local: -50% XP acumulada · Reintentar aquí no resta XP',
       yourScore: 'Tu puntaje',
       rivalScore: 'Rival',
       roundsStreak: 'Retos / Racha',
       rewardUnlocked:
-        'Premio desbloqueado: Nivel {lv} · +€{money} · +{tickets} Tickets · +5% Popularidad',
+        'Premio desbloqueado: Nivel {lv} · +${money} · +{tickets} Tickets · +5% Popularidad',
       rewardUnlockedNoTickets:
-        'Premio desbloqueado: Nivel {lv} · +€{money} · +5% Popularidad · ¡Local ampliado!',
+        'Premio desbloqueado: Nivel {lv} · +${money} · +5% Popularidad · ¡Local ampliado!',
       claimAndLevelUp: 'Reclamar y Subir a Nivel {lv}',
       claimAndTravel: 'Nivel {lv} · ¡Viajar a Nuevo País!',
-      backToBakery: 'Volver a la Panadería',
+      backToBakery: 'Volver al Local',
       retryDuel: 'Reintentar Duelo',
       dishes: {
         baguette: 'Baguette',
@@ -1496,6 +2370,34 @@ export const UI_TEXT = {
       highMargin: 'Alto margen',
       openBakeryBtn: 'Abrir panadería en {city}',
     },
+    worldMap: {
+      title: 'Mapa de Ciudades',
+      subtitle: 'Desbloqueo escalonado por nivel (+2, +4, +6...) · Viaja sin perder progreso.',
+      citiesCount: '{unlocked}/{total} ciudades',
+      castCount: '{unlocked}/{total} personajes',
+      routeLabel: 'Ruta {num}',
+      statusActive: 'Activa ahora',
+      statusUnlocked: 'Desbloqueada',
+      statusLocked: 'Bloqueada',
+      stepStart: 'Ciudad inicial · Nv. 1',
+      stepDelta: 'Nv. {lv} (+{delta} niveles)',
+      activeHint: 'Tu panadería opera aquí. Puedes cambiar de ciudad en cualquier momento.',
+      travelBtn: 'Viajar a {city}',
+      lockedNeed: 'Requiere Nivel {lv} · Faltan {rem} niveles',
+      lockedOne: 'Requiere Nivel {lv} · Falta 1 nivel',
+      castSectionTitle: 'Personajes de esta etapa',
+      castArriving: 'Ya visita tu local',
+      castLockedAt: 'Llega en Nv. {lv}',
+      nextUnlockBanner: 'Siguiente: {city} (Nv. {lv} · faltan {rem} nv.)',
+      nextUnlockOne: 'Siguiente: {city} (Nv. {lv} · falta 1 nv.)',
+      allUnlockedBanner: '¡Ruta completa! Todas las ciudades y personajes están disponibles.',
+      newTag: 'Nueva',
+      activeTag: 'Activa',
+      legendActive: 'Actual',
+      legendUnlocked: 'Libre',
+      legendLocked: 'Bloqueada',
+      backBtn: 'Volver al local',
+    },
     dailyGift: {
       title: 'Regalo Diario',
       streakLabel: 'Racha diaria · Día {current} de {total}',
@@ -1505,6 +2407,15 @@ export const UI_TEXT = {
       todayHint: 'Tu recompensa de hoy está lista para reclamar.',
       comeBackTomorrow: 'Ya reclamaste hoy. Vuelve mañana para continuar tu racha.',
       claimBtn: 'Reclamar',
+    },
+    endOfDay: {
+      title: 'Resumen Diario · Día {day}',
+      grossSales: 'Ventas brutas',
+      staffWages: 'Sueldos de personal',
+      theftLosses: 'Pérdidas por robo',
+      ingredientCosts: 'Insumos y harina',
+      netProfit: 'Beneficio neto',
+      continue: 'Continuar',
     },
     settings: {
       title: 'Ajustes y Guía',
@@ -1553,6 +2464,28 @@ export const UI_TEXT = {
       noHistoryYet: 'Comparte tu enlace para sumar +10% en billetes con tus invitados.',
       historyEntry: '{name} ganó +{earned} en anuncio → +{bonus}',
     },
+    rewardsModal: {
+      title: 'Recompensas y Referidos',
+      referralSectionTitle: 'Invita y Gana',
+      referralTangiblePerk: '+10% Tickets de invitados · +$35 al compartir',
+      copyCode: 'Copiar código',
+      copyShort: 'Copiar',
+      copiedShort: '¡Copiado!',
+      shareBtn: 'Compartir',
+      shareMessage: '¡Ven a jugar Miga Mía! Usa mi código {code}:',
+      shareBonusAvailable: 'Copia o comparte tu código/enlace hoy y recibe +$35 para tu panadería.',
+      shareBonusDone: '¡Bono de +$35 acreditado! Cada invitado además te suma +10% en Tickets.',
+      sharedFeedback: '¡Listo para compartir!',
+      openPayPalBtn: 'Canjear Tickets / PayPal',
+      adsSectionTitle: 'Anuncios Recompensados Opcionales',
+      adsOptionalNote: '100% voluntario · nunca interrumpe la partida',
+      adDoubleTitle: 'Impulso 2× Ganancias ($)',
+      adDoubleDesc: 'Duplica todas tus ventas por 2 minutos y suma +{min} a +{max} Tickets.',
+      adTicketsTitle: 'Tickets Dorados Gratis',
+      adTicketsDesc: 'Recibe +{min} a +{max} Tickets al instante (10,000 = $1.50 USD).',
+      activeLabel: 'Activo',
+      watchAdBtn: 'Ver anuncio opcional',
+    },
     paypal: {
       title: 'Canjear Tickets por PayPal',
       rateBadge: '10,000 Tickets = $1.50 USD · 1 Ticket = $0.00015 USD',
@@ -1582,29 +2515,143 @@ export const UI_TEXT = {
       successMsg: 'Solicitud {id} registrada por ${usd} USD ({tickets} Tickets) · Pendiente / En revisión.',
       openFromSettingsBtn: 'Canjear Tickets / PayPal',
     },
+    performance: {
+      sectionTitle: 'Rendimiento Gráfico',
+      qualityLabel: 'Calidad gráfica general',
+      presetHint: 'Ajuste rápido',
+      qualityLow: 'Baja',
+      qualityMedium: 'Media',
+      qualityHigh: 'Alta',
+      resolutionLabel: 'Escala de resolución interna',
+      shadowsLabel: 'Sombras',
+      particlesLabel: 'Partículas / Efectos',
+      fpsLabel: 'Límite de FPS',
+      on: 'Activado',
+      off: 'Desactivado',
+      lowEndTip: 'Para Android de bajos recursos: Calidad Baja, 50% de resolución y 30 FPS.',
+      titleSettingsBtn: 'Ajustes',
+      titleSettingsModalTitle: 'Ajustes y Rendimiento',
+      titleSettingsSubtitle: 'Los cambios se guardan al instante y se aplican al entrar a jugar.',
+    },
     placement: {
-      title: 'Modo Colocación',
-      hint: 'Toca una celda verde para ubicar el objeto en tu local',
-      blocksPathWarning: 'Pasillo bloqueado: deja libre el paso entre la entrada y el mostrador',
+      title: 'Modo Edición',
+      editModeBtn: 'Mover',
+      editModeActiveBtn: 'Listo',
+      editModeIdleTitle: 'Modo Edición de Local',
+      editModeIdleHint: 'Toca o arrastra cualquier horno, vitrina, mesa, planta o adorno para moverlo',
+      hint: 'Arrastra o toca una celda verde para ubicar el objeto',
+      blocksPathWarning: 'Bloquea el paso: deja libre el camino entre puerta, vitrinas y caja',
+      requiresTableWarning: 'Objeto de sobremesa: colócalo encima de una mesa o mostrador libre',
+      invalidSpaceWarning: 'Espacio ocupado, reservado para la puerta o fuera del local',
+      tabletopBadge: 'Sobremesa',
+      autoSavedBadge: 'Guardado ✓',
       rotateBtn: 'Rotar 90°',
       confirmBtn: 'Confirmar',
       cancelBtn: 'Cancelar',
+      doneBtn: 'Salir',
       moveActionBtn: 'Mover / Reorganizar',
+      storeActionBtn: 'Retirar',
       freeLegend: 'Libre',
-      occupiedLegend: 'Ocupada',
+      occupiedLegend: 'Bloqueada',
+      viewBtnPrefix: 'Vista',
+      viewTopLabel: 'Elevada',
+      viewIsoLabel: 'Isométrica',
+      viewSideLabel: 'Lateral',
+      switchViewTitle: 'Cambiar ángulo de cámara para ver mejor los muebles',
+      presetLabel: 'Diseños:',
+      presetSlot: 'Diseño {n}',
+      savePresetTitle: 'Guardar distribución actual en Diseño {n}',
+      applyPresetTitle: 'Aplicar Diseño {n} en local y patio',
+      saveShort: 'Guardar',
     },
     viewport: {
       contextLostTitle: 'Contexto 3D suspendido',
       contextLostBody: 'Restaurando la vista de la panadería...',
       tip: 'Propina',
+      fastTip: '¡Rápido! +Propina',
       noStock: 'Sin stock',
       tooExpensive: 'Muy caro',
       longWait: 'Mucha espera',
     },
+    sessionMissions: {
+      title: 'Objetivos',
+      achievementsTab: 'Logros',
+      readyTag: 'Listo',
+      claimBtn: 'Reclamar',
+      doubleAdBtn: '×2',
+      doubleAdTitle: 'Ver anuncio voluntario para duplicar esta recompensa (×2)',
+      turboShort: 'Turbo',
+      revShort: '2× $',
+      serve_orders: 'Entrega {target} pedidos',
+      fast_orders: 'Atiende {target} pedidos rápidos',
+      reach_combo: 'Alcanza Combo {mult}',
+      bake_batches: 'Hornea {target} lotes',
+      relocate_objects: 'Reubica {target} objeto(s) en el local',
+      rush_orders: 'Atiende {target} en Hora Pico',
+    },
+    bakeryNaming: {
+      onboardingTitle: 'Nombra tu panadería',
+      onboardingSubtitle: 'Elige el nombre que lucirá en el letrero luminoso de tu local.',
+      renameTitle: 'Renombrar panadería',
+      renameSubtitle: 'El nuevo nombre se actualizará al instante en tu local.',
+      inputLabel: 'Nombre de tu panadería',
+      inputPlaceholder: 'Ej. Panadería Sol o La Espiga',
+      suggestionsLabel: 'Ideas rápidas:',
+      suggestions: ['Panadería Sol', 'La Espiga Dorada', 'El Horno Feliz'],
+      confirmBtn: 'Confirmar nombre',
+      saveBtn: 'Guardar cambios',
+      errTooShort: 'Escribe al menos 2 caracteres para tu panadería.',
+      errTooLong: 'Máximo 24 caracteres.',
+      editBadgeAria: 'Editar nombre de la panadería',
+      settingsLabel: 'Nombre del local',
+      editBtn: 'Cambiar',
+    },
+    design: {
+      title: 'Ampliación y Pintura del Local',
+      cashLabel: 'Tu Caja',
+      expansionTitle: 'Ampliación del local',
+      stageLabel: 'Etapa',
+      cellsLabel: 'celdas',
+      maxStageTitle: 'Local ampliado al máximo',
+      maxStageDesc: 'Disfrutas la capacidad completa de espacio y distribución para todos tus muebles.',
+      expandBtn: 'Ampliar',
+      wallsTitle: 'Colores de pared (15 tonos)',
+      wallsHint: 'Toca un color para comprarlo o aplicarlo al instante.',
+      inUse: 'En uso',
+      owned: 'Tuyo',
+      free: 'Gratis',
+      footerTip: 'Coloca o mueve cualquier mueble hacia el nuevo espacio sin perder tu diseño actual.',
+      moveFurnitureBtn: 'Mover muebles',
+      outdoorsTitle: 'Patios contiguos y Estacionamiento',
+      patioLeftLabel: 'Patio Izquierdo',
+      patioRightLabel: 'Patio Derecho',
+      parkingLabel: 'Estacionamiento',
+      patioDesc: 'Sillas y mesas afuera',
+      parkingDesc: 'Llegan repartidores',
+      unlockedTag: 'Activo',
+    },
+    vipReview: {
+      criticRole: 'Crítico Gastronómico',
+      vipRole: 'Cliente VIP',
+      tipPrefix: 'Propina',
+      popPrefix: 'Rep.',
+      quotes: [
+        '«{bread}» con corteza crujiente y aroma inolvidable.',
+        'Calidad artesanal impecable: el «{bread}» destaca.',
+        'Atención puntual y «{bread}» recién salido del horno.',
+        'Sabor sobresaliente; volveré pronto por otro «{bread}».',
+      ],
+    },
+    takeawayBox: {
+      title: 'Para llevar',
+      packBtn: 'Entregar',
+      bakeHint: 'Toca un pan faltante para hornearlo',
+      readyHint: '¡Combo listo para entregar!',
+    },
   },
 
   en: {
-    documentTitle: 'My Little Bakery — 3D Bakery Tycoon',
+    documentTitle: 'Miga Mía — 3D Bakery Tycoon',
     langLabel: 'Language',
     common: {
       close: 'Close',
@@ -1619,6 +2666,10 @@ export const UI_TEXT = {
       soundMuted: 'Muted',
       muteAria: 'Mute sound',
       unmuteAria: 'Unmute sound',
+      musicOn: 'Music',
+      musicOff: 'Music off',
+      musicMuteAria: 'Mute ambient music',
+      musicUnmuteAria: 'Unmute ambient music',
       goldenTickets: 'Golden Tickets',
       ticketSingular: 'Ticket',
       ticketPlural: 'Tickets',
@@ -1626,7 +2677,8 @@ export const UI_TEXT = {
       day: 'Day',
     },
     title: {
-      gameName: 'My Little Bakery',
+      gameName: 'Miga Mía',
+      creatorCredit: 'Created by Aleks Valenzuela',
       play: 'Play',
       continuePlay: 'Continue',
       subtitle: 'Bake, compete, and conquer the world',
@@ -1682,6 +2734,37 @@ export const UI_TEXT = {
       inviteesCountShort: '{count} invitees',
       guestName: 'Guest Baker',
       providerGuest: 'Guest',
+      lastProfilePrefix: 'Last profile:',
+      useLastProfile: 'Fill',
+      dailyRewardReady: 'Daily reward ready',
+      lowPowerActive: 'Lite mode on',
+      tapForMusicHint: 'Tap for music',
+    },
+    loading: {
+      subtitle: 'Warming up your bakery...',
+      initialRosterNote: '25 unique customers & VIPs join your shop every few levels',
+      stageOven: 'Preheating the stone ovens...',
+      stageDisplay: 'Stocking displays and recipes...',
+      stageNeighborhood: 'Opening the neighborhood doors...',
+      stageReady: 'Fresh bread ready to serve!',
+      transitionTitle: 'Preparing scene...',
+      transitionSubtitle: 'Setting up your bakery floor and fresh orders',
+      transitionStage1: 'Arranging trays and counters...',
+      transitionStage2: 'Warming up lights and ambience...',
+      transitionStage3: 'Ready to serve!',
+      accountTitle: 'Signing into your account',
+      accountSubtitle: 'Loading 3D textures and account data...',
+      accountStage1: 'Loading account data and progress...',
+      accountStage2: 'Preparing shop textures and 3D props...',
+      accountStage3: 'Syncing inventory and rewards...',
+      accountStageReady: 'Account and textures ready!',
+      tipLabel: 'Tip',
+      tips: [
+        'Serve customers quickly to build ×1.5, ×2, and ×3 tip combos.',
+        'During Rush Hour more neighbors visit and tips pay double.',
+        'Switch to Low quality & 30 FPS in Settings anytime to save battery on mobile.',
+        'Finish short session missions and claim your daily streak for coins and Tickets.',
+      ],
     },
     intro: {
       closeTitle: 'Close story',
@@ -1696,7 +2779,7 @@ export const UI_TEXT = {
           title: 'You inherit a neighborhood bakery',
           bodyPrefix: 'Welcome, ',
           bodyText:
-            'You have just been handed the keys to My Little Bakery—a cozy corner shop full of charm and untapped potential.',
+            'You have just been handed the keys to Miga Mía—a cozy corner shop full of charm and untapped potential.',
         },
         {
           chapter: 'Scene 2 of 4 · The Neighborhood',
@@ -1773,9 +2856,9 @@ export const UI_TEXT = {
       welcomeStartBtn: 'Open Bakery!',
       welcomeLines: {
         line1Named:
-          'Welcome, {name}! I am Clara, your mentor, and I am thrilled to hand you the keys to My Little Bakery. Let us fire up the ovens!',
+          'Welcome, {name}! I am Clara, your mentor, and I am thrilled to hand you the keys to Miga Mía. Let us fire up the ovens!',
         line1Anon:
-          'Welcome to My Little Bakery! I am Clara, your bakery mentor, and together we are going to fire up these warm ovens.',
+          'Welcome to Miga Mía! I am Clara, your bakery mentor, and together we are going to fire up these warm ovens.',
         line2Vip:
           'Do I smell fresh sourdough? What a delightful surprise! Bake crisp baguettes and golden croissants, and I will tip you in Golden Tickets.',
         line3Mentor:
@@ -1825,6 +2908,21 @@ export const UI_TEXT = {
       dailyGiftBtn: 'Daily Gift',
       dailyGiftReady: 'Ready',
       dailyGiftTitle: 'Daily Gift (7-Day Streak)',
+      comboLabel: 'Combo',
+      comboTitle: 'Fast-service streak with zero angry customers',
+      rushHourTitle: 'Rush Hour!',
+      rushHourTips: '2× Tips',
+      rushHourCueSub: 'More visitors arriving · Double tips',
+      renameBakeryTitle: 'Rename your bakery',
+      mapBtn: 'Map',
+      mapOpenTitle: 'Open world cities map',
+      mapNewBadge: 'New!',
+      mapNextShort: 'Next Lv.{lv}',
+      mapRemainingShort: '-{rem} lv',
+      mapAllShort: '20/20',
+      ratingTitle:
+        'Bakery Star Rating ({rating}★) · Passive traffic bonuses: 3.5★ (+10%), 4.5★ (+18%), 5.0★ (+28%)',
+      ratingBonusShort: '+{pct}%',
     },
     bottomBar: {
       speedAria: 'Game speed',
@@ -1839,6 +2937,8 @@ export const UI_TEXT = {
       missions: 'Missions & Achievements',
       stats: 'Business Statistics',
       shop: 'Golden Ticket Shop',
+      rewards: 'Rewards & Referrals',
+      design: 'Expand & paint bakery',
       openTitle: 'Bakery open (click to close)',
       closedTitle: 'Bakery closed (click to open)',
       settings: 'Settings & guide',
@@ -1851,8 +2951,36 @@ export const UI_TEXT = {
       tabUpgrades: 'Upgrades',
       tabFinances: 'Finances',
       tabAchievements: 'Achievements',
+      tabStaff: 'Staff & Security',
+      tabRecipes: 'Recipes & Drinks',
+      recipesTitle: 'Specialty Recipes & Beverage Research',
+      recipesSubtitle: 'Research products with $ and earn Mastery XP (Lv. 1-5) to boost selling prices.',
+      researchBtn: 'Research',
+      researchedBadge: 'Unlocked',
+      beverageBadge: 'Beverage',
+      specialtyBadge: 'Specialty',
+      masteryLevel: 'Mastery Lv.',
+      masteryBonus: '+3% sale value per level',
+      cateringPill: 'Catering',
+      cateringDeliver: 'Deliver Order',
+      staffTitle: 'Staff Team & Anti-Theft Security',
+      hireWaiter: 'Hire Waiter',
+      hireBaker: 'Hire Baker',
+      hireOperator: 'Hire Operator',
+      train: 'Train',
+      fire: 'Fire',
+      waiterRole: 'Waiter (Tips & Service)',
+      bakerRole: 'Baker (Oven Speed)',
+      operatorRole: 'Operator (Efficiency)',
+      securityTitle: 'Anti-Theft Security Systems',
+      alarm: 'Security Alarm',
+      cameras: 'Surveillance Cameras',
+      locks: 'Reinforced Locks',
+      guard: 'Security Guard',
+      securityDesc: 'Drastically lowers theft frequency across the 24-hour cycle.',
+      designBtn: 'Expand / Walls',
       ovens: 'Ovens',
-      adBoostBtn: '2× € (Ad)',
+      adBoostBtn: '2× $ (Ad)',
       adBoostTitle: 'Watch a 5s ad to double sales revenue for 2 minutes',
       flourBtn: '+Flour',
       hide: 'Hide',
@@ -1890,6 +3018,8 @@ export const UI_TEXT = {
       adTicketsBtn: 'Watch ad for free Golden Tickets',
       buyCoinsBtn: 'Buy Coins',
       boost2xOven: '2× Oven',
+      dailySpecialBadge: 'Today’s Special',
+      dailySpecialBonus: '+35% $ & XP',
     },
     missions: {
       title: 'Bakery Missions',
@@ -1914,7 +3044,7 @@ export const UI_TEXT = {
       ingredientSpend: 'Ingredient expenses',
       flourBought: 'flour sacks purchased',
       netProfit: 'Net profit',
-      includesRent: 'Includes €{amount} in rent & wages',
+      includesRent: 'Includes ${amount} in rent & wages',
       vipServed: 'VIP customers served',
       ticketsEarned: 'Golden Tickets earned',
       investment: 'Upgrades & Service',
@@ -1936,8 +3066,11 @@ export const UI_TEXT = {
       tabPaypal: 'Redeem / PayPal',
       tabCoins: 'Coins',
       moveItemBtn: 'Move',
+      storeItemBtn: 'Store',
+      placeItemBtn: 'Place',
+      storedTag: 'In storage',
       toolsSection: 'Useful Tools & Supplies',
-      ornamentsCashSection: '3D Storefront & Shop Ornaments (€)',
+      ornamentsCashSection: '3D Storefront & Shop Ornaments ($)',
       machinesSection: '3D Industrial Machinery',
       coinsSection: 'Coin Packs',
       coinsSubtitle: 'Pick a pack to proceed with Bank Transfer Payment (simulated on web, mobile-ready).',
@@ -1962,8 +3095,8 @@ export const UI_TEXT = {
       transferProcessing: 'Verifying transfer...',
       transferBackBtn: 'Back to packs',
       transferSuccessTitle: 'Transfer credited!',
-      transferSuccessBody: 'Added +€{money} and +{tickets} Tickets (Ref. {ref}).',
-      transferSuccessBodyCashOnly: 'Added +€{money} to your register (Ref. {ref}).',
+      transferSuccessBody: 'Added +${money} and +{tickets} Tickets (Ref. {ref}).',
+      transferSuccessBodyCashOnly: 'Added +${money} to your register (Ref. {ref}).',
       transferErrMsg: 'Could not complete the transfer. Please try another pack.',
       vipServed: 'VIP customers served:',
       totalTicketsEarned: 'Total Golden Tickets earned:',
@@ -2008,6 +3141,7 @@ export const UI_TEXT = {
       headerKicker: 'Level {lv} complete · 100% XP',
       title: 'Master Baker Challenge!',
       champion: 'Champion',
+      goalBanner: 'Goal: reach {target} pts or beat {rival} in {sec}s',
       duration: 'Duration',
       rivalGoal: 'Rival target',
       promotion: 'Promotion',
@@ -2019,6 +3153,21 @@ export const UI_TEXT = {
     },
     duel: {
       yourBakery: 'Your Bakery',
+      briefingBadge: 'Duel Challenge',
+      briefingGoal: 'Reach {target} pts or outscore {rival} before {sec}s run out.',
+      briefingOvenHint: 'Precision oven: pull in the golden zone',
+      briefingComboHint: 'VIP order: assemble the tray in exact order',
+      briefingRewardLabel: 'Reward:',
+      startDuelBtn: 'Start Duel!',
+      targetGoalTag: 'Goal: {target} pts',
+      aheadTag: 'Ahead +{diff}',
+      behindTag: 'Rival +{diff}',
+      tiedTag: 'Tied!',
+      toGoalTag: '{gap} pts to goal',
+      goalReachedBadge: 'Goal of {target} pts reached with {sec}s left!',
+      timeUpVictoryBadge: 'You beat {rival} when time ran out!',
+      defeatGapBadge: 'You finished {gap} pts behind {rival}. Retry now with no XP loss.',
+      defeatLeaveHint: 'Returning to the bakery now reduces your XP bar to 50%.',
       precisionKicker: 'Round {n} · Precision Oven',
       precisionTitle: 'Pull {dish} in the golden zone',
       raw: 'Raw',
@@ -2034,20 +3183,21 @@ export const UI_TEXT = {
       overbakedMsg: 'Overbaked! (+{pts} pts)',
       comboCompleteMsg: 'Order complete! +{pts} pts',
       comboWrongMsg: 'Wrong order, start from #1',
+      comboTimeoutMsg: 'Order time ran out! +0 pts',
       victoryTitle: 'Victory over {rival}!',
       defeatTitle: '{rival} kept the title',
       victoryBody:
         'Your bakery conquers {city}, rises to Level {lv}, and unlocks a move to a brand-new country.',
       defeatBody:
-        'You scored {p} vs {r} pts. You remain in {city} with 50% XP removed—fill your XP bar again to rematch.',
-      defeatPenaltyBadge: 'Penalty: -50% accumulated XP · Stay in current city',
+        'You finished {p} vs {r} pts in {city}. Retry immediately or return to your bakery.',
+      defeatPenaltyBadge: 'Leaving to bakery: -50% accumulated XP · Instant retry keeps your XP',
       yourScore: 'Your score',
       rivalScore: 'Rival',
       roundsStreak: 'Wins / Streak',
       rewardUnlocked:
-        'Reward unlocked: Level {lv} · +€{money} · +{tickets} Tickets · +5% Popularity',
+        'Reward unlocked: Level {lv} · +${money} · +{tickets} Tickets · +5% Popularity',
       rewardUnlockedNoTickets:
-        'Reward unlocked: Level {lv} · +€{money} · +5% Popularity · Bakery expanded!',
+        'Reward unlocked: Level {lv} · +${money} · +5% Popularity · Bakery expanded!',
       claimAndLevelUp: 'Claim & Reach Level {lv}',
       claimAndTravel: 'Level {lv} · Travel to New Country!',
       backToBakery: 'Back to Bakery',
@@ -2071,6 +3221,34 @@ export const UI_TEXT = {
       highMargin: 'High margin',
       openBakeryBtn: 'Open bakery in {city}',
     },
+    worldMap: {
+      title: 'World Cities Map',
+      subtitle: 'Stepped level unlocks (+2, +4, +6...) · Travel without losing progress.',
+      citiesCount: '{unlocked}/{total} cities',
+      castCount: '{unlocked}/{total} characters',
+      routeLabel: 'Route {num}',
+      statusActive: 'Active now',
+      statusUnlocked: 'Unlocked',
+      statusLocked: 'Locked',
+      stepStart: 'Starting city · Lv. 1',
+      stepDelta: 'Lv. {lv} (+{delta} levels)',
+      activeHint: 'Your bakery is open here. Switch between unlocked cities anytime.',
+      travelBtn: 'Travel to {city}',
+      lockedNeed: 'Requires Level {lv} · {rem} levels to go',
+      lockedOne: 'Requires Level {lv} · 1 level to go',
+      castSectionTitle: 'Characters in this stage',
+      castArriving: 'Visits your shop',
+      castLockedAt: 'Arrives at Lv. {lv}',
+      nextUnlockBanner: 'Next: {city} (Lv. {lv} · {rem} lv to go)',
+      nextUnlockOne: 'Next: {city} (Lv. {lv} · 1 lv to go)',
+      allUnlockedBanner: 'Full route cleared! All cities and cast members unlocked.',
+      newTag: 'New',
+      activeTag: 'Active',
+      legendActive: 'Current',
+      legendUnlocked: 'Open',
+      legendLocked: 'Locked',
+      backBtn: 'Back to bakery',
+    },
     dailyGift: {
       title: 'Daily Gift',
       streakLabel: 'Daily streak · Day {current} of {total}',
@@ -2080,6 +3258,15 @@ export const UI_TEXT = {
       todayHint: "Today's reward is ready to claim.",
       comeBackTomorrow: 'Claimed today. Come back tomorrow to keep your streak.',
       claimBtn: 'Claim',
+    },
+    endOfDay: {
+      title: 'Daily Summary · Day {day}',
+      grossSales: 'Gross sales',
+      staffWages: 'Staff wages',
+      theftLosses: 'Theft losses',
+      ingredientCosts: 'Supplies & flour',
+      netProfit: 'Net profit',
+      continue: 'Continue',
     },
     settings: {
       title: 'Settings & Guide',
@@ -2128,6 +3315,28 @@ export const UI_TEXT = {
       noHistoryYet: 'Share your link to earn +10% tickets from your invitees.',
       historyEntry: '{name} earned +{earned} from ad → +{bonus}',
     },
+    rewardsModal: {
+      title: 'Rewards & Referrals',
+      referralSectionTitle: 'Invite & Earn',
+      referralTangiblePerk: '+10% Invitee Tickets · +$35 on share',
+      copyCode: 'Copy code',
+      copyShort: 'Copy',
+      copiedShort: 'Copied!',
+      shareBtn: 'Share',
+      shareMessage: 'Come play Miga Mía! Use my code {code}:',
+      shareBonusAvailable: 'Copy or share your code/link today to receive +$35 for your bakery.',
+      shareBonusDone: '+$35 share bonus claimed! Every invitee also gives you +10% Tickets.',
+      sharedFeedback: 'Ready to share!',
+      openPayPalBtn: 'Redeem Tickets / PayPal',
+      adsSectionTitle: 'Optional Rewarded Ads',
+      adsOptionalNote: '100% voluntary · never interrupts gameplay',
+      adDoubleTitle: '2× Revenue Boost ($)',
+      adDoubleDesc: 'Double all sales for 2 minutes plus +{min} to +{max} Tickets.',
+      adTicketsTitle: 'Free Golden Tickets',
+      adTicketsDesc: 'Receive +{min} to +{max} Tickets instantly (10,000 = $1.50 USD).',
+      activeLabel: 'Active',
+      watchAdBtn: 'Watch optional ad',
+    },
     paypal: {
       title: 'Redeem Tickets via PayPal',
       rateBadge: '10,000 Tickets = $1.50 USD · 1 Ticket = $0.00015 USD',
@@ -2157,24 +3366,138 @@ export const UI_TEXT = {
       successMsg: 'Request {id} submitted for ${usd} USD ({tickets} Tickets) · Pending / Under review.',
       openFromSettingsBtn: 'Redeem Tickets / PayPal',
     },
+    performance: {
+      sectionTitle: 'Graphics & Performance',
+      qualityLabel: 'Overall graphics quality',
+      presetHint: 'Quick preset',
+      qualityLow: 'Low',
+      qualityMedium: 'Medium',
+      qualityHigh: 'High',
+      resolutionLabel: 'Internal resolution scale',
+      shadowsLabel: 'Shadows',
+      particlesLabel: 'Particles / Effects',
+      fpsLabel: 'FPS limit',
+      on: 'On',
+      off: 'Off',
+      lowEndTip: 'Best for low-end Android phones: Low quality, 50% resolution, and 30 FPS.',
+      titleSettingsBtn: 'Settings',
+      titleSettingsModalTitle: 'Settings & Performance',
+      titleSettingsSubtitle: 'Saved instantly and applied automatically when entering gameplay.',
+    },
     placement: {
-      title: 'Placement Mode',
-      hint: 'Tap a green cell to position the item inside your bakery',
-      blocksPathWarning: 'Walkway blocked: keep a clear path from entrance to counter',
+      title: 'Edit Mode',
+      editModeBtn: 'Move',
+      editModeActiveBtn: 'Done',
+      editModeIdleTitle: 'Bakery Layout Editor',
+      editModeIdleHint: 'Tap or drag any oven, display, counter, table, plant, or ornament to move it',
+      hint: 'Drag or tap a green cell to place the object',
+      blocksPathWarning: 'Blocks walkway: keep a clear path between door, displays, and counter',
+      requiresTableWarning: 'Tabletop item: place it on top of a free table or counter',
+      invalidSpaceWarning: 'Space is occupied, reserved for the doorway, or out of bounds',
+      tabletopBadge: 'Tabletop',
+      autoSavedBadge: 'Saved ✓',
       rotateBtn: 'Rotate 90°',
       confirmBtn: 'Confirm',
       cancelBtn: 'Cancel',
+      doneBtn: 'Done',
       moveActionBtn: 'Move / Rearrange',
+      storeActionBtn: 'Store',
       freeLegend: 'Free',
-      occupiedLegend: 'Occupied',
+      occupiedLegend: 'Blocked',
+      viewBtnPrefix: 'View',
+      viewTopLabel: 'Top-Down',
+      viewIsoLabel: 'Isometric',
+      viewSideLabel: 'Side',
+      switchViewTitle: 'Switch camera angle for a clearer furniture view',
+      presetLabel: 'Layouts:',
+      presetSlot: 'Layout {n}',
+      savePresetTitle: 'Save current furniture arrangement to Layout {n}',
+      applyPresetTitle: 'Apply Layout {n} to shop and patio',
+      saveShort: 'Save',
     },
     viewport: {
       contextLostTitle: '3D view paused',
       contextLostBody: 'Restoring the bakery scene...',
       tip: 'Tip',
+      fastTip: 'Fast! +Tip',
       noStock: 'Out of stock',
       tooExpensive: 'Too pricey',
       longWait: 'Long wait',
+    },
+    sessionMissions: {
+      title: 'Goals',
+      achievementsTab: 'Achievements',
+      readyTag: 'Ready',
+      claimBtn: 'Claim',
+      doubleAdBtn: '2×',
+      doubleAdTitle: 'Optional rewarded ad to double this mission reward (2×)',
+      turboShort: 'Turbo',
+      revShort: '2× $',
+      serve_orders: 'Deliver {target} orders',
+      fast_orders: 'Serve {target} fast orders',
+      reach_combo: 'Reach {mult} Combo',
+      bake_batches: 'Bake {target} batches',
+      relocate_objects: 'Move {target} bakery object(s)',
+      rush_orders: 'Serve {target} during Rush Hour',
+    },
+    bakeryNaming: {
+      onboardingTitle: 'Name your bakery',
+      onboardingSubtitle: 'Choose the name that will shine on your glowing storefront sign.',
+      renameTitle: 'Rename bakery',
+      renameSubtitle: 'The new name updates live on your storefront sign.',
+      inputLabel: 'Bakery name',
+      inputPlaceholder: 'e.g. Sunny Bakery or Golden Crust',
+      suggestionsLabel: 'Quick ideas:',
+      suggestions: ['Sunny Bakery', 'Golden Crust', 'Warm Hearth'],
+      confirmBtn: 'Confirm name',
+      saveBtn: 'Save changes',
+      errTooShort: 'Please enter at least 2 characters for your bakery.',
+      errTooLong: 'Maximum 24 characters.',
+      editBadgeAria: 'Edit bakery name',
+      settingsLabel: 'Bakery name',
+      editBtn: 'Rename',
+    },
+    design: {
+      title: 'Shop Expansion & Wall Paint',
+      cashLabel: 'Your Cash',
+      expansionTitle: 'Bakery floor expansion',
+      stageLabel: 'Stage',
+      cellsLabel: 'tiles',
+      maxStageTitle: 'Maximum expansion reached',
+      maxStageDesc: 'Your bakery has full floor capacity for all counters, ovens, and seating.',
+      expandBtn: 'Expand',
+      wallsTitle: 'Wall paint colors (15 shades)',
+      wallsHint: 'Tap a swatch to buy or apply immediately.',
+      inUse: 'Active',
+      owned: 'Owned',
+      free: 'Free',
+      footerTip: 'Move or place any furniture into the new area without losing existing items.',
+      moveFurnitureBtn: 'Move furniture',
+      outdoorsTitle: 'Outdoor Patios & Delivery Bay',
+      patioLeftLabel: 'Left Patio',
+      patioRightLabel: 'Right Patio',
+      parkingLabel: 'Delivery Parking',
+      patioDesc: 'Tables & chairs outside',
+      parkingDesc: 'Spawns delivery riders',
+      unlockedTag: 'Active',
+    },
+    vipReview: {
+      criticRole: 'Food Critic',
+      vipRole: 'VIP Guest',
+      tipPrefix: 'Tip',
+      popPrefix: 'Rep.',
+      quotes: [
+        '"{bread}" had an unforgettable golden crust and aroma.',
+        'Standout artisan craft — that "{bread}" is a real gem.',
+        'Prompt service and fresh-baked "{bread}" straight from the oven.',
+        'Top-notch quality; I will gladly return for "{bread}".',
+      ],
+    },
+    takeawayBox: {
+      title: 'Takeaway Box',
+      packBtn: 'Deliver',
+      bakeHint: 'Tap a missing bread to bake it',
+      readyHint: 'Combo ready to deliver!',
     },
   },
 } as const;

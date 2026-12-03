@@ -1,30 +1,48 @@
 /**
  * @file App.tsx
- * @description Orquestador principal de "Boulangerie Sol".
+ * @description Orquestador principal de "Miga Mía".
  * Gestiona portada 3D con autenticación/invitado, guardado automático en localStorage,
  * ganancias fuera de línea (hasta 8h), simulación en useRef y HUD táctico.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
+  ArrowUpCircle,
+  Bookmark,
   Check,
+  ChefHat,
+  Coins,
   Copy,
+  Eye,
   Gift,
   Globe,
   Link2,
   Move,
   Music,
+  Package,
+  Pencil,
   RotateCw,
+  Star,
+  Store,
   Users,
   Volume2,
   VolumeX,
   Wallet,
   X,
+  Zap,
+  ShieldAlert,
+  ShieldCheck,
+  Truck,
+  Clock,
 } from 'lucide-react';
 import { soundEngine } from './audio/soundEngine';
 import { voiceEngine } from './audio/voiceEngine';
 import { AdRewardModal } from './components/AdRewardModal';
+import { BakeryDesignModal } from './components/BakeryDesignModal';
+import { BakeryNamingModal } from './components/BakeryNamingModal';
 import { BottomBarHUD } from './components/BottomBarHUD';
+import { CityRelocationModal } from './components/CityRelocationModal';
 import { CulinaryDuelModal } from './components/CulinaryDuelModal';
 import { DailyStreakModal } from './components/DailyStreakModal';
 import { DialogueLine, DialogueOverlay } from './components/DialogueOverlay';
@@ -32,20 +50,39 @@ import { GoldenShopModal, ShopCategoryTab } from './components/GoldenShopModal';
 import { GuideAvatar } from './components/GuideAvatar';
 import { JuiceEffectsHandle, JuiceEffectsLayer } from './components/JuiceEffectsLayer';
 import { LevelChallengeOverlay } from './components/LevelChallengeOverlay';
+import { LoadingScreen, LoadingScreenMode } from './components/LoadingScreen';
 import { ManagementDock } from './components/ManagementDock';
 import { MissionsModal } from './components/MissionsModal';
+import { ObjectInspectorPopup } from './components/ObjectInspectorPopup';
 import { OfflineEarningsModal } from './components/OfflineEarningsModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PerformanceSettingsPanel } from './components/PerformanceSettingsPanel';
+import { PrivacyAboutModal } from './components/PrivacyAboutModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { RewardsModal } from './components/RewardsModal';
+import { SessionMissionsPanel } from './components/SessionMissionsPanel';
 import { StatsModal } from './components/StatsModal';
 import { StoryIntroOverlay } from './components/StoryIntroOverlay';
+import { StoryLogModal } from './components/StoryLogModal';
+import { StorySceneModal } from './components/StorySceneModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TopBarHUD } from './components/TopBarHUD';
+import { WorldCitiesMapModal } from './components/WorldCitiesMapModal';
 import { WorldTravelOverlay, WorldTravelSummary } from './components/WorldTravelOverlay';
 import { getWorldCityByCode } from './data/worldCities';
 import { BakerySimulation } from './game/BakerySimulation';
 import { LanguageProvider, LanguageToggle, useLanguage } from './i18n/LanguageContext';
-import { getCityDuelText, getProductText, getShopItemText } from './i18n/translations';
+import {
+  getCityDuelText,
+  getMovableObjectName,
+  getProductText,
+  getShopItemText,
+} from './i18n/translations';
+import { AdManager } from './services/AdManager';
 import { AdService, AdServiceStateSnapshot } from './services/AdService';
 import { AuthUser, authService, getAccountProfileId } from './services/authService';
+import { storyService } from './services/storyService';
+import { getStorySceneById, StorySceneChoice, StorySceneConfig, StorySceneId } from './types/story';
 import {
   PayPalPayoutRequest,
   payoutService,
@@ -56,6 +93,7 @@ import { saveService } from './services/saveService';
 import {
   BakeryCameraHandle,
   BakeryViewport,
+  PlacementCameraView,
   PlacementDraft,
   ViewportMoneyEvent,
 } from './three/BakeryViewport';
@@ -64,16 +102,28 @@ import {
   BakerySnapshot,
   CityDuelConfig,
   DailyStreakStatus,
-  DEFAULT_SHOP_ITEM_PLACEMENTS,
   DockTab,
+  EndOfDaySummary,
   GamePhase,
+  getMovableItemUpgradeCost,
+  getMovableItemUpgradeStatInfo,
   GoldenRewardId,
+  GraphicsSettings,
+  LAYOUT_PRESET_SLOTS,
+  LayoutPresetSlotId,
+  MAX_MOVABLE_ITEM_LEVEL,
+  MovableObjectId,
   OfflineEarningsReport,
+  PatioSide,
   ProductId,
+  PRODUCTS_CATALOG,
   ShopItemId,
   SimSpeed,
   StationId,
+  STORE_ITEM_FEE_USD,
   UpgradeId,
+  VipReviewPayload,
+  WallColorId,
 } from './types/bakery';
 
 const STATION_TABS: Record<StationId, DockTab> = {
@@ -143,10 +193,21 @@ function AppContent() {
   );
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
-  const [shopInitialTab, setShopInitialTab] = useState<ShopCategoryTab>('tools');
+  const [designOpen, setDesignOpen] = useState(false);
+  const [shopInitialTab, setShopInitialTab] = useState<ShopCategoryTab>('seating');
+  const [rewardsOpen, setRewardsOpen] = useState(false);
+  const [shareBonusTick, setShareBonusTick] = useState(0);
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
+  const [worldMapOpen, setWorldMapOpen] = useState(false);
+  const [relocateModalOpen, setRelocateModalOpen] = useState(false);
   const [dailyStreakOpen, setDailyStreakOpen] = useState(false);
+  const [cateringModalOpen, setCateringModalOpen] = useState(false);
+  const [storyLogOpen, setStoryLogOpen] = useState(false);
+  const [activeStoryScene, setActiveStoryScene] = useState<StorySceneConfig | null>(null);
+  const preStorySpeedRef = useRef<SimSpeed>(1);
+  const lastStoryVipNonceRef = useRef<number>(snapshot.vipReviewNonce);
+  const lastStoryMidnightNonceRef = useRef<number>(snapshot.lastDaySummaryNonce);
   const [dailyStreakStatus, setDailyStreakStatus] = useState<DailyStreakStatus>(() =>
     saveService.getDailyStreakStatus(initialBootRef.current?.accountId ?? null),
   );
@@ -166,14 +227,22 @@ function AppContent() {
   );
   const [guideStep, setGuideStep] = useState(0);
   const [adState, setAdState] = useState<AdServiceStateSnapshot>(() => AdService.getState());
-  const isAdActive = adState.isBusy;
+  const [adClockPaused, setAdClockPaused] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const isAdActive = adState.isBusy || adClockPaused;
   const activeWebAd = adState.webAdRequest;
   const [activeTab, setActiveTab] = useState<DockTab>('bake');
+  const [pauseTab, setPauseTab] = useState<'settings' | 'guide' | 'referrals'>('settings');
   const [confirmReset, setConfirmReset] = useState(false);
   const [muted, setMuted] = useState<boolean>(() => {
     const initialMuted = saveService.loadMuted();
     soundEngine.setMuted(initialMuted);
     return initialMuted;
+  });
+  const [musicMuted, setMusicMuted] = useState<boolean>(() => {
+    const initialMusicMuted = saveService.loadMusicMuted();
+    soundEngine.setMusicMuted(initialMusicMuted);
+    return initialMusicMuted;
   });
   const [musicVolume, setMusicVolume] = useState<number>(() => {
     const vol = saveService.loadMusicVolume();
@@ -185,27 +254,220 @@ function AppContent() {
     soundEngine.setSfxVolume(vol / 100);
     return vol;
   });
+  const lastRushHourNonceRef = useRef<number>(snapshot.rushHourNonce);
+  const rushHourCueTimerRef = useRef<number | null>(null);
+  const [rushHourCueVisible, setRushHourCueVisible] = useState(false);
+  const lastVipReviewNonceRef = useRef<number>(snapshot.vipReviewNonce);
+  const vipReviewTimerRef = useRef<number | null>(null);
+  const [vipReviewVisible, setVipReviewVisible] = useState(false);
+  const [activeVipReview, setActiveVipReview] = useState<VipReviewPayload | null>(null);
   const [highlightedStation, setHighlightedStation] = useState<StationId | null>(null);
+
   const [referralTick, setReferralTick] = useState(0);
   const [referralLinkCopied, setReferralLinkCopied] = useState(false);
   const referralCopyTimerRef = useRef<number | null>(null);
   const [payoutHistory, setPayoutHistory] = useState<PayPalPayoutRequest[]>(() =>
     payoutService.getHistory(initialBootRef.current?.accountId ?? null),
   );
+  const [graphicsSettings, setGraphicsSettings] = useState<GraphicsSettings>(() =>
+    saveService.loadGraphicsSettings(),
+  );
+  const [editMode, setEditMode] = useState(false);
   const [placementDraft, setPlacementDraft] = useState<PlacementDraft | null>(null);
-  const [selectedPlacedItemId, setSelectedPlacedItemId] = useState<ShopItemId | null>(null);
+  const [placementView, setPlacementView] = useState<PlacementCameraView>('top');
+  const [selectedPlacedItemId, setSelectedPlacedItemId] = useState<MovableObjectId | null>(null);
+  const [selectedPlacedAnchor, setSelectedPlacedAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [sceneReady, setSceneReady] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [activeLoader, setActiveLoader] = useState<{
+    mode: LoadingScreenMode;
+    key: number;
+    accountLabel?: string;
+  } | null>(() => ({
+    mode: 'initial',
+    key: 1,
+  }));
+  const activeLoaderRef = useRef(activeLoader);
+  activeLoaderRef.current = activeLoader;
+  const loaderKeyRef = useRef(1);
+  const pendingRevealRef = useRef<(() => void) | null>(null);
+
+  const lastDaySummaryNonceRef = useRef<number>(snapshot.lastDaySummaryNonce);
+  const [activeEndOfDaySummary, setActiveEndOfDaySummary] = useState<EndOfDaySummary | null>(null);
+  const endOfDayTimerRef = useRef<number | null>(null);
+  const [dailyStreakAutoOpened, setDailyStreakAutoOpened] = useState(false);
 
   useEffect(() => {
+    if (
+      phase === 'playing' &&
+      !activeLoader &&
+      snapshot.lastDaySummaryNonce > lastDaySummaryNonceRef.current &&
+      snapshot.lastDaySummary
+    ) {
+      lastDaySummaryNonceRef.current = snapshot.lastDaySummaryNonce;
+      setActiveEndOfDaySummary(snapshot.lastDaySummary);
+      if (endOfDayTimerRef.current !== null) {
+        window.clearTimeout(endOfDayTimerRef.current);
+      }
+      endOfDayTimerRef.current = window.setTimeout(() => {
+        setActiveEndOfDaySummary(null);
+        endOfDayTimerRef.current = null;
+      }, 7000);
+    }
+  }, [phase, activeLoader, snapshot.lastDaySummaryNonce, snapshot.lastDaySummary]);
+
+  useEffect(() => {
+    if (
+      phase === 'playing' &&
+      !activeLoader &&
+      dailyStreakStatus.canClaimToday &&
+      !dailyStreakAutoOpened
+    ) {
+      setDailyStreakAutoOpened(true);
+      setDailyStreakOpen(true);
+    }
+  }, [phase, activeLoader, dailyStreakStatus.canClaimToday, dailyStreakAutoOpened]);
+
+  const handleViewportReady = useCallback(() => {
+    setSceneReady(true);
+  }, []);
+
+  const startLoader = useCallback(
+    (mode: LoadingScreenMode, onReveal: () => void, accountLabel?: string) => {
+      loaderKeyRef.current += 1;
+      pendingRevealRef.current = onReveal;
+      setActiveLoader({
+        mode,
+        key: loaderKeyRef.current,
+        accountLabel,
+      });
+    },
+    [],
+  );
+
+  const handleLoaderReveal = useCallback(() => {
+    const reveal = pendingRevealRef.current;
+    pendingRevealRef.current = null;
+    reveal?.();
+  }, []);
+
+  const handleLoaderFinished = useCallback(() => {
+    pendingRevealRef.current = null;
+    setActiveLoader(null);
+  }, []);
+
+  useEffect(() => {
+    AdManager.init();
+    AdManager.setLifecycleHooks({
+      onBeforeAd: () => setAdClockPaused(true),
+      onAfterAd: () => setAdClockPaused(false),
+    });
+    return () => {
+      AdManager.setLifecycleHooks({});
+      pendingRevealRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    soundEngine.setCountryMusic(snapshot.currentCountryCode);
+  }, [snapshot.currentCountryCode]);
+
+  useEffect(() => {
+    const hasMenuOpen =
+      shopOpen ||
+      designOpen ||
+      missionsOpen ||
+      statsOpen ||
+      worldMapOpen ||
+      dailyStreakOpen ||
+      rewardsOpen ||
+      renameOpen;
+
+    soundEngine.setSceneMode(phase === 'title' || phase === 'naming' ? 'title' : 'gameplay');
     soundEngine.setGameplayTempo(
       snapshot.speed,
       phase !== 'playing' ||
+        Boolean(activeLoader) ||
+        hasMenuOpen ||
         isAdActive ||
         Boolean(offlineReport) ||
         Boolean(travelSummary) ||
         Boolean(arrivalTravel) ||
+        Boolean(activeStoryScene) ||
+        storyLogOpen ||
         duelStage !== 'none',
     );
-  }, [snapshot.speed, phase, isAdActive, offlineReport, travelSummary, arrivalTravel, duelStage]);
+  }, [
+    snapshot.speed,
+    phase,
+    activeLoader,
+    shopOpen,
+    designOpen,
+    missionsOpen,
+    statsOpen,
+    worldMapOpen,
+    dailyStreakOpen,
+    rewardsOpen,
+    renameOpen,
+    isAdActive,
+    offlineReport,
+    travelSummary,
+    arrivalTravel,
+    activeStoryScene,
+    storyLogOpen,
+    duelStage,
+  ]);
+
+  useEffect(() => {
+    if (
+      phase === 'playing' &&
+      !activeLoader &&
+      snapshot.rushHourNonce > lastRushHourNonceRef.current
+    ) {
+      lastRushHourNonceRef.current = snapshot.rushHourNonce;
+      setRushHourCueVisible(true);
+      if (rushHourCueTimerRef.current !== null) {
+        window.clearTimeout(rushHourCueTimerRef.current);
+      }
+      rushHourCueTimerRef.current = window.setTimeout(() => {
+        setRushHourCueVisible(false);
+        rushHourCueTimerRef.current = null;
+      }, 3200);
+    }
+  }, [phase, activeLoader, snapshot.rushHourNonce]);
+
+  useEffect(() => {
+    if (
+      phase === 'playing' &&
+      !activeLoader &&
+      snapshot.vipReviewNonce > lastVipReviewNonceRef.current &&
+      snapshot.lastVipReview
+    ) {
+      lastVipReviewNonceRef.current = snapshot.vipReviewNonce;
+      setActiveVipReview(snapshot.lastVipReview);
+      setVipReviewVisible(true);
+      if (vipReviewTimerRef.current !== null) {
+        window.clearTimeout(vipReviewTimerRef.current);
+      }
+      vipReviewTimerRef.current = window.setTimeout(() => {
+        setVipReviewVisible(false);
+        vipReviewTimerRef.current = null;
+      }, 3600);
+    }
+  }, [phase, activeLoader, snapshot.vipReviewNonce, snapshot.lastVipReview]);
+
+  useEffect(() => {
+    return () => {
+      if (rushHourCueTimerRef.current !== null) {
+        window.clearTimeout(rushHourCueTimerRef.current);
+        rushHourCueTimerRef.current = null;
+      }
+      if (vipReviewTimerRef.current !== null) {
+        window.clearTimeout(vipReviewTimerRef.current);
+        vipReviewTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const unsubscribe = AdService.subscribe(setAdState);
@@ -217,7 +479,7 @@ function AppContent() {
     return unsubscribe;
   }, []);
 
-  // Dispara la escena previa al "¡Desafío del Maestro Panadero!" al llegar la barra de XP al 100%
+  // Al llenar la barra de XP al 100%, desbloquea el botón compacto "DUELO DE NIVEL" en la barra superior sin interrumpir el horneado
   useEffect(() => {
     if (
       phase === 'playing' &&
@@ -227,13 +489,7 @@ function AppContent() {
       snapshot.duelTriggerNonce > lastDuelNonceRef.current
     ) {
       lastDuelNonceRef.current = snapshot.duelTriggerNonce;
-      setShopOpen(false);
-      setMissionsOpen(false);
-      setStatsOpen(false);
-      setDailyStreakOpen(false);
-      setPlacementDraft(null);
-      setSelectedPlacedItemId(null);
-      setDuelStage('pre_dialogue');
+      soundEngine.playOvenDing();
     }
   }, [
     phase,
@@ -263,20 +519,24 @@ function AppContent() {
       voiceEngine.stopSpeech();
       setConfirmReset(false);
       setShopOpen(false);
+      setDesignOpen(false);
       setMissionsOpen(false);
       setStatsOpen(false);
+      setWorldMapOpen(false);
+      setRelocateModalOpen(false);
       setDailyStreakOpen(false);
+      setRewardsOpen(false);
+      setRenameOpen(false);
       setDuelStage('none');
       setPostDuelContext(null);
       setTravelSummary(null);
       setArrivalTravel(null);
       setHighlightedStation(null);
+      setEditMode(false);
       setPlacementDraft(null);
       setSelectedPlacedItemId(null);
       setActiveTab('bake');
-      if (activeWebAd) {
-        AdService.dismissWebAd(activeWebAd.sessionId);
-      }
+      AdService.cancelActiveWebAd();
 
       // Crear siempre una simulación fresca en memoria para evitar fugas de progreso
       const nextSim = new BakerySimulation();
@@ -318,9 +578,22 @@ function AppContent() {
 
       simRef.current = nextSim;
       lastDuelNonceRef.current = nextSim.duelTriggerNonce;
+      lastRushHourNonceRef.current = nextSim.rushHourNonce;
+      setRushHourCueVisible(false);
+      lastVipReviewNonceRef.current = nextSim.vipReviewNonce;
+      lastStoryVipNonceRef.current = nextSim.vipReviewNonce;
+      lastStoryMidnightNonceRef.current = nextSim.lastDaySummaryNonce;
+      setActiveStoryScene(null);
+      setStoryLogOpen(false);
+      if (vipReviewTimerRef.current !== null) {
+        window.clearTimeout(vipReviewTimerRef.current);
+        vipReviewTimerRef.current = null;
+      }
+      setVipReviewVisible(false);
+      setActiveVipReview(null);
       setSnapshot(nextSim.getSnapshot());
     },
-    [activeWebAd],
+    [],
   );
 
   useEffect(() => {
@@ -399,17 +672,128 @@ function AppContent() {
 
   const handlePlayFromTitle = useCallback(() => {
     if (!userRef.current) return;
+    if (activeLoaderRef.current) return;
     soundEngine.startMusic();
-    const accountId = getAccountProfileId(userRef.current);
-    if (!authService.hasSeenIntro(accountId)) {
-      setPhase('intro');
-    } else {
-      setPhase('playing');
+    const currentUser = userRef.current;
+    const accountId = getAccountProfileId(currentUser);
+    const accountLabel =
+      currentUser.isGuest || currentUser.provider === 'guest'
+        ? text.title.guestName
+        : currentUser.displayName;
+
+    startLoader(
+      'account',
+      () => {
+        if (!simRef.current.bakeryName.trim()) {
+          setPhase('naming');
+        } else if (!authService.hasSeenIntro(accountId)) {
+          setPhase('intro');
+        } else {
+          setPhase('playing');
+        }
+        syncHud();
+      },
+      accountLabel,
+    );
+  }, [startLoader, syncHud, text.title.guestName]);
+
+  const handleNewGameFromTitle = useCallback(() => {
+    if (activeLoaderRef.current) return;
+    let currentUser = userRef.current;
+    if (!currentUser) {
+      currentUser = authService.signInAsGuest();
+      userRef.current = currentUser;
+      setUser(currentUser);
     }
-    syncHud();
-  }, [syncHud]);
+    const accountId = getAccountProfileId(currentUser);
+    saveService.clearSave(accountId);
+    authService.resetIntroSeen(accountId);
+    setHasSavedProgress(false);
+
+    const freshSim = new BakerySimulation();
+    simRef.current = freshSim;
+    lastDuelNonceRef.current = freshSim.duelTriggerNonce;
+    lastRushHourNonceRef.current = freshSim.rushHourNonce;
+    lastVipReviewNonceRef.current = freshSim.vipReviewNonce;
+    lastStoryVipNonceRef.current = freshSim.vipReviewNonce;
+    lastStoryMidnightNonceRef.current = freshSim.lastDaySummaryNonce;
+    lastDaySummaryNonceRef.current = freshSim.lastDaySummaryNonce;
+
+    setActiveTab('bake');
+    setHighlightedStation(null);
+    setConfirmReset(false);
+    setOfflineReport(null);
+    setShopOpen(false);
+    setDesignOpen(false);
+    setMissionsOpen(false);
+    setStatsOpen(false);
+    setWorldMapOpen(false);
+    setDailyStreakOpen(false);
+    setRewardsOpen(false);
+    setRenameOpen(false);
+    setEditMode(false);
+    setPlacementDraft(null);
+    setSelectedPlacedItemId(null);
+    setActiveStoryScene(null);
+    setStoryLogOpen(false);
+    setDuelStage('none');
+    setPostDuelContext(null);
+    setTravelSummary(null);
+    setArrivalTravel(null);
+    setRushHourCueVisible(false);
+    setVipReviewVisible(false);
+    setActiveVipReview(null);
+    setActiveEndOfDaySummary(null);
+    setDailyStreakStatus(saveService.getDailyStreakStatus(accountId));
+    voiceEngine.stopSpeech();
+    setGuideStep(0);
+    setGuideOpen(!saveService.loadTutorialSeen(accountId));
+    soundEngine.startMusic();
+
+    const accountLabel =
+      currentUser.isGuest || currentUser.provider === 'guest'
+        ? text.title.guestName
+        : currentUser.displayName;
+
+    startLoader(
+      'account',
+      () => {
+        setPhase('naming');
+        syncHud();
+      },
+      accountLabel,
+    );
+  }, [startLoader, syncHud, text.title.guestName]);
+
+  const handleConfirmOnboardingName = useCallback(
+    (name: string) => {
+      simRef.current.setBakeryName(name);
+      persistNow();
+      syncHud();
+      const accountId = getAccountProfileId(userRef.current);
+      if (!authService.hasSeenIntro(accountId)) {
+        setPhase('intro');
+      } else {
+        setPhase('playing');
+      }
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleConfirmRenameBakery = useCallback(
+    (name: string) => {
+      simRef.current.setBakeryName(name);
+      persistNow();
+      syncHud();
+      setRenameOpen(false);
+    },
+    [persistNow, syncHud],
+  );
 
   const handleFinishIntro = useCallback(() => {
+    if (activeLoaderRef.current) return;
+    voiceEngine.stopSpeech();
+    soundEngine.setExternalMediaActive(false);
     const accountId = getAccountProfileId(userRef.current);
     authService.markIntroSeen(accountId);
     if (!saveService.loadTutorialSeen(accountId)) {
@@ -459,14 +843,23 @@ function AppContent() {
     [persistNow, syncHud],
   );
 
-  const handleToggleAutoBake = useCallback(
-    (pid: ProductId) => {
-      simRef.current.toggleAutoBake(pid);
-      persistNow();
-      syncHud();
+  const handleServeCounterCustomer = useCallback(
+    (customerId?: string) => {
+      if (simRef.current.serveCounterCustomer(customerId)) {
+        soundEngine.playCash();
+        persistNow();
+        syncHud();
+      }
     },
     [persistNow, syncHud],
   );
+
+  const handleCatchThief = useCallback(() => {
+    simRef.current.catchThief();
+    soundEngine.playCash();
+    persistNow();
+    syncHud();
+  }, [persistNow, syncHud]);
 
   const handleBuyUpgrade = useCallback(
     (uid: UpgradeId) => {
@@ -486,46 +879,153 @@ function AppContent() {
     [persistNow, syncHud],
   );
 
-  const handleStartMoveItem = useCallback((itemId: ShopItemId) => {
-    const existing = simRef.current.placedItems[itemId];
-    const startPlacement =
-      existing ??
-      simRef.current.findFreeGridCell(DEFAULT_SHOP_ITEM_PLACEMENTS[itemId], itemId);
+  const handleStartMoveObject = useCallback((objectId: MovableObjectId) => {
+    const startPlacement = simRef.current.getMovablePlacement(objectId);
     setShopOpen(false);
+    setDesignOpen(false);
     setMissionsOpen(false);
     setStatsOpen(false);
     setDailyStreakOpen(false);
     setSelectedPlacedItemId(null);
     setDockCollapsed(true);
+    setEditMode(true);
     setPlacementDraft({
-      itemId,
+      itemId: objectId,
       gx: startPlacement.gx,
       gz: startPlacement.gz,
       rotSteps: startPlacement.rotSteps,
     });
   }, []);
 
+  const handleToggleEditMode = useCallback(() => {
+    setEditMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setShopOpen(false);
+        setDesignOpen(false);
+        setMissionsOpen(false);
+        setStatsOpen(false);
+        setDailyStreakOpen(false);
+        setSelectedPlacedItemId(null);
+        setDockCollapsed(true);
+      } else {
+        setPlacementDraft(null);
+        setPlacementView('top');
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSelectMovableObject = useCallback((objectId: MovableObjectId) => {
+    const tf = simRef.current.getMovablePlacement(objectId);
+    setPlacementDraft({
+      itemId: objectId,
+      gx: tf.gx,
+      gz: tf.gz,
+      rotSteps: tf.rotSteps,
+    });
+  }, []);
+
   const handleBuyShopItem = useCallback(
     (itemId: ShopItemId) => {
-      const bought = simRef.current.buyShopItem(itemId);
-      if (bought) {
+      const res = simRef.current.buyShopItem(itemId);
+      if (res) {
         persistNow();
         syncHud();
-        handleStartMoveItem(itemId);
+        if (res.outcome === 'placed') {
+          handleStartMoveObject(res.instanceId);
+        }
       } else {
         syncHud();
       }
     },
-    [handleStartMoveItem, persistNow, syncHud],
+    [handleStartMoveObject, persistNow, syncHud],
   );
 
-  const handleSelectPlacedItem = useCallback((itemId: ShopItemId) => {
-    setSelectedPlacedItemId((prev) => (prev === itemId ? null : itemId));
-  }, []);
+  const handleStoreMovableObject = useCallback(
+    (objectId: MovableObjectId) => {
+      if (simRef.current.storeMovableObject(objectId)) {
+        setSelectedPlacedItemId((prev) => (prev === objectId ? null : prev));
+        setPlacementDraft((prev) => (prev?.itemId === objectId ? null : prev));
+        persistNow();
+        syncHud();
+      } else {
+        syncHud();
+      }
+    },
+    [persistNow, syncHud],
+  );
+
+  const handlePlaceStoredMovableObject = useCallback(
+    (objectId: MovableObjectId) => {
+      if (simRef.current.placeStoredMovableObject(objectId)) {
+        persistNow();
+        syncHud();
+        handleStartMoveObject(objectId);
+      } else {
+        syncHud();
+      }
+    },
+    [handleStartMoveObject, persistNow, syncHud],
+  );
+
+  const handleUpgradeMovableObject = useCallback(
+    (objectId: MovableObjectId) => {
+      if (simRef.current.upgradeMovableObject(objectId)) {
+        persistNow();
+        syncHud();
+      } else {
+        syncHud();
+      }
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleStoreShopItem = useCallback(
+    (itemId: ShopItemId) => {
+      handleStoreMovableObject(itemId);
+    },
+    [handleStoreMovableObject],
+  );
+
+  const handlePlaceStoredShopItem = useCallback(
+    (itemId: ShopItemId) => {
+      handlePlaceStoredMovableObject(itemId);
+    },
+    [handlePlaceStoredMovableObject],
+  );
+
+  const handleSelectPlacedItem = useCallback(
+    (itemId: MovableObjectId, anchor?: { x: number; y: number }) => {
+      setSelectedPlacedItemId((prev) => {
+        if (prev === itemId) {
+          setSelectedPlacedAnchor(null);
+          return null;
+        }
+        setSelectedPlacedAnchor(anchor ?? null);
+        return itemId;
+      });
+    },
+    [],
+  );
 
   const handlePlacementCellPick = useCallback((gx: number, gz: number) => {
     setPlacementDraft((prev) => (prev ? { ...prev, gx, gz } : prev));
   }, []);
+
+  const handlePlacementDragCommit = useCallback(
+    (objectId: MovableObjectId, gx: number, gz: number, rotSteps: number) => {
+      const ok = simRef.current.setMovableObjectPlacement(objectId, { gx, gz, rotSteps });
+      if (ok) {
+        setPlacementDraft({ itemId: objectId, gx, gz, rotSteps });
+        persistNow();
+        syncHud();
+      } else {
+        syncHud();
+      }
+    },
+    [persistNow, syncHud],
+  );
 
   const handleRotatePlacement = useCallback(() => {
     setPlacementDraft((prev) =>
@@ -535,7 +1035,7 @@ function AppContent() {
 
   const handleConfirmPlacement = useCallback(() => {
     if (!placementDraft) return;
-    const ok = simRef.current.setShopItemPlacement(placementDraft.itemId, {
+    const ok = simRef.current.setMovableObjectPlacement(placementDraft.itemId, {
       gx: placementDraft.gx,
       gz: placementDraft.gz,
       rotSteps: placementDraft.rotSteps,
@@ -552,6 +1052,24 @@ function AppContent() {
   const handleCancelPlacement = useCallback(() => {
     setPlacementDraft(null);
   }, []);
+
+  const handleCyclePlacementView = useCallback(() => {
+    setPlacementView((prev) =>
+      prev === 'top' ? 'iso' : prev === 'iso' ? 'side' : 'top',
+    );
+  }, []);
+
+  const handleExitEditMode = useCallback(() => {
+    setPlacementDraft(null);
+    setEditMode(false);
+    setPlacementView('top');
+  }, []);
+
+  useEffect(() => {
+    if (!editMode && !placementDraft) {
+      setPlacementView('top');
+    }
+  }, [editMode, placementDraft]);
 
   const handleRequestPayPalPayout = useCallback(
     (paypalEmail: string, ticketsAmount: number): PayoutSubmitResult => {
@@ -590,10 +1108,14 @@ function AppContent() {
     [persistNow, spawnCenterBonusCoins, syncHud],
   );
 
-  const openShopOnTab = useCallback((tab: ShopCategoryTab = 'tools') => {
+  const openShopOnTab = useCallback((tab: ShopCategoryTab = 'seating') => {
+    setDesignOpen(false);
+    setRewardsOpen(false);
     setMissionsOpen(false);
     setStatsOpen(false);
+    setWorldMapOpen(false);
     setDailyStreakOpen(false);
+    setEditMode(false);
     setPlacementDraft(null);
     setSelectedPlacedItemId(null);
     const activeUser = userRef.current;
@@ -613,6 +1135,347 @@ function AppContent() {
     setShopInitialTab(tab);
     setShopOpen(true);
   }, []);
+
+  const handleOpenDesign = useCallback(() => {
+    setShopOpen(false);
+    setRewardsOpen(false);
+    setMissionsOpen(false);
+    setStatsOpen(false);
+    setWorldMapOpen(false);
+    setDailyStreakOpen(false);
+    setRenameOpen(false);
+    setEditMode(false);
+    setPlacementDraft(null);
+    setSelectedPlacedItemId(null);
+    setDesignOpen(true);
+  }, []);
+
+  const handleOpenWorldMap = useCallback(() => {
+    setShopOpen(false);
+    setDesignOpen(false);
+    setRewardsOpen(false);
+    setMissionsOpen(false);
+    setStatsOpen(false);
+    setDailyStreakOpen(false);
+    setRenameOpen(false);
+    setEditMode(false);
+    setPlacementDraft(null);
+    setSelectedPlacedItemId(null);
+    simRef.current.markUnlockedCitiesSeen();
+    persistNow();
+    syncHud();
+    setWorldMapOpen(true);
+  }, [persistNow, syncHud]);
+
+  const triggerStoryScene = useCallback(
+    (sceneId: StorySceneId, force = false) => {
+      const activeUser = userRef.current;
+      const accountId = getAccountProfileId(activeUser);
+      const currentCity = simRef.current.getSnapshot().currentCountryCode;
+      if (!force && storyService.isSceneSeen(accountId, currentCity, sceneId)) {
+        return;
+      }
+      const sceneCfg = getStorySceneById(sceneId);
+      if (!sceneCfg) return;
+
+      const currentSpd = simRef.current.getSnapshot().speed;
+      if (currentSpd > 0) {
+        preStorySpeedRef.current = currentSpd;
+        simRef.current.setSpeed(0);
+      }
+
+      setActiveStoryScene(sceneCfg);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleSelectStoryChoice = useCallback(
+    (choice: StorySceneChoice) => {
+      if (!activeStoryScene) return;
+      const activeUser = userRef.current;
+      const accountId = getAccountProfileId(activeUser);
+      const currentCity = simRef.current.getSnapshot().currentCountryCode;
+
+      storyService.markSceneSeen(accountId, currentCity, activeStoryScene.id);
+      simRef.current.applyStoryEffect(choice.effect);
+
+      if (choice.effect.bonusMoney && choice.effect.bonusMoney > 0) {
+        spawnCenterBonusCoins(choice.effect.bonusMoney);
+      }
+      juiceRef.current?.triggerCelebration('daily');
+      soundEngine.playCash();
+
+      const restoreSpd = preStorySpeedRef.current > 0 ? preStorySpeedRef.current : 1;
+      simRef.current.setSpeed(restoreSpd);
+
+      setActiveStoryScene(null);
+      persistNow();
+      syncHud();
+    },
+    [activeStoryScene, persistNow, spawnCenterBonusCoins, syncHud],
+  );
+
+  const handleSkipStoryScene = useCallback(() => {
+    if (!activeStoryScene) return;
+    const activeUser = userRef.current;
+    const accountId = getAccountProfileId(activeUser);
+    const currentCity = simRef.current.getSnapshot().currentCountryCode;
+
+    storyService.markSceneSeen(accountId, currentCity, activeStoryScene.id);
+    if (activeStoryScene.choices[0]) {
+      simRef.current.applyStoryEffect(activeStoryScene.choices[0].effect);
+    }
+
+    const restoreSpd = preStorySpeedRef.current > 0 ? preStorySpeedRef.current : 1;
+    simRef.current.setSpeed(restoreSpd);
+
+    setActiveStoryScene(null);
+    persistNow();
+    syncHud();
+  }, [activeStoryScene, persistNow, syncHud]);
+
+  // Disparadores automáticos de eventos narrativos conectados a los sistemas
+  useEffect(() => {
+    if (phase !== 'playing' || Boolean(activeLoader) || guideOpen || Boolean(activeStoryScene)) return;
+    const accountId = getAccountProfileId(userRef.current);
+    if (!storyService.isSceneSeen(accountId, snapshot.currentCountryCode, 'city_arrival')) {
+      const timer = window.setTimeout(() => {
+        triggerStoryScene('city_arrival');
+      }, 1200);
+      return () => window.clearTimeout(timer);
+    }
+  }, [phase, activeLoader, guideOpen, activeStoryScene, snapshot.currentCountryCode, triggerStoryScene]);
+
+  useEffect(() => {
+    if (phase !== 'playing' || Boolean(activeLoader) || Boolean(activeStoryScene)) return;
+    if (snapshot.timeOfDay === 'night') {
+      const accountId = getAccountProfileId(userRef.current);
+      if (!storyService.isSceneSeen(accountId, snapshot.currentCountryCode, 'nightfall_vigilance')) {
+        triggerStoryScene('nightfall_vigilance');
+      }
+    }
+  }, [phase, activeLoader, activeStoryScene, snapshot.timeOfDay, snapshot.currentCountryCode, triggerStoryScene]);
+
+  useEffect(() => {
+    if (phase !== 'playing' || Boolean(activeLoader) || Boolean(activeStoryScene)) return;
+    if (snapshot.activeThief && snapshot.activeThief.state === 'stealing') {
+      const accountId = getAccountProfileId(userRef.current);
+      if (!storyService.isSceneSeen(accountId, snapshot.currentCountryCode, 'theft_incident')) {
+        triggerStoryScene('theft_incident');
+      }
+    }
+  }, [phase, activeLoader, activeStoryScene, snapshot.activeThief, snapshot.currentCountryCode, triggerStoryScene]);
+
+  useEffect(() => {
+    if (phase !== 'playing' || Boolean(activeLoader) || Boolean(activeStoryScene)) return;
+    if (snapshot.cateringOrder) {
+      const accountId = getAccountProfileId(userRef.current);
+      if (!storyService.isSceneSeen(accountId, snapshot.currentCountryCode, 'catering_event_order')) {
+        triggerStoryScene('catering_event_order');
+      }
+    }
+  }, [phase, activeLoader, activeStoryScene, snapshot.cateringOrder, snapshot.currentCountryCode, triggerStoryScene]);
+
+  useEffect(() => {
+    if (
+      phase === 'playing' &&
+      !activeLoader &&
+      snapshot.vipReviewNonce > lastStoryVipNonceRef.current &&
+      snapshot.lastVipReview
+    ) {
+      lastStoryVipNonceRef.current = snapshot.vipReviewNonce;
+      if (snapshot.lastVipReview.tier === 'critic') {
+        triggerStoryScene('first_critic_visit');
+      }
+    }
+  }, [phase, activeLoader, snapshot.vipReviewNonce, snapshot.lastVipReview, triggerStoryScene]);
+
+  useEffect(() => {
+    if (
+      phase === 'playing' &&
+      !activeLoader &&
+      snapshot.lastDaySummaryNonce > lastStoryMidnightNonceRef.current
+    ) {
+      lastStoryMidnightNonceRef.current = snapshot.lastDaySummaryNonce;
+      triggerStoryScene('midnight_rollover');
+    }
+  }, [phase, activeLoader, snapshot.lastDaySummaryNonce, triggerStoryScene]);
+
+  const handleTravelToCity = useCallback(
+    (countryCode: string) => {
+      if (simRef.current.travelToCity(countryCode)) {
+        juiceRef.current?.triggerCelebration('daily');
+        persistNow();
+        syncHud();
+        triggerStoryScene('city_arrival');
+      } else {
+        syncHud();
+      }
+      setWorldMapOpen(false);
+    },
+    [persistNow, syncHud, triggerStoryScene],
+  );
+
+  const handleRelocateToCity = useCallback(
+    (countryCode: string) => {
+      const summary = simRef.current.relocateToNewCity(countryCode);
+      setRelocateModalOpen(false);
+      if (summary) {
+        setEditMode(false);
+        setPlacementDraft(null);
+        setSelectedPlacedItemId(null);
+        setTravelSummary(summary);
+        juiceRef.current?.triggerCelebration('victory');
+        persistNow();
+        syncHud();
+      } else {
+        syncHud();
+      }
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleBuyExpansion = useCallback(() => {
+    const ok = simRef.current.buyExpansion();
+    if (ok) {
+      persistNow();
+    }
+    syncHud();
+  }, [persistNow, syncHud]);
+
+  const handleBuyPatio = useCallback(
+    (side: PatioSide) => {
+      const ok = simRef.current.buyPatio(side);
+      if (ok) {
+        persistNow();
+      }
+      syncHud();
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleBuyParking = useCallback(() => {
+    const ok = simRef.current.buyParking();
+    if (ok) {
+      persistNow();
+    }
+    syncHud();
+  }, [persistNow, syncHud]);
+
+  const handleSelectWallColor = useCallback(
+    (colorId: WallColorId) => {
+      const ok = simRef.current.selectOrBuyWallColor(colorId);
+      if (ok) {
+        persistNow();
+      }
+      syncHud();
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleSaveLayoutPreset = useCallback(
+    (slotId: LayoutPresetSlotId) => {
+      const ok = simRef.current.saveFurnitureLayoutPreset(slotId);
+      if (ok) {
+        persistNow();
+      }
+      syncHud();
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleApplyLayoutPreset = useCallback(
+    (slotId: LayoutPresetSlotId) => {
+      setPlacementDraft(null);
+      setSelectedPlacedItemId(null);
+      const ok = simRef.current.applyFurnitureLayoutPreset(slotId);
+      if (ok) {
+        persistNow();
+      }
+      syncHud();
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleFulfillTakeawayOrder = useCallback(() => {
+    const res = simRef.current.fulfillTakeawayOrder();
+    if (res.completed) {
+      if (res.earnedMoney > 0) {
+        spawnCenterBonusCoins(res.earnedMoney);
+      }
+      persistNow();
+      syncHud();
+    }
+  }, [persistNow, spawnCenterBonusCoins, syncHud]);
+
+  const handleFulfillCateringOrder = useCallback(() => {
+    const res = simRef.current.fulfillCateringOrder();
+    if (res.completed) {
+      if (res.earnedMoney > 0) {
+        spawnCenterBonusCoins(res.earnedMoney);
+      }
+      juiceRef.current?.triggerCelebration('daily');
+      persistNow();
+      syncHud();
+      setCateringModalOpen(false);
+      triggerStoryScene('catering_event_order');
+    }
+  }, [persistNow, spawnCenterBonusCoins, syncHud, triggerStoryScene]);
+
+  const handleOpenRewards = useCallback(() => {
+    setShopOpen(false);
+    setDesignOpen(false);
+    setMissionsOpen(false);
+    setStatsOpen(false);
+    setWorldMapOpen(false);
+    setDailyStreakOpen(false);
+    setEditMode(false);
+    setPlacementDraft(null);
+    setSelectedPlacedItemId(null);
+    const activeUser = userRef.current;
+    const accountId = getAccountProfileId(activeUser);
+    if (activeUser && !activeUser.isGuest && accountId) {
+      const unclaimed = referralService.consumeUnclaimedTickets(accountId);
+      if (unclaimed > 0) {
+        simRef.current.creditReferralTickets(unclaimed);
+        persistNow();
+        syncHud();
+      }
+    }
+    setReferralTick((v) => v + 1);
+    setRewardsOpen(true);
+  }, [persistNow, syncHud]);
+
+  const todayShareKey = useMemo(() => {
+    const accountId = getAccountProfileId(user) ?? 'guest';
+    const d = new Date();
+    const dayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return `bakery_share_bonus_${accountId}_${dayStr}`;
+  }, [user]);
+
+  const shareBonusClaimed = useMemo(() => {
+    void shareBonusTick;
+    try {
+      return localStorage.getItem(todayShareKey) === '1';
+    } catch {
+      return false;
+    }
+  }, [todayShareKey, shareBonusTick]);
+
+  const handleClaimShareBonus = useCallback(() => {
+    try {
+      if (localStorage.getItem(todayShareKey) === '1') return;
+      localStorage.setItem(todayShareKey, '1');
+    } catch {
+      // Continuar incluso si storage está restringido
+    }
+    simRef.current.grantReferralShareBonus(35);
+    spawnCenterBonusCoins(35);
+    setShareBonusTick((v) => v + 1);
+    persistNow();
+    syncHud();
+  }, [todayShareKey, persistNow, spawnCenterBonusCoins, syncHud]);
 
   const handleClaimMission = useCallback(
     (missionId: string) => {
@@ -647,7 +1510,9 @@ function AppContent() {
     const result = simRef.current.completeLevelDuelWin();
     setDuelStage('none');
     setPostDuelContext(null);
-    setTravelSummary(result);
+    if (result.fromCountryCode !== result.toCountryCode) {
+      setTravelSummary(result);
+    }
     juiceRef.current?.triggerCelebration('victory');
     spawnCenterBonusCoins(result.rewardMoney);
     persistNow();
@@ -661,19 +1526,19 @@ function AppContent() {
   }, [persistNow, syncHud]);
 
   const handleStartPostLoseDialogue = useCallback(() => {
-    setPostDuelContext({
-      challenge: snapshot.cityChallenge,
-      score: 0,
-    });
-    setDuelStage('post_lose_dialogue');
-  }, [snapshot.cityChallenge]);
+    setPostDuelContext(null);
+    setDuelStage('none');
+  }, []);
 
   const handleOpenDailyStreak = useCallback(() => {
     const accountId = getAccountProfileId(userRef.current);
     setDailyStreakStatus(saveService.getDailyStreakStatus(accountId));
     setShopOpen(false);
+    setDesignOpen(false);
+    setRewardsOpen(false);
     setMissionsOpen(false);
     setStatsOpen(false);
+    setWorldMapOpen(false);
     setDailyStreakOpen(true);
   }, []);
 
@@ -735,6 +1600,85 @@ function AppContent() {
     [offlineReport, persistNow, spawnCenterBonusCoins, syncHud],
   );
 
+  const handleDuelAdRetry = useCallback(
+    (restartDuel: () => void) => {
+      AdService.showRewardedAd('duel_retry', (result) => {
+        const adRes = simRef.current.grantAdReward('duel_retry', result.ticketsGranted);
+        const ticketsGranted = adRes.ticketsGranted;
+        const activeUser = userRef.current;
+        if (
+          ticketsGranted > 0 &&
+          activeUser &&
+          !activeUser.isGuest &&
+          activeUser.referredBy
+        ) {
+          referralService.recordInviteeAdTickets({
+            inviterId: activeUser.referredBy,
+            inviteeId: activeUser.id,
+            inviteeName: activeUser.displayName,
+            ticketsEarned: ticketsGranted,
+            eventId: result.eventId,
+          });
+          setReferralTick((v) => v + 1);
+        }
+        persistNow();
+        syncHud();
+        restartDuel();
+      });
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleClaimSessionMission = useCallback(
+    (missionId: string, doubleWithAd: boolean) => {
+      if (!doubleWithAd) {
+        const res = simRef.current.claimSessionMission(missionId, false);
+        if (res.claimed) {
+          if (res.moneyGranted > 0) {
+            spawnCenterBonusCoins(res.moneyGranted);
+          }
+          persistNow();
+          syncHud();
+        }
+        return;
+      }
+
+      AdService.showRewardedAd('session_mission_double', (result) => {
+        const res = simRef.current.claimSessionMission(missionId, true);
+        const adRes = simRef.current.grantAdReward(
+          'session_mission_double',
+          result.ticketsGranted,
+        );
+        const ticketsGranted = adRes.ticketsGranted;
+
+        if (res.claimed && res.moneyGranted > 0) {
+          spawnCenterBonusCoins(res.moneyGranted);
+        }
+
+        const activeUser = userRef.current;
+        if (
+          ticketsGranted > 0 &&
+          activeUser &&
+          !activeUser.isGuest &&
+          activeUser.referredBy
+        ) {
+          referralService.recordInviteeAdTickets({
+            inviterId: activeUser.referredBy,
+            inviteeId: activeUser.id,
+            inviteeName: activeUser.displayName,
+            ticketsEarned: ticketsGranted,
+            eventId: result.eventId,
+          });
+          setReferralTick((v) => v + 1);
+        }
+
+        persistNow();
+        syncHud();
+      });
+    },
+    [persistNow, spawnCenterBonusCoins, syncHud],
+  );
+
   const handleClaimOffline = useCallback(() => {
     if (!offlineReport) return;
     const amt = offlineReport.amount;
@@ -757,6 +1701,15 @@ function AppContent() {
     });
   }, []);
 
+  const handleToggleMusicMute = useCallback(() => {
+    setMusicMuted((prev) => {
+      const next = !prev;
+      soundEngine.setMusicMuted(next);
+      saveService.saveMusicMuted(next);
+      return next;
+    });
+  }, []);
+
   const handleMusicVolumeChange = useCallback((val: number) => {
     const clamped = Math.max(0, Math.min(100, Math.round(val)));
     setMusicVolume(clamped);
@@ -771,6 +1724,11 @@ function AppContent() {
     saveService.saveSfxVolume(clamped);
   }, []);
 
+  const handleGraphicsSettingsChange = useCallback((next: GraphicsSettings) => {
+    setGraphicsSettings(next);
+    saveService.saveGraphicsSettings(next);
+  }, []);
+
   const handleSelectStation = useCallback((station: StationId) => {
     setDockCollapsed(false);
     setActiveTab(STATION_TABS[station]);
@@ -778,6 +1736,7 @@ function AppContent() {
   }, []);
 
   const handleResetGame = useCallback(() => {
+    if (activeLoaderRef.current) return;
     const accountId = getAccountProfileId(userRef.current);
     saveService.clearSave(accountId);
     authService.resetIntroSeen(accountId);
@@ -787,9 +1746,14 @@ function AppContent() {
     setConfirmReset(false);
     setOfflineReport(null);
     setShopOpen(false);
+    setDesignOpen(false);
     setMissionsOpen(false);
     setStatsOpen(false);
+    setWorldMapOpen(false);
     setDailyStreakOpen(false);
+    setRewardsOpen(false);
+    setRenameOpen(false);
+    setEditMode(false);
     setPlacementDraft(null);
     setSelectedPlacedItemId(null);
     setDailyStreakStatus(saveService.getDailyStreakStatus(accountId));
@@ -799,41 +1763,53 @@ function AppContent() {
     setTravelSummary(null);
     setArrivalTravel(null);
     lastDuelNonceRef.current = simRef.current.duelTriggerNonce;
-    if (activeWebAd) {
-      AdService.dismissWebAd(activeWebAd.sessionId);
-    }
+    lastRushHourNonceRef.current = simRef.current.rushHourNonce;
+    setRushHourCueVisible(false);
+    AdService.cancelActiveWebAd();
     setGuideStep(0);
     setGuideOpen(true);
-    setPhase('intro');
-    persistNow();
-    syncHud();
-  }, [activeWebAd, persistNow, syncHud]);
+    startLoader('transition', () => {
+      setPhase('naming');
+      persistNow();
+      syncHud();
+    });
+  }, [persistNow, startLoader, syncHud]);
 
   const handleReturnToTitle = useCallback(() => {
+    if (activeLoaderRef.current) return;
     if (!offlineReport) {
       persistNow();
     }
     voiceEngine.stopSpeech();
     setConfirmReset(false);
     setShopOpen(false);
+    setDesignOpen(false);
     setMissionsOpen(false);
     setStatsOpen(false);
+    setWorldMapOpen(false);
     setDailyStreakOpen(false);
+    setRewardsOpen(false);
+    setRenameOpen(false);
+    setEditMode(false);
     setPlacementDraft(null);
     setSelectedPlacedItemId(null);
     setDuelStage('none');
     setPostDuelContext(null);
     setTravelSummary(null);
     setArrivalTravel(null);
-    if (activeWebAd) {
-      AdService.dismissWebAd(activeWebAd.sessionId);
-    }
-    setPhase('title');
-  }, [activeWebAd, offlineReport, persistNow]);
+    AdService.cancelActiveWebAd();
+    startLoader('transition', () => {
+      setPhase('title');
+    });
+  }, [offlineReport, persistNow, startLoader]);
 
   // Atajos de teclado
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (activeLoaderRef.current) {
+        return;
+      }
+
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
@@ -846,8 +1822,8 @@ function AppContent() {
         return;
       }
 
-      if (phase === 'intro') {
-        // DialogueOverlay gestiona Enter, Espacio y Escape para avanzar o saltar la bienvenida
+      if (phase === 'naming' || phase === 'intro') {
+        // BakeryNamingModal y DialogueOverlay gestionan sus propios atajos de teclado
         return;
       }
 
@@ -857,6 +1833,8 @@ function AppContent() {
           AdService.dismissWebAd(activeWebAd.sessionId);
         } else if (isAdActive) {
           return;
+        } else if (renameOpen) {
+          setRenameOpen(false);
         } else if (offlineReport) {
           handleClaimOffline();
         } else if (arrivalTravel) {
@@ -873,14 +1851,25 @@ function AppContent() {
           }
         } else if (shopOpen) {
           setShopOpen(false);
+        } else if (designOpen) {
+          setDesignOpen(false);
         } else if (missionsOpen) {
           setMissionsOpen(false);
         } else if (statsOpen) {
           setStatsOpen(false);
+        } else if (worldMapOpen) {
+          setWorldMapOpen(false);
+        } else if (relocateModalOpen) {
+          setRelocateModalOpen(false);
         } else if (dailyStreakOpen) {
           setDailyStreakOpen(false);
+        } else if (rewardsOpen) {
+          setRewardsOpen(false);
         } else if (placementDraft) {
           setPlacementDraft(null);
+        } else if (editMode) {
+          setEditMode(false);
+          setPlacementView('top');
         } else if (selectedPlacedItemId) {
           setSelectedPlacedItemId(null);
         } else {
@@ -892,6 +1881,9 @@ function AppContent() {
 
       if (
         phase !== 'playing' ||
+        renameOpen ||
+        worldMapOpen ||
+        relocateModalOpen ||
         offlineReport ||
         isAdActive ||
         duelStage !== 'none' ||
@@ -936,9 +1928,15 @@ function AppContent() {
     travelSummary,
     arrivalTravel,
     shopOpen,
+    designOpen,
     missionsOpen,
     statsOpen,
+    worldMapOpen,
+    relocateModalOpen,
     dailyStreakOpen,
+    rewardsOpen,
+    renameOpen,
+    editMode,
     placementDraft,
     selectedPlacedItemId,
     activeWebAd,
@@ -1167,31 +2165,82 @@ function AppContent() {
         placementDraft.gx,
         placementDraft.gz,
         placementDraft.itemId,
+        placementDraft.rotSteps,
       )
     : 'ok';
   const isPlacementInvalid = placementDraft !== null && placementValidation !== 'ok';
+  const hasModalOpen =
+    phase !== 'playing' ||
+    Boolean(activeLoader) ||
+    shopOpen ||
+    designOpen ||
+    missionsOpen ||
+    statsOpen ||
+    worldMapOpen ||
+    relocateModalOpen ||
+    dailyStreakOpen ||
+    cateringModalOpen ||
+    Boolean(activeStoryScene) ||
+    storyLogOpen ||
+    rewardsOpen ||
+    renameOpen ||
+    privacyOpen ||
+    isAdActive ||
+    Boolean(offlineReport) ||
+    Boolean(travelSummary) ||
+    Boolean(arrivalTravel) ||
+    duelStage !== 'none';
+
+  // Sincronización CrazyGames SDK v3: gameplayStart en juego activo / gameplayStop en modales, videos o pausa
+  const isActiveGameplay = !hasModalOpen && !guideOpen;
+  useEffect(() => {
+    if (isActiveGameplay) {
+      AdManager.gameplayStart();
+    } else {
+      AdManager.gameplayStop();
+    }
+  }, [isActiveGameplay]);
+
+  useEffect(() => {
+    return () => {
+      AdManager.gameplayStop();
+    };
+  }, []);
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#e8d9c5]">
+    <main className="relative h-[100dvh] w-screen overflow-hidden bg-[#e8d9c5]">
       {/* Viewport 3D a pantalla completa */}
       <BakeryViewport
         simRef={simRef}
         phase={
+          activeLoader ||
           isAdActive ||
+          renameOpen ||
           offlineReport ||
           duelStage !== 'none' ||
           travelSummary ||
-          arrivalTravel
+          arrivalTravel ||
+          Boolean(activeStoryScene) ||
+          storyLogOpen
             ? 'paused'
             : phase
         }
         lang={lang}
+        graphicsSettings={graphicsSettings}
+        editMode={editMode}
         placementDraft={placementDraft}
+        placementView={placementView}
+        hasModalOpen={hasModalOpen}
         onSyncHud={syncHud}
         onSelectStation={handleSelectStation}
         onSelectPlacedItem={handleSelectPlacedItem}
+        onServeCounterCustomer={handleServeCounterCustomer}
+        onCatchThief={handleCatchThief}
+        onSelectMovableObject={handleSelectMovableObject}
         onPlacementCellPick={handlePlacementCellPick}
+        onPlacementDragCommit={handlePlacementDragCommit}
         onMoneyEvent={handleMoneyEvent}
+        onReady={handleViewportReady}
         cameraRef={cameraRef}
       />
 
@@ -1199,6 +2248,7 @@ function AppContent() {
       <JuiceEffectsLayer
         ref={juiceRef}
         cashTargetRef={cashCounterRef}
+        particlesEnabled={graphicsSettings.particlesEnabled}
         onCashArrived={handleCashArrived}
       />
 
@@ -1207,15 +2257,47 @@ function AppContent() {
         <TitleScreen
           user={user}
           muted={muted}
+          musicMuted={musicMuted}
+          musicVolume={musicVolume}
+          sfxVolume={sfxVolume}
+          graphicsSettings={graphicsSettings}
           savedProgress={{
             hasSave: hasSavedProgress,
             level: snapshot.level,
             countryCode: snapshot.currentCountryCode,
             conqueredCount: snapshot.conqueredCountries.length,
           }}
+          dailyRewardReady={dailyStreakStatus.canClaimToday}
           onToggleMute={handleToggleMute}
+          onToggleMusicMute={handleToggleMusicMute}
+          onMusicVolumeChange={handleMusicVolumeChange}
+          onSfxVolumeChange={handleSfxVolumeChange}
+          onGraphicsSettingsChange={handleGraphicsSettingsChange}
           onUserChange={handleUserChange}
           onPlay={handlePlayFromTitle}
+          onNewGame={handleNewGameFromTitle}
+        />
+      )}
+
+      {/* Pantallas de carga ligeras (inicial ~5s, cuenta ~2.5s, transición ~3s) desmontadas al finalizar */}
+      {activeLoader && (
+        <LoadingScreen
+          key={activeLoader.key}
+          mode={activeLoader.mode}
+          sceneReady={sceneReady}
+          graphicsSettings={graphicsSettings}
+          accountLabel={activeLoader.accountLabel}
+          onReveal={handleLoaderReveal}
+          onFinished={handleLoaderFinished}
+        />
+      )}
+
+      {/* Pantalla compacta para nombrar la panadería tras el primer acceso */}
+      {phase === 'naming' && (
+        <BakeryNamingModal
+          mode="onboarding"
+          initialValue={snapshot.bakeryName}
+          onConfirm={handleConfirmOnboardingName}
         />
       )}
 
@@ -1239,40 +2321,114 @@ function AppContent() {
             onOpenShop={() => openShopOnTab('paypal')}
             onOpenDuelChallenge={() => {
               setShopOpen(false);
+              setDesignOpen(false);
+              setRewardsOpen(false);
               setMissionsOpen(false);
               setStatsOpen(false);
+              setWorldMapOpen(false);
+              setRelocateModalOpen(false);
               setDailyStreakOpen(false);
+              setRenameOpen(false);
+              setEditMode(false);
               setPlacementDraft(null);
               setSelectedPlacedItemId(null);
-              setDuelStage('pre_dialogue');
+              setDuelStage('intro');
+            }}
+            onOpenRelocateCity={() => {
+              setShopOpen(false);
+              setDesignOpen(false);
+              setRewardsOpen(false);
+              setMissionsOpen(false);
+              setStatsOpen(false);
+              setWorldMapOpen(false);
+              setDailyStreakOpen(false);
+              setRenameOpen(false);
+              setEditMode(false);
+              setPlacementDraft(null);
+              setSelectedPlacedItemId(null);
+              setRelocateModalOpen(true);
             }}
             onOpenDailyStreak={handleOpenDailyStreak}
+            onOpenRenameBakery={() => {
+              setShopOpen(false);
+              setDesignOpen(false);
+              setRewardsOpen(false);
+              setMissionsOpen(false);
+              setStatsOpen(false);
+              setWorldMapOpen(false);
+              setDailyStreakOpen(false);
+              setEditMode(false);
+              setPlacementDraft(null);
+              setSelectedPlacedItemId(null);
+              setRenameOpen(true);
+            }}
+            onOpenWorldMap={handleOpenWorldMap}
+            onOpenGuide={() => {
+              setGuideStep(0);
+              setGuideOpen(true);
+            }}
+            onOpenStoryLog={() => {
+              setShopOpen(false);
+              setDesignOpen(false);
+              setRewardsOpen(false);
+              setMissionsOpen(false);
+              setStatsOpen(false);
+              setWorldMapOpen(false);
+              setDailyStreakOpen(false);
+              setRenameOpen(false);
+              setEditMode(false);
+              setPlacementDraft(null);
+              setSelectedPlacedItemId(null);
+              setStoryLogOpen(true);
+            }}
           />
 
           <BottomBarHUD
             snapshot={snapshot}
             muted={muted}
+            musicMuted={musicMuted}
             dockCollapsed={dockCollapsed}
-            onToggleDock={() => setDockCollapsed((c) => !c)}
+            editMode={editMode}
+            onToggleDock={() => {
+              if (editMode) {
+                setEditMode(false);
+                setPlacementDraft(null);
+              }
+              setDockCollapsed((c) => !c);
+            }}
+            onToggleEditMode={handleToggleEditMode}
             onToggleOpen={handleToggleOpen}
             onSetSpeed={handleSetSpeed}
             onToggleMute={handleToggleMute}
+            onToggleMusicMute={handleToggleMusicMute}
             onRotateCamera={(rad) => cameraRef.current?.rotateBy(rad)}
             onZoomCamera={(factor) => cameraRef.current?.zoomBy(factor)}
             onResetCamera={() => cameraRef.current?.resetView()}
             onOpenMissions={() => {
               setShopOpen(false);
+              setDesignOpen(false);
+              setRewardsOpen(false);
               setStatsOpen(false);
+              setWorldMapOpen(false);
               setDailyStreakOpen(false);
+              setEditMode(false);
+              setPlacementDraft(null);
               setMissionsOpen(true);
             }}
             onOpenStats={() => {
               setShopOpen(false);
+              setDesignOpen(false);
+              setRewardsOpen(false);
               setMissionsOpen(false);
+              setWorldMapOpen(false);
               setDailyStreakOpen(false);
+              setEditMode(false);
+              setPlacementDraft(null);
               setStatsOpen(true);
             }}
             onOpenShop={() => openShopOnTab('tools')}
+            onOpenDesign={handleOpenDesign}
+            onOpenRewards={handleOpenRewards}
             onOpenPauseModal={() => {
               const activeUser = userRef.current;
               const accountId = getAccountProfileId(activeUser);
@@ -1284,6 +2440,11 @@ function AppContent() {
                   syncHud();
                 }
               }
+              setDesignOpen(false);
+              setRewardsOpen(false);
+              setWorldMapOpen(false);
+              setEditMode(false);
+              setPlacementDraft(null);
               setReferralTick((v) => v + 1);
               setConfirmReset(false);
               setDailyStreakOpen(false);
@@ -1301,14 +2462,89 @@ function AppContent() {
             onBuyFlour={handleBuyFlour}
             onStartBake={handleStartBake}
             onAdjustPrice={handleAdjustPrice}
-            onToggleAutoBake={handleToggleAutoBake}
             onBuyUpgrade={handleBuyUpgrade}
             onClaimAchievement={handleClaimAchievement}
             onWatchAd={handleOpenAd}
             onOpenCoinShop={() => openShopOnTab('coins')}
+            onOpenDesign={handleOpenDesign}
             getNextUpgradeCost={(uid) => simRef.current.getNextUpgradeCost(uid)}
             operatingCostPerCycle={simRef.current.getOperatingCostPerCycle()}
+            onHireStaff={(role) => {
+              if (simRef.current.hireStaff(role)) {
+                persistNow();
+                syncHud();
+                triggerStoryScene('staff_team_briefing');
+              } else {
+                syncHud();
+              }
+            }}
+            onTrainStaff={(staffId) => {
+              if (simRef.current.trainStaff(staffId)) {
+                persistNow();
+              }
+              syncHud();
+            }}
+            onFireStaff={(staffId) => {
+              if (simRef.current.fireStaff(staffId)) {
+                persistNow();
+              }
+              syncHud();
+            }}
+            onBuySecurityUpgrade={(upgradeId) => {
+              if (simRef.current.buySecurityUpgrade(upgradeId)) {
+                persistNow();
+              }
+              syncHud();
+            }}
+            onResearchRecipe={(pid) => {
+              simRef.current.researchRecipe(pid);
+              persistNow();
+              syncHud();
+              triggerStoryScene('first_recipe_research');
+            }}
           />
+
+          {/* Botón táctil rápido de cobro manual cuando no hay Cajero NPC contratado */}
+          {phase === 'playing' &&
+            !hasModalOpen &&
+            !editMode &&
+            !placementDraft &&
+            !snapshot.hasCashierStaff &&
+            snapshot.waitingCounterCount > 0 && (
+              <div className="pointer-events-none fixed inset-x-0 bottom-12 z-20 flex justify-center px-2">
+                <button
+                  type="button"
+                  onClick={() => handleServeCounterCustomer()}
+                  className="pointer-events-auto flex cursor-pointer items-center gap-1.5 rounded-xl border-2 border-[#fde047] bg-gradient-to-b from-[#16be7e] to-[#047857] px-3 py-1.5 text-xs font-extrabold text-white shadow-[0_6px_18px_rgba(4,120,87,0.45)] transition-transform hover:scale-105 active:scale-95"
+                >
+                  <Coins className="h-3.5 w-3.5 shrink-0 text-[#fde047]" />
+                  <span>
+                    {lang === 'es'
+                      ? `Cobrar en caja (${snapshot.waitingCounterCount})`
+                      : `Serve counter (${snapshot.waitingCounterCount})`}
+                  </span>
+                </button>
+              </div>
+            )}
+
+          {phase === 'playing' && snapshot.activeThief && snapshot.activeThief.state === 'stealing' && !hasModalOpen && (
+            <div className="pointer-events-auto fixed top-10 left-1/2 -translate-x-1/2 z-20 flex justify-center px-2">
+              <button
+                type="button"
+                onClick={handleCatchThief}
+                className="flex cursor-pointer items-center gap-1.5 rounded-lg border-2 border-[#ef4444] bg-gradient-to-r from-[#991b1b] via-[#dc2626] to-[#991b1b] px-2.5 py-1 text-white shadow-lg transition-transform hover:scale-105 animate-bounce"
+                title="¡Haz clic para atrapar al ladrón!"
+              >
+                <ShieldAlert className="h-4 w-4 text-[#fef08a]" />
+                <div className="text-left leading-tight">
+                  <div className="text-[10.5px] font-extrabold text-[#fef9c3]">¡ALERTA DE ROBO! ¡Toca para atrapar al ladrón!</div>
+                  <div className="text-[9px] font-semibold text-white/90">
+                    Tiempo restante: {Math.ceil(snapshot.activeThief.remainingTime)}s
+                  </div>
+                </div>
+              </button>
+            </div>
+          )}
 
           {phase === 'playing' && !offlineReport && (
             <GuideAvatar
@@ -1335,6 +2571,259 @@ function AppContent() {
             />
           )}
 
+          {phase === 'playing' &&
+            dockCollapsed &&
+            !editMode &&
+            !placementDraft &&
+            !shopOpen &&
+            !designOpen &&
+            !missionsOpen &&
+            !statsOpen &&
+            !worldMapOpen &&
+            !dailyStreakOpen &&
+            !rewardsOpen &&
+            !renameOpen &&
+            !offlineReport &&
+            !isAdActive &&
+            !activeLoader &&
+            !travelSummary &&
+            !arrivalTravel &&
+            duelStage === 'none' && (
+              <SessionMissionsPanel
+                missions={snapshot.sessionMissions}
+                achievements={snapshot.achievements}
+                adBusy={isAdActive}
+                onClaim={handleClaimSessionMission}
+                onClaimAchievement={handleClaimAchievement}
+              />
+            )}
+
+          {/* Caja de Pedido "Para Llevar" (combos de 2 a 3 panes con bono antes de agotarse el tiempo; z-10 y oculta al abrir modales) */}
+          {phase === 'playing' &&
+            !hasModalOpen &&
+            !editMode &&
+            !placementDraft &&
+            snapshot.activeTakeawayOrder && (() => {
+              const order = snapshot.activeTakeawayOrder;
+              const tb = text.takeawayBox;
+              const pct = Math.max(
+                0,
+                Math.min(100, Math.round((order.remaining / Math.max(1, order.duration)) * 100)),
+              );
+              const allReady = order.items.every(
+                (it) => (snapshot.products[it.productId]?.stock ?? 0) >= it.required,
+              );
+              const isUrgent = order.remaining <= 10;
+
+              return (
+                <div className="pointer-events-auto fixed top-10 left-1.5 z-10 w-[166px] rounded-lg border border-[#c87d2e]/75 bg-[#36180b]/92 p-1 text-[#fff9ef] shadow-md sm:left-2 sm:w-[184px]">
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex min-w-0 items-center gap-1">
+                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded bg-[#f59e0b]/25 text-[#ffd24c]">
+                        <Package className="h-2.5 w-2.5" />
+                      </span>
+                      <span className="truncate text-[9.5px] font-extrabold tracking-wide text-[#ffe0a3]">
+                        {tb.title}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <span className="font-mono-tabular rounded bg-[#16be7e]/25 px-1 py-0.2 text-[8.5px] font-extrabold text-[#6ee7b7]">
+                        +${order.rewardMoney}
+                      </span>
+                      <span
+                        className={`font-mono-tabular rounded px-1 py-0.2 text-[8.5px] font-extrabold ${
+                          isUrgent
+                            ? 'bg-[#ef4444]/30 text-[#fca5a5]'
+                            : 'bg-black/30 text-[#f5d096]'
+                        }`}
+                      >
+                        {Math.ceil(order.remaining)}s
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Barra de tiempo restante */}
+                  <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-black/35">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        allReady
+                          ? 'bg-[#16be7e]'
+                          : isUrgent
+                            ? 'bg-[#ef4444]'
+                            : 'bg-[#f59e0b]'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+
+                  {/* Lista de 2-3 panes solicitados */}
+                  <div className="mt-1 flex flex-wrap items-center gap-0.5">
+                    {order.items.map((it) => {
+                      const have = snapshot.products[it.productId]?.stock ?? 0;
+                      const itemReady = have >= it.required;
+                      const prodText = getProductText(it.productId, lang);
+                      return (
+                        <button
+                          key={it.productId}
+                          type="button"
+                          onClick={() => {
+                            if (!itemReady) {
+                              handleStartBake(it.productId);
+                            }
+                          }}
+                          title={itemReady ? prodText.name : `${prodText.name} · ${tb.bakeHint}`}
+                          className={`flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-0.5 rounded border px-1 py-0.25 text-[8.5px] font-bold transition-colors ${
+                            itemReady
+                              ? 'border-[#16be7e]/60 bg-[#064e3b]/65 text-[#a7f3d0]'
+                              : 'border-[#f4ba54]/40 bg-[#4e2410]/85 text-[#fde68a] hover:border-[#ffd24c]'
+                          }`}
+                        >
+                          <span className="truncate">{prodText.shortName}</span>
+                          <span className="font-mono-tabular shrink-0 text-[8.5px] font-extrabold">
+                            {Math.min(have, it.required)}/{it.required}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Botón de entrega con bono o aviso de horneado rápido */}
+                  <div className="mt-1 flex items-center justify-between gap-1">
+                    <span className="min-w-0 truncate text-[8px] font-semibold text-[#e5c193]">
+                      {allReady ? tb.readyHint : tb.bakeHint}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!allReady}
+                      onClick={handleFulfillTakeawayOrder}
+                      className={`shrink-0 rounded px-1.5 py-0.25 text-[8.5px] font-extrabold shadow-2xs transition-colors ${
+                        allReady
+                          ? 'cursor-pointer bg-gradient-to-b from-[#16be7e] to-[#047857] text-white hover:from-[#1ed08c] hover:to-[#058c65]'
+                          : 'cursor-not-allowed bg-white/10 text-white/45'
+                      }`}
+                    >
+                      {tb.packBtn}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
+          {/* Píldora de Encargo Especial de la Ciudad (Catering masivo) */}
+          {phase === 'playing' &&
+            !hasModalOpen &&
+            !editMode &&
+            !placementDraft &&
+            snapshot.cateringOrder && (() => {
+              const catering = snapshot.cateringOrder;
+              const allReady = catering.items.every(
+                (it) => (snapshot.products[it.productId]?.stock ?? 0) >= it.count,
+              );
+              const isUrgent = catering.timeRemaining <= 20;
+
+              return (
+                <div className="pointer-events-auto fixed top-10 right-1.5 z-10 flex flex-col items-end sm:right-2">
+                  <button
+                    type="button"
+                    onClick={() => setCateringModalOpen(true)}
+                    className={`flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-bold text-white shadow-md transition-transform hover:scale-102 ${
+                      allReady
+                        ? 'border-[#10b981] bg-gradient-to-r from-[#059669] to-[#047857]'
+                        : isUrgent
+                          ? 'border-[#ef4444] bg-gradient-to-r from-[#dc2626] to-[#b91c1c] animate-pulse'
+                          : 'border-[#f59e0b] bg-gradient-to-r from-[#b45309] to-[#78350f]'
+                    }`}
+                    title="Ver Encargo Especial de la Ciudad"
+                  >
+                    <Truck className="h-3 w-3 text-[#fef08a]" />
+                    <span className="text-[10px]">Encargo ({Math.ceil(catering.timeRemaining)}s)</span>
+                    <span className="font-mono-tabular rounded bg-black/30 px-1 py-0.2 text-[9px] font-extrabold text-[#fef9c3]">
+                      +${catering.rewardMoney}
+                    </span>
+                  </button>
+                </div>
+              );
+            })()}
+
+          {/* Aviso breve y discreto al iniciar la Hora Pico (pareado con campanilla amigable) */}
+          {phase === 'playing' &&
+            rushHourCueVisible &&
+            snapshot.rushHourActive &&
+            !hasModalOpen && (
+              <div
+                aria-live="polite"
+                className="pointer-events-none fixed top-10 right-1.5 z-10 flex justify-end px-1.5"
+              >
+                <div className="bakery-duel-modal-in flex max-w-[240px] items-center gap-1.5 rounded-lg border border-[#fde047]/80 bg-gradient-to-r from-[#b45309] via-[#d97706] to-[#b45309] px-2 py-0.5 text-white shadow-md">
+                  <span className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded bg-[#fef08a]/25">
+                    <Zap className="h-2.5 w-2.5 fill-[#fef08a] text-[#fef08a]" />
+                  </span>
+                  <div className="min-w-0 leading-tight">
+                    <div className="text-[10px] font-extrabold tracking-wide text-[#fef9c3]">
+                      {text.topBar.rushHourTitle}
+                    </div>
+                    <div className="truncate text-[9px] font-semibold text-white/95">
+                      {text.topBar.rushHourCueSub}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+          {/* Reseña positiva breve y discreta al atender a tiempo a un VIP o Crítico Gastronómico */}
+          {phase === 'playing' &&
+            vipReviewVisible &&
+            activeVipReview &&
+            !rushHourCueVisible &&
+            !hasModalOpen && (() => {
+              const isCritic = activeVipReview.tier === 'critic';
+              const reviewerName =
+                lang === 'en' ? activeVipReview.reviewerNameEn : activeVipReview.reviewerNameEs;
+              const breadName = getProductText(activeVipReview.productId, lang).shortName;
+              const quotePool = text.vipReview.quotes;
+              const quoteTpl = quotePool[activeVipReview.reviewVariant % quotePool.length];
+              const quoteText = quoteTpl.replace('{bread}', breadName);
+
+              return (
+                <div
+                  aria-live="polite"
+                  className="pointer-events-none fixed top-10 right-1.5 z-10 flex justify-end px-1.5"
+                >
+                  <div className="bakery-duel-modal-in flex max-w-[238px] items-center gap-1.5 rounded-lg border border-[#f59e0b]/75 bg-[#fffcf5]/95 px-2 py-0.5 text-[#361c10] shadow-md sm:max-w-[264px]">
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-white shadow-2xs ${
+                        isCritic
+                          ? 'bg-gradient-to-b from-[#be123c] to-[#881337]'
+                          : 'bg-gradient-to-b from-[#f59e0b] to-[#d97706]'
+                      }`}
+                    >
+                      {isCritic ? (
+                        <ChefHat className="h-3 w-3 text-[#fef08a]" />
+                      ) : (
+                        <Star className="h-3 w-3 fill-[#fffbeb] text-[#fffbeb]" />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1 leading-tight">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="truncate text-[10px] font-extrabold text-[#4a1e07]">
+                          {reviewerName} ·{' '}
+                          <span className={isCritic ? 'text-[#be123c]' : 'text-[#b45309]'}>
+                            {isCritic ? text.vipReview.criticRole : text.vipReview.vipRole}
+                          </span>
+                        </span>
+                        <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1 py-0.2 text-[9px] font-extrabold text-[#92400e]">
+                          +${activeVipReview.tipAmount} · +{activeVipReview.reputationGain}%
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-[9px] font-semibold text-[#6b391a]">
+                        {quoteText}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
           {offlineReport && !isAdActive && (
             <OfflineEarningsModal
               report={offlineReport}
@@ -1359,105 +2848,354 @@ function AppContent() {
             />
           )}
 
-          {/* Barra flotante compacta para Modo Colocación Cenital */}
-          {phase === 'playing' && placementDraft && (
-            <div className="pointer-events-none fixed inset-x-0 bottom-16 z-20 flex justify-center px-3">
-              <div
-                className={`pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl border-2 px-3.5 py-2 text-[#fff9ef] shadow-2xl ${
-                  isPlacementInvalid
-                    ? 'border-[#ef4444] bg-[#4e1814]'
-                    : 'border-[#f4ba54] bg-[#4e210e]'
-                }`}
-              >
-                <div className="flex flex-col pr-1">
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#ffd54f]">
-                    <Move className="h-3.5 w-3.5 shrink-0" />
-                    <span>{text.placement.title}:</span>
-                    <span className="text-[#fff9ef]">
-                      {getShopItemText(placementDraft.itemId, lang).name}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[#f6d9b3]">
-                    {isPlacementInvalid ? (
-                      <span className="font-bold text-[#fca5a5]">
-                        {text.placement.blocksPathWarning}
+          {/* Barra flotante compacta para Modo Edición / Colocación Cenital */}
+          {phase === 'playing' && placementDraft && (() => {
+            const draftId = placementDraft.itemId;
+            const cityInfo = getWorldCityByCode(snapshot.currentCountryCode);
+            const cityLabel = lang === 'en' ? cityInfo.cityEn : cityInfo.cityEs;
+            const itemLv = Math.max(
+              1,
+              Math.min(
+                MAX_MOVABLE_ITEM_LEVEL,
+                snapshot.cityItemLevels?.[snapshot.currentCountryCode]?.[draftId] ?? 1,
+              ),
+            );
+            const nextCost = getMovableItemUpgradeCost(draftId, itemLv);
+            const statInfo = getMovableItemUpgradeStatInfo(draftId);
+            const canAffordUpgrade = nextCost !== null && snapshot.money >= nextCost;
+            const canAffordStore = snapshot.money >= STORE_ITEM_FEE_USD;
+            const bonusTotalPts = Math.max(0, itemLv - 1);
+
+            return (
+              <div className="pointer-events-none fixed inset-x-0 bottom-11 z-20 flex justify-center px-2">
+                <div
+                  className={`pointer-events-auto flex max-w-3xl flex-wrap items-center justify-center gap-1.5 rounded-xl border-2 px-2.5 py-1 text-[#fff9ef] shadow-2xl ${
+                    isPlacementInvalid
+                      ? 'border-[#ef4444] bg-[#4e1814]'
+                      : 'border-[#f4ba54] bg-[#4e210e]'
+                  }`}
+                >
+                  <div className="flex flex-col pr-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold text-[#ffd54f]">
+                      <Move className="h-3.5 w-3.5 shrink-0" />
+                      <span>{text.placement.title}:</span>
+                      <span className="text-[#fff9ef]">
+                        {getMovableObjectName(draftId, lang)}
                       </span>
-                    ) : (
-                      <span>{text.placement.hint}</span>
+                      <span className="font-mono-tabular rounded-md border border-[#16be7e]/50 bg-[#064e3b] px-1.5 py-0.5 text-[10px] font-extrabold text-[#6ee7b7]">
+                        {text.placement.autoSavedBadge}
+                      </span>
+                      <span className="font-mono-tabular rounded-md border border-[#fde047]/60 bg-[#78350f] px-1.5 py-0.5 text-[10.5px] font-extrabold text-[#fef08a]">
+                        {lang === 'es'
+                          ? `Nivel ${itemLv} / ${MAX_MOVABLE_ITEM_LEVEL}`
+                          : `Level ${itemLv} / ${MAX_MOVABLE_ITEM_LEVEL}`}
+                      </span>
+                      {bonusTotalPts > 0 && (
+                        <span className="font-mono-tabular rounded-md bg-[#064e3b] px-1.5 py-0.5 text-[10px] font-extrabold text-[#6ee7b7]">
+                          {statInfo.unitKind === 'percent' ? `+${bonusTotalPts}%` : `+${bonusTotalPts} pts`}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-[#fde68a]">
+                      <span className="font-semibold">
+                        {lang === 'es'
+                          ? `Mejorar hasta Nivel ${MAX_MOVABLE_ITEM_LEVEL}: ${statInfo.perLevelEs} por nivel (exclusivo de ${cityLabel})`
+                          : `Upgrade up to Level ${MAX_MOVABLE_ITEM_LEVEL}: ${statInfo.perLevelEn} per level (exclusive to ${cityLabel})`}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10.5px] text-[#f6d9b3]">
+                      {isPlacementInvalid ? (
+                        <span className="font-bold text-[#fca5a5]">
+                          {placementValidation === 'blocks_path'
+                            ? text.placement.blocksPathWarning
+                            : text.placement.invalidSpaceWarning}
+                        </span>
+                      ) : (
+                        <span>{text.placement.hint}</span>
+                      )}
+                      <span className="inline-flex items-center gap-1">
+                        <span className="inline-block h-2 w-2 rounded-xs bg-[#22c55e]" />
+                        {text.placement.freeLegend}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="inline-block h-2 w-2 rounded-xs bg-[#ef4444]" />
+                        {text.placement.occupiedLegend}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    {/* Botón Mejorar Nivel (Nivel 1 a 25 con costo escalado y bono en ciudad actual) */}
+                    <button
+                      type="button"
+                      onClick={() => handleUpgradeMovableObject(draftId)}
+                      disabled={nextCost === null || !canAffordUpgrade}
+                      title={
+                        lang === 'es'
+                          ? `${statInfo.perLevelEs} en ${cityLabel} (máx. Nivel ${MAX_MOVABLE_ITEM_LEVEL})`
+                          : `${statInfo.perLevelEn} in ${cityLabel} (max Level ${MAX_MOVABLE_ITEM_LEVEL})`
+                      }
+                      className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-extrabold shadow-xs transition-colors ${
+                        nextCost === null
+                          ? 'cursor-default border border-[#fde047]/50 bg-[#78350f]/80 text-[#fef08a]'
+                          : canAffordUpgrade
+                            ? 'cursor-pointer bg-gradient-to-b from-[#f59e0b] to-[#d97706] text-[#2b1105] hover:from-[#fbbf24] hover:to-[#b45309]'
+                            : 'cursor-not-allowed border border-[#f4ba54]/30 bg-black/30 text-[#f6d9b3]/55'
+                      }`}
+                    >
+                      <ArrowUpCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span className="font-mono-tabular">
+                        {nextCost === null
+                          ? lang === 'es'
+                            ? `Niv. Máx ${MAX_MOVABLE_ITEM_LEVEL}`
+                            : `Max Lv. ${MAX_MOVABLE_ITEM_LEVEL}`
+                          : lang === 'es'
+                            ? `Mejorar Nv.${itemLv + 1} · $${nextCost.toLocaleString()}`
+                            : `Upgrade Lv.${itemLv + 1} · $${nextCost.toLocaleString()}`}
+                      </span>
+                    </button>
+
+                    {/* Botón Almacenar por tarifa fija de $49 (conservando nivel) */}
+                    <button
+                      type="button"
+                      onClick={() => handleStoreMovableObject(draftId)}
+                      disabled={!canAffordStore}
+                      title={
+                        canAffordStore
+                          ? lang === 'es'
+                            ? `Guardar en inventario (conserva Nivel ${itemLv})`
+                            : `Store in inventory (preserves Level ${itemLv})`
+                          : lang === 'es'
+                            ? `Fondos insuficientes: necesitas $${STORE_ITEM_FEE_USD} para almacenar`
+                            : `Insufficient funds: need $${STORE_ITEM_FEE_USD} to store`
+                      }
+                      className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-extrabold shadow-xs transition-colors ${
+                        canAffordStore
+                          ? 'cursor-pointer border-[#f59e0b]/70 bg-[#78350f] text-[#fef3c7] hover:bg-[#92400e]'
+                          : 'cursor-not-allowed border-[#ef4444]/45 bg-[#451a14]/70 text-[#fca5a5]/75'
+                      }`}
+                    >
+                      <Archive className="h-3.5 w-3.5 shrink-0" />
+                      <span className="font-mono-tabular">
+                        {STORE_ITEM_FEE_USD > 0
+                          ? canAffordStore
+                            ? lang === 'es'
+                              ? `Almacenar · $${STORE_ITEM_FEE_USD}`
+                              : `Store · $${STORE_ITEM_FEE_USD}`
+                            : lang === 'es'
+                              ? `Almacenar · $${STORE_ITEM_FEE_USD} (Sin saldo)`
+                              : `Store · $${STORE_ITEM_FEE_USD} (Low funds)`
+                          : lang === 'es'
+                            ? 'Almacenar'
+                            : 'Store'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleCyclePlacementView}
+                      title={text.placement.switchViewTitle}
+                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#38bdf8]/55 bg-[#0e4f68] px-2 py-1.5 text-xs font-bold text-[#e0f2fe] transition-colors hover:bg-[#156d89]"
+                    >
+                      <Eye className="h-3.5 w-3.5 text-[#4ae2cd]" />
+                      <span>
+                        {placementView === 'top'
+                          ? text.placement.viewTopLabel
+                          : placementView === 'iso'
+                            ? text.placement.viewIsoLabel
+                            : text.placement.viewSideLabel}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleRotatePlacement}
+                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/55 bg-[#703318] px-2 py-1.5 text-xs font-bold text-[#fff9ef] transition-colors hover:bg-[#843d1d]"
+                    >
+                      <RotateCw className="h-3.5 w-3.5" />
+                      <span>{text.placement.rotateBtn}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleConfirmPlacement}
+                      disabled={isPlacementInvalid}
+                      className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-extrabold shadow-xs transition-colors ${
+                        isPlacementInvalid
+                          ? 'cursor-not-allowed border border-[#ef4444]/60 bg-[#7f1d1d]/80 text-[#fecaca]'
+                          : 'cursor-pointer bg-gradient-to-b from-[#16be7e] to-[#047857] text-white hover:from-[#1ad18c] hover:to-[#058c65]'
+                      }`}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>{text.placement.confirmBtn}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleCancelPlacement}
+                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/45 bg-[#fffcf5]/15 px-2 py-1.5 text-xs font-bold text-[#fff9ef] transition-colors hover:bg-[#fffcf5]/25"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>{text.placement.cancelBtn}</span>
+                    </button>
+
+                    {editMode && (
+                      <button
+                        type="button"
+                        onClick={handleExitEditMode}
+                        className="cursor-pointer rounded-lg border border-[#2dd4bf]/60 bg-[#0f766e] px-2.5 py-1.5 text-xs font-extrabold text-white transition-colors hover:bg-[#115e59]"
+                      >
+                        {text.placement.doneBtn}
+                      </button>
                     )}
-                    <span className="inline-flex items-center gap-1">
-                      <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#22c55e]" />
-                      {text.placement.freeLegend}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Barra compacta de Modo Edición en espera de seleccionar/arrastrar cualquier objeto */}
+          {phase === 'playing' && editMode && !placementDraft && (
+            <div className="pointer-events-none fixed inset-x-0 bottom-11 z-20 flex justify-center px-2">
+              <div className="pointer-events-auto flex max-w-3xl flex-col gap-1 rounded-xl border-2 border-[#2dd4bf] bg-[#134e4a] px-2.5 py-1.5 text-[#f0fdfa] shadow-2xl">
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <div className="flex flex-col">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#5eead4]">
+                      <Move className="h-3.5 w-3.5 shrink-0" />
+                      <span>{text.placement.editModeIdleTitle}</span>
+                      <span className="font-mono-tabular rounded-md border border-[#16be7e]/50 bg-[#064e3b] px-1.5 py-0.5 text-[10px] font-extrabold text-[#6ee7b7]">
+                        {text.placement.autoSavedBadge}
+                      </span>
+                    </div>
+                    <p className="text-[10.5px] text-[#ccfbf1]">{text.placement.editModeIdleHint}</p>
+                  </div>
+
+                  {/* Presets rápidos de distribución (Diseño 1, 2, 3) */}
+                  <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#5eead4]/35 bg-[#0f3f3c] px-2 py-1">
+                    <span className="text-[10px] font-extrabold text-[#99f6e4]">
+                      {text.placement.presetLabel}
                     </span>
-                    <span className="inline-flex items-center gap-1">
-                      <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#ef4444]" />
-                      {text.placement.occupiedLegend}
-                    </span>
+                    {LAYOUT_PRESET_SLOTS.map((slotId) => {
+                      const isActive = snapshot.activeLayoutPreset === slotId;
+                      const isSaved = Boolean(snapshot.layoutPresets[slotId]);
+                      return (
+                        <div
+                          key={slotId}
+                          className={`inline-flex items-center overflow-hidden rounded-lg border text-[10.5px] font-bold ${
+                            isActive
+                              ? 'border-[#fde047] bg-[#0d9488] text-white'
+                              : 'border-[#5eead4]/40 bg-[#115e59] text-[#ccfbf1]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleApplyLayoutPreset(slotId)}
+                            title={text.placement.applyPresetTitle.replace('{n}', String(slotId))}
+                            className="flex cursor-pointer items-center gap-1 px-2 py-0.5 transition-colors hover:bg-white/10"
+                          >
+                            <span>{text.placement.presetSlot.replace('{n}', String(slotId))}</span>
+                            {isSaved && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#fde047]" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSaveLayoutPreset(slotId)}
+                            title={text.placement.savePresetTitle.replace('{n}', String(slotId))}
+                            className="flex cursor-pointer items-center gap-0.5 border-l border-[#5eead4]/35 bg-[#042f2e]/70 px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#fde047] transition-colors hover:bg-[#042f2e]"
+                          >
+                            <Bookmark className="h-2.5 w-2.5" />
+                            <span>{text.placement.saveShort}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleCyclePlacementView}
+                      title={text.placement.switchViewTitle}
+                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#5eead4]/50 bg-[#0e4f68] px-2.5 py-1.5 text-xs font-bold text-[#e0f2fe] transition-colors hover:bg-[#156d89]"
+                    >
+                      <Eye className="h-3.5 w-3.5 text-[#4ae2cd]" />
+                      <span>
+                        {text.placement.viewBtnPrefix}:{' '}
+                        {placementView === 'top'
+                          ? text.placement.viewTopLabel
+                          : placementView === 'iso'
+                            ? text.placement.viewIsoLabel
+                            : text.placement.viewSideLabel}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExitEditMode}
+                      className="flex cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:from-[#1ad18c] hover:to-[#058c65]"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>{text.placement.doneBtn}</span>
+                    </button>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={handleRotatePlacement}
-                    className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/55 bg-[#703318] px-2.5 py-1.5 text-xs font-bold text-[#fff9ef] transition-colors hover:bg-[#843d1d]"
-                  >
-                    <RotateCw className="h-3.5 w-3.5" />
-                    <span>{text.placement.rotateBtn}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleConfirmPlacement}
-                    disabled={isPlacementInvalid}
-                    className={`flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-extrabold shadow-xs transition-colors ${
-                      isPlacementInvalid
-                        ? 'cursor-not-allowed border border-[#ef4444]/60 bg-[#7f1d1d]/80 text-[#fecaca]'
-                        : 'cursor-pointer bg-gradient-to-b from-[#16be7e] to-[#047857] text-white hover:from-[#1ad18c] hover:to-[#058c65]'
-                    }`}
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                    <span>{text.placement.confirmBtn}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleCancelPlacement}
-                    className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/45 bg-[#fffcf5]/15 px-2.5 py-1.5 text-xs font-bold text-[#fff9ef] transition-colors hover:bg-[#fffcf5]/25"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                    <span>{text.placement.cancelBtn}</span>
-                  </button>
-                </div>
+                {/* Tira compacta de Inventario Almacenado para volver a colocar cualquier objeto guardado */}
+                {snapshot.storedMovableObjects && snapshot.storedMovableObjects.length > 0 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto rounded-xl border border-[#5eead4]/30 bg-[#042f2e]/75 px-2.5 py-1">
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-extrabold text-[#fde047]">
+                      <Archive className="h-3 w-3" />
+                      <span>
+                        {lang === 'es'
+                          ? `Almacén (${snapshot.storedMovableObjects.length}):`
+                          : `Stored (${snapshot.storedMovableObjects.length}):`}
+                      </span>
+                    </span>
+                    {snapshot.storedMovableObjects.map((storedId) => {
+                      const storedLv = Math.max(
+                        1,
+                        Math.min(
+                          MAX_MOVABLE_ITEM_LEVEL,
+                          snapshot.cityItemLevels?.[snapshot.currentCountryCode]?.[storedId] ?? 1,
+                        ),
+                      );
+                      return (
+                        <button
+                          key={storedId}
+                          type="button"
+                          onClick={() => handlePlaceStoredMovableObject(storedId)}
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#2dd4bf]/50 bg-[#115e59] px-2 py-0.5 text-[10px] font-bold text-[#ecfdf5] transition-colors hover:bg-[#0d9488]"
+                        >
+                          <span>{getMovableObjectName(storedId, lang)}</span>
+                          <span className="font-mono-tabular rounded bg-black/30 px-1 text-[9.5px] font-extrabold text-[#fde047]">
+                            Nv.{storedLv}/{MAX_MOVABLE_ITEM_LEVEL}
+                          </span>
+                          <span className="text-[#6ee7b7]">
+                            {lang === 'es' ? '+ Colocar' : '+ Place'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           )}
 
-          {/* Barra rápida al tocar un objeto 3D ya colocado en la panadería */}
-          {phase === 'playing' && !placementDraft && selectedPlacedItemId && (
-            <div className="pointer-events-none fixed inset-x-0 bottom-16 z-20 flex justify-center px-3">
-              <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-[#f4ba54] bg-[#5a2813] px-3 py-1.5 text-xs text-[#fff9ef] shadow-xl">
-                <span className="font-bold text-[#ffd54f]">
-                  {getShopItemText(selectedPlacedItemId, lang).name}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleStartMoveItem(selectedPlacedItemId)}
-                  className="flex cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#20c5b0] to-[#0d9488] px-2.5 py-1 text-xs font-bold text-white shadow-xs hover:from-[#26d6bf] hover:to-[#0f766e]"
-                >
-                  <Move className="h-3.5 w-3.5" />
-                  <span>{text.placement.moveActionBtn}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedPlacedItemId(null)}
-                  className="cursor-pointer rounded-md p-1 text-[#f6d9b3] hover:bg-[#fff9ef]/15"
-                  aria-label={text.common.close}
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
+          {/* Popup flotante individual al tocar cualquier objeto 3D colocado (fuera de Modo Edición) */}
+          {phase === 'playing' && !editMode && !placementDraft && selectedPlacedItemId && (
+            <ObjectInspectorPopup
+              objectId={selectedPlacedItemId}
+              anchor={selectedPlacedAnchor}
+              snapshot={snapshot}
+              onUpgrade={handleUpgradeMovableObject}
+              onMove={handleStartMoveObject}
+              onStore={handleStoreMovableObject}
+              onClose={() => {
+                setSelectedPlacedItemId(null);
+                setSelectedPlacedAnchor(null);
+              }}
+            />
           )}
 
           {shopOpen && (
@@ -1471,10 +3209,60 @@ function AppContent() {
               onClose={() => setShopOpen(false)}
               onRedeem={handleRedeemReward}
               onBuyShopItem={handleBuyShopItem}
-              onStartMoveItem={handleStartMoveItem}
+              onStartMoveItem={handleStartMoveObject}
+              onStoreItem={handleStoreShopItem}
+              onPlaceStoredItem={handlePlaceStoredShopItem}
+              onUpgradeItem={handleUpgradeMovableObject}
               onCreditCoinPack={handleCreditCoinPack}
               onRequestPayPalPayout={handleRequestPayPalPayout}
               onWatchAd={handleOpenAd}
+            />
+          )}
+
+          {designOpen && (
+            <BakeryDesignModal
+              snapshot={snapshot}
+              onBuyExpansion={handleBuyExpansion}
+              onBuyPatio={handleBuyPatio}
+              onBuyParking={handleBuyParking}
+              onSelectWallColor={handleSelectWallColor}
+              onSaveLayoutPreset={handleSaveLayoutPreset}
+              onApplyLayoutPreset={handleApplyLayoutPreset}
+              onOpenMoveMode={() => {
+                setDesignOpen(false);
+                handleToggleEditMode();
+              }}
+              onClose={() => setDesignOpen(false)}
+            />
+          )}
+
+          {rewardsOpen && (
+            <RewardsModal
+              snapshot={snapshot}
+              user={user}
+              referralLedger={activeReferralLedger}
+              personalReferralLink={personalReferralLink}
+              shareBonusClaimed={shareBonusClaimed}
+              onClaimShareBonus={handleClaimShareBonus}
+              onWatchAd={handleOpenAd}
+              onOpenPayPalExchange={() => openShopOnTab('paypal')}
+              onClose={() => setRewardsOpen(false)}
+            />
+          )}
+
+          {worldMapOpen && (
+            <WorldCitiesMapModal
+              snapshot={snapshot}
+              onTravelToCity={handleTravelToCity}
+              onClose={() => setWorldMapOpen(false)}
+            />
+          )}
+
+          {relocateModalOpen && snapshot.canRelocateCity && (
+            <CityRelocationModal
+              snapshot={snapshot}
+              onConfirmRelocate={handleRelocateToCity}
+              onClose={() => setRelocateModalOpen(false)}
             />
           )}
 
@@ -1484,6 +3272,199 @@ function AppContent() {
               onClaim={handleClaimDailyStreak}
               onClose={() => setDailyStreakOpen(false)}
             />
+          )}
+
+          {cateringModalOpen && snapshot.cateringOrder && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 pt-11 sm:p-3 sm:pt-12">
+              <div
+                className="relative flex max-h-[78dvh] w-full max-w-[92vw] flex-col overflow-hidden rounded-2xl border-2 border-[#f59e0b] bg-[#fffcf5] text-[#361c10] shadow-2xl sm:max-w-[420px]"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex shrink-0 items-center justify-between border-b-2 border-[#dfb580]/50 bg-gradient-to-r from-[#5a2813] to-[#78350f] px-3.5 py-2 text-white">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Truck className="h-4 w-4 shrink-0 text-[#ffd24c]" />
+                    <h3 className="text-sm leading-tight font-extrabold break-words">
+                      {snapshot.cateringOrder.title}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCateringModalOpen(false)}
+                    className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="bakery-scroll min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5">
+                  <p className="text-xs text-[#5c3116] leading-relaxed">
+                    {snapshot.cateringOrder.description}
+                  </p>
+
+                  <div className="flex items-center justify-between rounded-xl bg-[#fef3c7] px-3 py-1.5 text-xs font-bold text-[#92400e]">
+                    <span className="flex items-center gap-1">
+                      <Clock className="h-3.5 w-3.5 text-[#b45309]" />
+                      Tiempo restante:
+                    </span>
+                    <span className="font-mono-tabular text-sm font-extrabold text-[#78350f]">
+                      {Math.ceil(snapshot.cateringOrder.timeRemaining)}s
+                    </span>
+                  </div>
+
+                  <div>
+                    <div className="text-xs font-extrabold text-[#361c10] mb-1.5">Productos requeridos:</div>
+                    <div className="space-y-1.5">
+                      {snapshot.cateringOrder.items.map((it) => {
+                        const currentStock = snapshot.products[it.productId]?.stock ?? 0;
+                        const ready = currentStock >= it.count;
+                        const cfg = PRODUCTS_CATALOG[it.productId];
+                        return (
+                          <div
+                            key={it.productId}
+                            className="flex items-center justify-between rounded-lg border border-[#dfb580]/40 bg-white px-2.5 py-1.5 text-xs shadow-2xs"
+                          >
+                            <span className="font-bold text-[#361c10]">{cfg?.name ?? it.productId}</span>
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`font-mono-tabular font-extrabold ${
+                                  ready ? 'text-[#047857]' : 'text-[#dc2626]'
+                                }`}
+                              >
+                                {currentStock}/{it.count} u
+                              </span>
+                              {ready ? (
+                                <Check className="h-3.5 w-3.5 text-[#10b981]" />
+                              ) : (
+                                <span className="text-[10px] text-[#dc2626] font-semibold">Falta</span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-xl border border-[#10b981]/40 bg-[#ecfdf5] p-2.5 text-xs">
+                    <div>
+                      <div className="text-[10px] font-semibold text-[#065f46]">Recompensas al entregar:</div>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <span className="font-mono-tabular text-sm font-extrabold text-[#047857]">
+                          +${snapshot.cateringOrder.rewardMoney}
+                        </span>
+                        <span className="rounded bg-[#a7f3d0] px-1.5 py-0.2 text-[10px] font-extrabold text-[#065f46]">
+                          +{snapshot.cateringOrder.rewardXp} XP
+                        </span>
+                        <span className="rounded bg-[#fef08a] px-1.5 py-0.2 text-[10px] font-extrabold text-[#78350f]">
+                          +⭐ Prestigio
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 border-t border-[#dfb580]/40 bg-[#fff8eb] p-3">
+                  <button
+                    type="button"
+                    onClick={() => setCateringModalOpen(false)}
+                    className="flex-1 cursor-pointer rounded-xl border border-[#dfb580] bg-white py-2 text-xs font-bold text-[#5c3116] hover:bg-[#fff4de]"
+                  >
+                    Cerrar
+                  </button>
+                  {(() => {
+                    const allReady = snapshot.cateringOrder.items.every(
+                      (it) => (snapshot.products[it.productId]?.stock ?? 0) >= it.count,
+                    );
+                    return (
+                      <button
+                        type="button"
+                        disabled={!allReady}
+                        onClick={handleFulfillCateringOrder}
+                        className="flex-1 cursor-pointer rounded-xl bg-gradient-to-b from-[#10b981] to-[#047857] py-2 text-xs font-bold text-white shadow-md hover:from-[#059669] hover:to-[#065f46] disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        {allReady ? 'Entregar Pedido' : 'Stock Incompleto'}
+                      </button>
+                    );
+                  })()}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeEndOfDaySummary && (
+            <div className="fixed inset-0 z-45 flex items-center justify-center bg-[#241108]/65 p-2 pt-11 sm:p-3 sm:pt-12">
+              <div
+                className="bakery-scroll flex max-h-[78dvh] w-full max-w-[92vw] flex-col overflow-y-auto rounded-2xl border border-[#c87d2e]/55 bg-[#fffcf5] p-3.5 text-[#361c10] shadow-2xl animate-fade-in sm:max-w-[380px] sm:p-4"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between border-b border-[#f4ba54]/40 pb-2.5">
+                  <div className="flex items-center gap-2">
+                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-b from-[#ffd95a] to-[#e98c15] text-[#471e07]">
+                      <Coins className="h-4 w-4" />
+                    </div>
+                    <h3 className="font-display text-sm font-bold text-[#5a2813]">
+                      {text.endOfDay.title.replace('{day}', String(activeEndOfDaySummary.dayNumber))}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveEndOfDaySummary(null)}
+                    className="rounded-lg bg-[#f4ba54]/20 p-1 text-[#5a2813] hover:bg-[#f4ba54]/40 cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="my-3 space-y-2 text-xs font-medium">
+                  <div className="flex justify-between">
+                    <span className="text-[#6b4228]">{text.endOfDay.grossSales}:</span>
+                    <span className="font-mono-tabular font-bold text-[#047857]">
+                      +${activeEndOfDaySummary.grossSales.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[#6b4228]">{text.endOfDay.staffWages}:</span>
+                    <span className="font-mono-tabular font-bold text-[#b91c1c]">
+                      -${activeEndOfDaySummary.staffWages.toFixed(2)}
+                    </span>
+                  </div>
+                  {activeEndOfDaySummary.theftLosses > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-[#6b4228]">{text.endOfDay.theftLosses}:</span>
+                      <span className="font-mono-tabular font-bold text-[#b91c1c]">
+                        -${activeEndOfDaySummary.theftLosses.toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+                  {activeEndOfDaySummary.ingredientCosts > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-[#6b4228]">{text.endOfDay.ingredientCosts}:</span>
+                      <span className="font-mono-tabular font-bold text-[#b91c1c]">
+                        -${activeEndOfDaySummary.ingredientCosts.toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="mt-2 flex justify-between border-t border-[#f4ba54]/40 pt-2 text-sm font-extrabold">
+                    <span className="text-[#5a2813]">{text.endOfDay.netProfit}:</span>
+                    <span
+                      className={`font-mono-tabular ${
+                        activeEndOfDaySummary.netProfit >= 0 ? 'text-[#047857]' : 'text-[#b91c1c]'
+                      }`}
+                    >
+                      {activeEndOfDaySummary.netProfit >= 0 ? '+' : ''}$
+                      {activeEndOfDaySummary.netProfit.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveEndOfDaySummary(null)}
+                  className="w-full cursor-pointer rounded-xl bg-gradient-to-b from-[#f59e0b] to-[#d97706] py-2 text-center text-xs font-bold text-white shadow-md hover:from-[#fbbf24] hover:to-[#b45309]"
+                >
+                  {text.endOfDay.continue}
+                </button>
+              </div>
+            </div>
           )}
 
           {duelStage === 'pre_dialogue' && (
@@ -1510,6 +3491,7 @@ function AppContent() {
               onWin={handleStartPostWinDialogue}
               onLose={handleLoseLevelDuel}
               onDefeatContinue={handleStartPostLoseDialogue}
+              onAdRetry={handleDuelAdRetry}
               onVictoryCelebration={() => juiceRef.current?.triggerCelebration('victory')}
               onClose={() => setDuelStage('none')}
             />
@@ -1552,8 +3534,10 @@ function AppContent() {
               travel={travelSummary}
               onContinue={() => {
                 const arriving = travelSummary;
-                setTravelSummary(null);
-                setArrivalTravel(arriving);
+                startLoader('transition', () => {
+                  setTravelSummary(null);
+                  setArrivalTravel(arriving);
+                });
               }}
             />
           )}
@@ -1580,30 +3564,60 @@ function AppContent() {
               adType={activeWebAd.rewardType}
             />
           )}
+
+          {renameOpen && (
+            <BakeryNamingModal
+              mode="rename"
+              initialValue={snapshot.bakeryName}
+              onConfirm={handleConfirmRenameBakery}
+              onCancel={() => setRenameOpen(false)}
+            />
+          )}
+
+          {activeStoryScene && (
+            <StorySceneModal
+              scene={activeStoryScene}
+              countryCode={snapshot.currentCountryCode}
+              onSelectChoice={handleSelectStoryChoice}
+              onSkip={handleSkipStoryScene}
+            />
+          )}
+
+          {storyLogOpen && (
+            <StoryLogModal
+              unlockedSceneIds={storyService.getAllUnlockedScenes(getAccountProfileId(userRef.current))}
+              currentCountryCode={snapshot.currentCountryCode}
+              onReplayScene={(scene) => {
+                setStoryLogOpen(false);
+                triggerStoryScene(scene.id, true);
+              }}
+              onClose={() => setStoryLogOpen(false)}
+            />
+          )}
         </>
       )}
 
       {/* Modal de Ajustes, Pausa y Guía */}
       {phase === 'paused' && (
         <div
-          className="fixed inset-0 z-30 flex items-center justify-center bg-[#241108]/65 p-4"
+          className="fixed inset-0 z-30 flex items-center justify-center bg-[#241108]/65 p-2 pt-11 sm:p-3 sm:pt-12"
           onClick={() => {
             setConfirmReset(false);
             setPhase('playing');
           }}
         >
           <div
-            className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#c87d2e]/45 bg-[#fffcf5] text-[#361c10] shadow-2xl"
+            className="flex max-h-[78dvh] w-full max-w-[92vw] flex-col overflow-hidden rounded-2xl border border-[#c87d2e]/45 bg-[#fffcf5] text-[#361c10] shadow-2xl sm:max-w-[640px]"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Encabezado fijo */}
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-5 py-3.5 text-[#fff9ef]">
+            {/* Encabezado fijo compacto */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-4 py-2 text-[#fff9ef]">
               <div className="min-w-0">
-                <h2 className="font-display text-xl font-bold leading-tight text-[#fff9ef]">
+                <h2 className="font-display truncate text-base font-bold leading-tight text-[#fff9ef] sm:text-lg">
                   {text.settings.title}
                 </h2>
                 {sessionDisplayName && (
-                  <p className="mt-0.5 truncate text-xs font-medium text-[#ffd54f]">
+                  <p className="truncate text-[10px] font-medium text-[#ffd54f]">
                     {text.settings.session} {sessionDisplayName}
                   </p>
                 )}
@@ -1615,284 +3629,372 @@ function AppContent() {
                   setConfirmReset(false);
                   setPhase('playing');
                 }}
-                className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-3 py-1.5 text-xs font-bold text-[#fff9ef] shadow-xs transition-colors hover:bg-[#fffaf0]/25"
+                className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-2.5 py-1 text-xs font-bold text-[#fff9ef] shadow-xs transition-colors hover:bg-[#fffaf0]/25"
                 aria-label={text.common.close}
               >
-                <X className="h-4 w-4" />
+                <X className="h-3.5 w-3.5" />
                 <span>{text.common.close}</span>
               </button>
             </div>
 
-            {/* Contenido desplazable */}
-            <div className="bakery-scroll min-h-0 flex-1 overflow-y-auto p-5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wide text-[#0d9488]">
-                  {text.settings.quickGuide}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPhase('intro')}
-                  className="cursor-pointer rounded-md border border-[#14b8a6]/45 bg-[#e6fcf8] px-2.5 py-1 text-xs font-bold text-[#0f766e] transition-colors hover:bg-[#ccfbf1]"
-                >
-                  {text.settings.viewStory}
-                </button>
-              </div>
+            {/* Pestañas compactas desplazables sin recorte */}
+            <div className="bakery-scroll flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[#e5c290] bg-[#fff7e7] px-3 py-1.5">
+              <button
+                type="button"
+                onClick={() => setPauseTab('settings')}
+                className={`shrink-0 flex-1 cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                  pauseTab === 'settings'
+                    ? 'bg-gradient-to-b from-[#20c5b0] to-[#0d9488] text-white shadow-xs'
+                    : 'text-[#6b4228] hover:bg-[#f6e3c2]'
+                }`}
+              >
+                {text.settings.title}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPauseTab('guide')}
+                className={`shrink-0 flex-1 cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                  pauseTab === 'guide'
+                    ? 'bg-gradient-to-b from-[#fbbf24] to-[#d97706] text-[#3b1806] shadow-xs'
+                    : 'text-[#6b4228] hover:bg-[#f6e3c2]'
+                }`}
+              >
+                {text.settings.quickGuide}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPauseTab('referrals')}
+                className={`shrink-0 flex-1 cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                  pauseTab === 'referrals'
+                    ? 'bg-gradient-to-b from-[#16be7e] to-[#047857] text-white shadow-xs'
+                    : 'text-[#6b4228] hover:bg-[#f6e3c2]'
+                }`}
+              >
+                {text.referrals.sectionTitle}
+              </button>
+            </div>
 
-              <ul className="mt-3 space-y-2 text-xs text-[#6b4228]">
-                <li>
-                  <strong className="text-[#361c10]">{text.settings.guide1Title}</strong> {text.settings.guide1Body}
-                </li>
-                <li>
-                  <strong className="text-[#361c10]">{text.settings.guide2Title}</strong> {text.settings.guide2Body}
-                </li>
-                <li>
-                  <strong className="text-[#361c10]">{text.settings.guide3Title}</strong> {text.settings.guide3Body}
-                </li>
-                <li>
-                  <strong className="text-[#361c10]">{text.settings.guide4Title}</strong> {text.settings.guide4Body}{' '}
-                  <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">Q</kbd>/
-                  <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">E</kbd> {text.settings.guide4Rotate}{' '}
-                  <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">R</kbd> {text.settings.guide4Center}{' '}
-                  <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">H</kbd> {text.settings.guide4Hide}
-                </li>
-              </ul>
+            {/* Cuerpo compacto con scroll interno limpio */}
+            <div className="bakery-scroll min-h-0 flex-1 overflow-y-auto p-2.5 sm:p-3">
+              {pauseTab === 'settings' && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <PerformanceSettingsPanel
+                    settings={graphicsSettings}
+                    onChange={handleGraphicsSettingsChange}
+                  />
 
-              {/* Ajustes de idioma, audio y reinicio discreto de progreso */}
-              <div className="mt-4 space-y-3 rounded-xl border border-[#e3be8a] bg-[#fffaf1] p-3">
-                <div className="flex items-center justify-between gap-2 border-b border-[#e5c290] pb-2">
-                  <span className="flex items-center gap-1.5 text-xs font-bold text-[#361c10]">
-                    <Globe className="h-3.5 w-3.5 text-[#0d9488]" />
-                    <span>{text.langLabel}</span>
-                  </span>
-                  <LanguageToggle compact />
-                </div>
-
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#361c10]">
-                    {text.settings.generalAudio}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleToggleMute}
-                    className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors ${
-                      muted
-                        ? 'border-[#ee5a4f]/45 bg-[#fff1f0] text-[#dc2626] hover:bg-[#ffe4e2]'
-                        : 'border-[#16be7e]/45 bg-[#ecfdf5] text-[#047857] hover:bg-[#d1fae5]'
-                    }`}
-                  >
-                    {muted ? (
-                      <VolumeX className="h-3.5 w-3.5" />
-                    ) : (
-                      <Volume2 className="h-3.5 w-3.5" />
-                    )}
-                    <span>{muted ? text.settings.muted : text.settings.activated}</span>
-                  </button>
-                </div>
-
-                <div className="space-y-2 border-t border-[#e5c290] pt-2">
-                  <label className="block">
-                    <div className="mb-1 flex items-center justify-between gap-2 text-xs">
-                      <span className="flex items-center gap-1.5 font-bold text-[#361c10]">
-                        <Music className="h-3.5 w-3.5 text-[#7c3aed]" />
-                        <span>{text.settings.musicVolume}</span>
+                  {/* Ajustes de nombre del local, idioma, audio y reinicio discreto de progreso */}
+                  <div className="flex flex-col justify-between space-y-2 rounded-xl border border-[#e3be8a] bg-[#fffaf1] p-2.5">
+                    <div className="flex items-center justify-between gap-2 border-b border-[#e5c290] pb-1.5">
+                      <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-[#361c10]">
+                        <Store className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
+                        <span className="truncate">
+                          {snapshot.bakeryName.trim() || text.title.gameName}
+                        </span>
                       </span>
-                      <span className="font-mono-tabular font-bold text-[#6d28d9]">
-                        {musicVolume}%
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={musicVolume}
-                      onChange={(e) => handleMusicVolumeChange(Number(e.target.value))}
-                      className="h-1.5 w-full cursor-pointer accent-[#0d9488]"
-                      aria-label={text.settings.musicVolume}
-                    />
-                  </label>
-
-                  <label className="block">
-                    <div className="mb-1 flex items-center justify-between gap-2 text-xs">
-                      <span className="flex items-center gap-1.5 font-bold text-[#361c10]">
-                        <Volume2 className="h-3.5 w-3.5 text-[#ee5a4f]" />
-                        <span>{text.settings.sfxVolume}</span>
-                      </span>
-                      <span className="font-mono-tabular font-bold text-[#e04c42]">
-                        {sfxVolume}%
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={sfxVolume}
-                      onChange={(e) => handleSfxVolumeChange(Number(e.target.value))}
-                      className="h-1.5 w-full cursor-pointer accent-[#ee5a4f]"
-                      aria-label={text.settings.sfxVolume}
-                    />
-                  </label>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 border-t border-[#e5c290] pt-2">
-                  <span className="text-[11px] text-[#7a4b2a]">
-                    {text.settings.autoSaveNote}
-                  </span>
-                  {!confirmReset ? (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmReset(true)}
-                      className="cursor-pointer text-[11px] font-bold text-[#dc2626] hover:underline"
-                    >
-                      {text.settings.resetProgress}
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setConfirmReset(false)}
-                        className="cursor-pointer rounded border border-[#dfb580] bg-[#fffcf5] px-2 py-0.5 text-[11px] font-bold text-[#6b4228]"
+                        onClick={() => {
+                          setConfirmReset(false);
+                          setPhase('playing');
+                          setRenameOpen(true);
+                        }}
+                        className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#e4b36f] bg-[#fff5e2] px-2 py-0.5 text-[11px] font-bold text-[#6e3500] transition-colors hover:bg-[#ffe8bf]"
+                        title={text.bakeryNaming.settingsLabel}
                       >
-                        {text.common.cancel}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleResetGame}
-                        className="cursor-pointer rounded bg-[#dc2626] px-2 py-0.5 text-[11px] font-bold text-white hover:bg-[#b91c1c]"
-                      >
-                        {text.common.confirm}
+                        <Pencil className="h-3 w-3 shrink-0" />
+                        <span>{text.bakeryNaming.editBtn}</span>
                       </button>
                     </div>
-                  )}
-                </div>
-              </div>
 
-              {/* Programa de Referidos (enlace único por cuenta y bono +10% en billetes) */}
-              <div className="mt-4 space-y-2.5 rounded-xl border border-[#14b8a6]/45 bg-[#f2fdfb] p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-[#0f766e]">
-                    <Gift className="h-3.5 w-3.5 shrink-0 text-[#0d9488]" />
-                    <span>{text.referrals.sectionTitle}</span>
-                  </span>
-                  {user && !user.isGuest && user.referralCode && (
-                    <span className="font-mono-tabular rounded-md border border-[#14b8a6]/35 bg-white px-2 py-0.5 text-[11px] font-bold text-[#0f766e]">
-                      {user.referralCode}
-                    </span>
-                  )}
-                </div>
-
-                {!user || user.isGuest || !user.referralCode ? (
-                  <p className="text-[11px] leading-relaxed text-[#4f6d69]">
-                    {text.referrals.guestPrompt}
-                  </p>
-                ) : (
-                  <>
-                    <div className="space-y-1">
-                      <span className="block text-[11px] font-bold text-[#361c10]">
-                        {text.referrals.yourLink}
+                    <div className="flex items-center justify-between gap-2 border-b border-[#e5c290] pb-1.5">
+                      <span className="flex items-center gap-1.5 text-[11px] font-bold text-[#361c10]">
+                        <Globe className="h-3.5 w-3.5 text-[#0d9488]" />
+                        <span>{text.langLabel}</span>
                       </span>
-                      <div className="flex items-center gap-1.5">
-                        <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-[#b5e4dc] bg-white px-2 py-1.5 text-[11px] text-[#361c10]">
-                          <Link2 className="h-3.5 w-3.5 shrink-0 text-[#0d9488]" />
-                          <span className="truncate font-mono-tabular">{personalReferralLink}</span>
+                      <LanguageToggle compact />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#361c10]">
+                        {text.settings.generalAudio}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleToggleMute}
+                        className={`flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                          muted
+                            ? 'border-[#ee5a4f]/45 bg-[#fff1f0] text-[#dc2626] hover:bg-[#ffe4e2]'
+                            : 'border-[#16be7e]/45 bg-[#ecfdf5] text-[#047857] hover:bg-[#d1fae5]'
+                        }`}
+                      >
+                        {muted ? (
+                          <VolumeX className="h-3 w-3" />
+                        ) : (
+                          <Volume2 className="h-3 w-3" />
+                        )}
+                        <span>{muted ? text.settings.muted : text.settings.activated}</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5 border-t border-[#e5c290] pt-1.5">
+                      <div className="block">
+                        <div className="mb-0.5 flex items-center justify-between gap-2 text-[11px]">
+                          <span className="flex items-center gap-1 font-bold text-[#361c10]">
+                            <Music className="h-3 w-3 text-[#7c3aed]" />
+                            <span>{text.settings.musicVolume}</span>
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleToggleMusicMute}
+                              className={`cursor-pointer rounded-md border px-1.5 py-0.25 text-[10px] font-bold transition-colors ${
+                                musicMuted
+                                  ? 'border-[#ee5a4f]/45 bg-[#fff1f0] text-[#dc2626] hover:bg-[#ffe4e2]'
+                                  : 'border-[#7c3aed]/35 bg-[#f5f3ff] text-[#6d28d9] hover:bg-[#ede9fe]'
+                              }`}
+                              aria-label={
+                                musicMuted ? text.common.musicUnmuteAria : text.common.musicMuteAria
+                              }
+                            >
+                              {musicMuted ? text.common.musicOff : text.common.musicOn}
+                            </button>
+                            <span className="font-mono-tabular font-bold text-[#6d28d9]">
+                              {musicVolume}%
+                            </span>
+                          </div>
                         </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={musicVolume}
+                          onChange={(e) => handleMusicVolumeChange(Number(e.target.value))}
+                          className="h-1.5 w-full cursor-pointer accent-[#0d9488]"
+                          aria-label={text.settings.musicVolume}
+                        />
+                      </div>
+
+                      <label className="block">
+                        <div className="mb-0.5 flex items-center justify-between gap-2 text-[11px]">
+                          <span className="flex items-center gap-1 font-bold text-[#361c10]">
+                            <Volume2 className="h-3 w-3 text-[#ee5a4f]" />
+                            <span>{text.settings.sfxVolume}</span>
+                          </span>
+                          <span className="font-mono-tabular font-bold text-[#e04c42]">
+                            {sfxVolume}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={sfxVolume}
+                          onChange={(e) => handleSfxVolumeChange(Number(e.target.value))}
+                          className="h-1.5 w-full cursor-pointer accent-[#ee5a4f]"
+                          aria-label={text.settings.sfxVolume}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="border-t border-[#e5c290] pt-1.5">
+                      <PWAInstallButton variant="card" />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 border-t border-[#e5c290] pt-1.5">
+                      <span className="truncate text-[10px] text-[#7a4b2a]">
+                        {text.settings.autoSaveNote}
+                      </span>
+                      {!confirmReset ? (
                         <button
                           type="button"
-                          onClick={handleCopySettingsReferralLink}
-                          className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-2.5 py-1.5 text-[11px] font-bold text-white shadow-xs transition-colors hover:from-[#1ad18c] hover:to-[#058c65]"
+                          onClick={() => setConfirmReset(true)}
+                          className="shrink-0 cursor-pointer text-[10px] font-bold text-[#dc2626] hover:underline"
                         >
-                          {referralLinkCopied ? (
-                            <Check className="h-3.5 w-3.5 shrink-0" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5 shrink-0" />
-                          )}
-                          <span>
-                            {referralLinkCopied ? text.referrals.copied : text.referrals.copyLink}
-                          </span>
+                          {text.settings.resetProgress}
                         </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded-lg border border-[#ccece6] bg-white p-2">
-                        <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#0f766e]">
-                          <Users className="h-3 w-3 shrink-0" />
-                          <span>{text.referrals.inviteesLabel}</span>
-                        </div>
-                        <div className="mt-0.5 font-mono-tabular text-base font-bold text-[#361c10]">
-                          {activeReferralLedger?.invitees.length ?? 0}
-                        </div>
-                        <div className="truncate text-[10px] text-[#6b4228]">
-                          {text.referrals.invitedBy}{' '}
-                          <strong className="text-[#361c10]">
-                            {user.referredByName || text.referrals.noInviter}
-                          </strong>
-                        </div>
-                      </div>
-
-                      <div className="rounded-lg border border-[#f4ba54]/55 bg-[#fffaf0] p-2">
-                        <div className="text-[10px] font-bold uppercase tracking-wide text-[#b45309]">
-                          {text.referrals.bonusTicketsLabel}
-                        </div>
-                        <div className="mt-0.5 font-mono-tabular text-base font-bold text-[#92400e]">
-                          +{activeReferralLedger?.totalBonusTicketsEarned ?? 0}
-                        </div>
-                        <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px] text-[#7a4b2a]">
-                          <span className="truncate">{text.referrals.progressToNext}</span>
-                          <span className="font-mono-tabular shrink-0 font-bold text-[#b45309]">
-                            {(activeReferralLedger?.pendingTicketFraction ?? 0).toFixed(1)}/1.0
-                          </span>
-                        </div>
-                        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#f4e0bc]">
-                          <div
-                            className="h-full rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] transition-all"
-                            style={{
-                              width: `${Math.min(
-                                100,
-                                Math.round((activeReferralLedger?.pendingTicketFraction ?? 0) * 100),
-                              )}%`,
-                            }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1 border-t border-[#ccece6] pt-2">
-                      <span className="block text-[10px] font-bold uppercase tracking-wide text-[#0f766e]">
-                        {text.referrals.recentHistory}
-                      </span>
-                      {activeReferralLedger && activeReferralLedger.history.length > 0 ? (
-                        <ul className="space-y-1 text-[11px] text-[#4f6d69]">
-                          {activeReferralLedger.history.slice(0, 4).map((entry) => (
-                            <li
-                              key={entry.id}
-                              className="flex items-center justify-between gap-2 rounded-md bg-white/85 px-2 py-1"
-                            >
-                              <span className="truncate">
-                                {text.referrals.historyEntry
-                                  .replace('{name}', entry.inviteeName)
-                                  .replace('{earned}', String(entry.inviteeTicketsEarned))
-                                  .replace('{bonus}', entry.bonusFractionAdded.toFixed(1))}
-                              </span>
-                              {entry.wholeTicketsAwarded > 0 && (
-                                <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1.5 py-0.5 text-[10px] font-bold text-[#b45309]">
-                                  +{entry.wholeTicketsAwarded}
-                                </span>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
                       ) : (
-                        <p className="text-[11px] text-[#4f6d69]">{text.referrals.noHistoryYet}</p>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmReset(false)}
+                            className="cursor-pointer rounded border border-[#dfb580] bg-[#fffcf5] px-1.5 py-0.5 text-[10px] font-bold text-[#6b4228]"
+                          >
+                            {text.common.cancel}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleResetGame}
+                            className="cursor-pointer rounded bg-[#dc2626] px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-[#b91c1c]"
+                          >
+                            {text.common.confirm}
+                          </button>
+                        </div>
                       )}
                     </div>
+                  </div>
+                </div>
+              )}
 
-                    <p className="text-[10px] leading-snug text-[#4f6d69]">
-                      {text.referrals.shareInfo}
+              {pauseTab === 'guide' && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-[#0d9488]">
+                      {text.settings.quickGuide}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPhase('intro')}
+                      className="cursor-pointer rounded-md border border-[#14b8a6]/45 bg-[#e6fcf8] px-2.5 py-1 text-[11px] font-bold text-[#0f766e] transition-colors hover:bg-[#ccfbf1]"
+                    >
+                      {text.settings.viewStory}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 text-[11px] leading-snug text-[#6b4228] sm:grid-cols-2 [@media(max-height:540px)]:grid-cols-2">
+                    <div className="rounded-xl border border-[#e3be8a] bg-[#fffaf1] p-2.5">
+                      <strong className="block text-[#361c10]">{text.settings.guide1Title}</strong>
+                      <p className="mt-0.5">{text.settings.guide1Body}</p>
+                    </div>
+                    <div className="rounded-xl border border-[#e3be8a] bg-[#fffaf1] p-2.5">
+                      <strong className="block text-[#361c10]">{text.settings.guide2Title}</strong>
+                      <p className="mt-0.5">{text.settings.guide2Body}</p>
+                    </div>
+                    <div className="rounded-xl border border-[#e3be8a] bg-[#fffaf1] p-2.5">
+                      <strong className="block text-[#361c10]">{text.settings.guide3Title}</strong>
+                      <p className="mt-0.5">{text.settings.guide3Body}</p>
+                    </div>
+                    <div className="rounded-xl border border-[#e3be8a] bg-[#fffaf1] p-2.5">
+                      <strong className="block text-[#361c10]">{text.settings.guide4Title}</strong>
+                      <p className="mt-0.5">
+                        {text.settings.guide4Body}{' '}
+                        <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">Q</kbd>/
+                        <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">E</kbd> {text.settings.guide4Rotate}{' '}
+                        <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">R</kbd> {text.settings.guide4Center}{' '}
+                        <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">H</kbd> {text.settings.guide4Hide}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {pauseTab === 'referrals' && (
+                <div className="space-y-2 rounded-xl border border-[#14b8a6]/45 bg-[#f2fdfb] p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#0f766e]">
+                      <Gift className="h-3.5 w-3.5 shrink-0 text-[#0d9488]" />
+                      <span>{text.referrals.sectionTitle}</span>
+                    </span>
+                    {user && !user.isGuest && user.referralCode && (
+                      <span className="font-mono-tabular rounded-md border border-[#14b8a6]/35 bg-white px-2 py-0.5 text-[11px] font-bold text-[#0f766e]">
+                        {user.referralCode}
+                      </span>
+                    )}
+                  </div>
+
+                  {!user || user.isGuest || !user.referralCode ? (
+                    <p className="text-xs leading-snug text-[#4f6d69]">
+                      {text.referrals.guestPrompt}
                     </p>
-                  </>
-                )}
+                  ) : (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 [@media(max-height:540px)]:grid-cols-2">
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-1.5">
+                          <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-[#b5e4dc] bg-white px-2 py-1 text-[11px] text-[#361c10]">
+                            <Link2 className="h-3.5 w-3.5 shrink-0 text-[#0d9488]" />
+                            <span className="truncate font-mono-tabular">{personalReferralLink}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleCopySettingsReferralLink}
+                            className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-2.5 py-1 text-[11px] font-bold text-white shadow-xs transition-colors hover:from-[#1ad18c] hover:to-[#058c65]"
+                          >
+                            {referralLinkCopied ? (
+                              <Check className="h-3.5 w-3.5 shrink-0" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5 shrink-0" />
+                            )}
+                            <span>
+                              {referralLinkCopied ? text.referrals.copied : text.referrals.copyLink}
+                            </span>
+                          </button>
+                        </div>
 
-                <div className="border-t border-[#ccece6] pt-2">
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <div className="rounded-lg border border-[#ccece6] bg-white p-2">
+                            <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#0f766e]">
+                              <Users className="h-3 w-3 shrink-0" />
+                              <span className="truncate">{text.referrals.inviteesLabel}</span>
+                            </div>
+                            <div className="font-mono-tabular text-base font-bold text-[#361c10]">
+                              {activeReferralLedger?.invitees.length ?? 0}
+                            </div>
+                            <div className="truncate text-[10px] text-[#6b4228]">
+                              {user.referredByName || text.referrals.noInviter}
+                            </div>
+                          </div>
+
+                          <div className="rounded-lg border border-[#f4ba54]/55 bg-[#fffaf0] p-2">
+                            <div className="truncate text-[10px] font-bold uppercase tracking-wide text-[#b45309]">
+                              {text.referrals.bonusTicketsLabel}
+                            </div>
+                            <div className="font-mono-tabular text-base font-bold text-[#92400e]">
+                              +{activeReferralLedger?.totalBonusTicketsEarned ?? 0}
+                            </div>
+                            <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-[#f4e0bc]">
+                              <div
+                                className="h-full rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] transition-all"
+                                style={{
+                                  width: `${Math.min(
+                                    100,
+                                    Math.round((activeReferralLedger?.pendingTicketFraction ?? 0) * 100),
+                                  )}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col justify-between gap-1.5 rounded-lg border border-[#ccece6] bg-white/80 p-2">
+                        <div>
+                          <span className="block text-[10px] font-bold uppercase tracking-wide text-[#0f766e]">
+                            {text.referrals.recentHistory}
+                          </span>
+                          {activeReferralLedger && activeReferralLedger.history.length > 0 ? (
+                            <ul className="mt-1 space-y-1 text-[10px] text-[#4f6d69]">
+                              {activeReferralLedger.history.slice(0, 2).map((entry) => (
+                                <li
+                                  key={entry.id}
+                                  className="flex items-center justify-between gap-1.5 rounded bg-[#f2fdfb] px-1.5 py-0.5"
+                                >
+                                  <span className="truncate">
+                                    {text.referrals.historyEntry
+                                      .replace('{name}', entry.inviteeName)
+                                      .replace('{earned}', String(entry.inviteeTicketsEarned))
+                                      .replace('{bonus}', entry.bonusFractionAdded.toFixed(1))}
+                                  </span>
+                                  {entry.wholeTicketsAwarded > 0 && (
+                                    <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1 text-[10px] font-bold text-[#b45309]">
+                                      +{entry.wholeTicketsAwarded}
+                                    </span>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="mt-1 text-[11px] text-[#4f6d69]">
+                              {text.referrals.noHistoryYet}
+                            </p>
+                          )}
+                        </div>
+                        <p className="text-[10px] leading-tight text-[#4f6d69]">
+                          {text.referrals.shareInfo}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => {
@@ -1900,31 +4002,41 @@ function AppContent() {
                       setPhase('playing');
                       openShopOnTab('paypal');
                     }}
-                    className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-b from-[#2563eb] to-[#1d4ed8] px-3 py-2 text-xs font-extrabold text-white shadow-xs transition-colors hover:from-[#3b82f6] hover:to-[#1e40af]"
+                    className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-b from-[#2563eb] to-[#1d4ed8] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition-colors hover:from-[#3b82f6] hover:to-[#1e40af]"
                   >
                     <Wallet className="h-3.5 w-3.5" />
                     <span>{text.paypal.openFromSettingsBtn}</span>
                   </button>
                 </div>
-              </div>
+              )}
             </div>
 
-            {/* Pie fijo */}
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#e5c290] bg-[#fff4de] px-5 py-3">
-              <button
-                type="button"
-                onClick={handleReturnToTitle}
-                className="cursor-pointer rounded-lg border border-[#dfb580] bg-[#fffcf5] px-3 py-2 text-xs font-bold text-[#6b4228] hover:bg-[#ffeed2]"
-              >
-                {text.settings.goToTitle}
-              </button>
+            {/* Pie fijo compacto */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#e5c290] bg-[#fff4de] px-4 py-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleReturnToTitle}
+                  className="cursor-pointer rounded-lg border border-[#dfb580] bg-[#fffcf5] px-3 py-1.5 text-xs font-bold text-[#6b4228] hover:bg-[#ffeed2]"
+                >
+                  {text.settings.goToTitle}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrivacyOpen(true)}
+                  className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#dfb580] bg-[#fffcf5] px-2.5 py-1.5 text-[11px] font-bold text-[#6b4228] hover:bg-[#ffeed2]"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#0d9488]" />
+                  <span>{lang === 'en' ? 'Privacy / Info' : 'Privacidad / Info'}</span>
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   setConfirmReset(false);
                   setPhase('playing');
                 }}
-                className="cursor-pointer rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-5 py-2 text-xs font-bold text-white shadow-sm hover:from-[#1ad18c] hover:to-[#058c65]"
+                className="cursor-pointer rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-5 py-1.5 text-xs font-bold text-white shadow-sm hover:from-[#1ad18c] hover:to-[#058c65]"
               >
                 {text.common.continue}
               </button>
@@ -1932,6 +4044,12 @@ function AppContent() {
           </div>
         </div>
       )}
+
+      {/* Modal de Política de Privacidad e Información accesible desde Ajustes */}
+      <PrivacyAboutModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
+
+      {/* Indicador discreto de modo offline (PWA) */}
+      <OfflineIndicator />
     </main>
   );
 }

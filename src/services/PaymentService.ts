@@ -47,7 +47,7 @@ export interface TransferConfirmationResult {
 }
 
 export const BANK_TRANSFER_INFO = {
-  beneficiary: 'Mi Pequeña Panadería Studio S.L.',
+  beneficiary: 'Miga Mía Studio S.L.',
   bankName: 'Banco Artesanal Digital',
   ibanOrClabe: 'ES76 2100 0418 4502 0005 1332',
 } as const;
@@ -58,14 +58,14 @@ export const COIN_PACKS_CATALOG: CoinPackConfig[] = [
     cashReward: 500,
     bonusTickets: 0,
     fiatPriceEur: 1.99,
-    fiatDisplay: '€1.99',
+    fiatDisplay: '$1.99',
   },
   {
     id: 'artisan_coins',
     cashReward: 1550,
     bonusTickets: 0,
     fiatPriceEur: 4.99,
-    fiatDisplay: '€4.99',
+    fiatDisplay: '$4.99',
     badge: 'popular',
   },
   {
@@ -73,14 +73,14 @@ export const COIN_PACKS_CATALOG: CoinPackConfig[] = [
     cashReward: 3800,
     bonusTickets: 0,
     fiatPriceEur: 9.99,
-    fiatDisplay: '€9.99',
+    fiatDisplay: '$9.99',
   },
   {
     id: 'imperial_coins',
     cashReward: 9200,
     bonusTickets: 0,
     fiatPriceEur: 19.99,
-    fiatDisplay: '€19.99',
+    fiatDisplay: '$19.99',
     badge: 'best_value',
   },
 ];

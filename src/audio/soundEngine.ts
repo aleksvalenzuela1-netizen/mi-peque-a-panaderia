@@ -8,66 +8,143 @@
  */
 
 import { SimSpeed } from '../types/bakery';
-
-interface ChordDef {
-  bass: number;
-  notes: number[];
-  melodyPool: number[];
-}
-
-// Progresión cálida de cafetería en Fa Mayor (Fmaj7 -> Dm9 -> Bbmaj7 -> C9sus4)
-const CAFE_PROGRESSION: ChordDef[] = [
-  {
-    bass: 174.61, // F3
-    notes: [261.63, 329.63, 349.23, 440.0], // C4, E4, F4, A4
-    melodyPool: [523.25, 587.33, 659.25, 698.46, 880.0], // C5, D5, E5, F5, A5
-  },
-  {
-    bass: 146.83, // D3
-    notes: [220.0, 261.63, 329.63, 349.23], // A3, C4, E4, F4
-    melodyPool: [440.0, 523.25, 587.33, 659.25, 698.46], // A4, C5, D5, E5, F5
-  },
-  {
-    bass: 116.54, // Bb2
-    notes: [233.08, 293.66, 349.23, 440.0], // Bb3, D4, F4, A4
-    melodyPool: [587.33, 659.25, 698.46, 783.99, 880.0], // D5, E5, F5, G5, A5
-  },
-  {
-    bass: 130.81, // C3
-    notes: [233.08, 261.63, 293.66, 392.0], // Bb3, C4, D4, G4
-    melodyPool: [523.25, 587.33, 659.25, 783.99, 659.25], // C5, D5, E5, G5, E5
-  },
-];
-
-// Patrón rítmico suave por compás (8 pasos en corcheas: -1 = silencio)
-const MELODY_PHRASES: number[][] = [
-  [2, -1, 3, 2, -1, 1, 0, -1],
-  [4, -1, 3, -1, 2, 1, -1, 2],
-  [1, 2, -1, 3, -1, 4, 2, -1],
-  [3, -1, 2, 1, 0, -1, 1, -1],
-];
+import {
+  CityMusicTheme,
+  DEFAULT_COUNTRY_MUSIC_CODE,
+  getCityMusicTheme,
+} from './cityMusicThemes';
 
 class BakerySoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
+  private musicFadeGain: GainNode | null = null;
   private musicFilter: BiquadFilterNode | null = null;
 
   private muted = false;
+  private musicMuted = false;
   private musicVolume = 0.55; // 0..1
   private sfxVolume = 0.8;    // 0..1
   private pausedDuck = false;
+  private externalMediaActive = false;
+  private sceneMode: 'title' | 'gameplay' = 'title';
   private simSpeed: SimSpeed = 1;
+  private isBackgrounded = false;
+  private lifecycleBound = false;
 
-  // Estado del secuenciador procedural de música
+  // Tema musical por ciudad/país + estado del secuenciador procedural
+  private currentCountryCode = DEFAULT_COUNTRY_MUSIC_CODE;
+  private activeTheme: CityMusicTheme = getCityMusicTheme(DEFAULT_COUNTRY_MUSIC_CODE);
+  private crossfadeTimer: number | null = null;
   private musicStarted = false;
   private schedulerTimer: number | null = null;
   private nextStepTime = 0;
   private currentStep = 0; // 0..31 (4 compases × 8 corcheas)
 
+  private bindLifecycleListeners() {
+    if (this.lifecycleBound || typeof document === 'undefined' || typeof window === 'undefined') {
+      return;
+    }
+    this.lifecycleBound = true;
+
+    const handleHidden = () => {
+      this.isBackgrounded = true;
+      this.stopScheduler();
+      if (this.crossfadeTimer !== null) {
+        window.clearTimeout(this.crossfadeTimer);
+        this.crossfadeTimer = null;
+        this.activeTheme = getCityMusicTheme(this.currentCountryCode);
+      }
+      if (this.ctx && this.masterGain) {
+        try {
+          this.masterGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.025);
+        } catch {
+          // Ignorar si el contexto ya cerró
+        }
+        if (this.ctx.state === 'running') {
+          this.ctx.suspend().catch(() => {});
+        }
+      }
+    };
+
+    const handleVisible = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      this.isBackgrounded = false;
+      if (!this.ctx) return;
+
+      const finishResume = () => {
+        if (this.isBackgrounded || !this.ctx || !this.masterGain) return;
+        const now = this.ctx.currentTime;
+        // Entrada suave al volver desde segundo plano para evitar chasquidos en bocinas móviles
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setValueAtTime(0.0001, now);
+        if (this.musicFadeGain) {
+          this.musicFadeGain.gain.cancelScheduledValues(now);
+          this.musicFadeGain.gain.setValueAtTime(1, now);
+        }
+        this.applyGainsSmooth();
+
+        if (!this.muted && !this.musicMuted && this.musicStarted && this.musicVolume > 0.001) {
+          this.nextStepTime = now + 0.08;
+          this.startScheduler();
+        }
+      };
+
+      if (!this.muted) {
+        this.ctx.resume().then(finishResume).catch(() => {});
+      }
+    };
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        handleHidden();
+      } else {
+        handleVisible();
+      }
+    });
+    window.addEventListener('pagehide', handleHidden);
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted || !document.hidden) {
+        handleVisible();
+      }
+    });
+  }
+
+  private shouldPlayMusic(): boolean {
+    return (
+      this.musicStarted &&
+      !this.muted &&
+      !this.musicMuted &&
+      !this.isBackgrounded &&
+      this.musicVolume > 0.001
+    );
+  }
+
+  private startScheduler() {
+    if (
+      this.schedulerTimer !== null ||
+      !this.shouldPlayMusic() ||
+      typeof window === 'undefined'
+    ) {
+      return;
+    }
+    this.schedulerTimer = window.setInterval(() => {
+      this.scheduleMusicAhead();
+    }, 105);
+  }
+
+  private stopScheduler() {
+    if (this.schedulerTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.schedulerTimer);
+      this.schedulerTimer = null;
+    }
+  }
+
   private ensureContext(allowWhenMuted = false): AudioContext | null {
-    if (this.muted && !allowWhenMuted) return null;
+    if ((this.muted && !allowWhenMuted) || this.isBackgrounded) return null;
+    if (typeof document !== 'undefined' && document.hidden) return null;
+    this.bindLifecycleListeners();
     if (!this.ctx && typeof window !== 'undefined') {
       const AudioCtx =
         window.AudioContext ||
@@ -78,30 +155,46 @@ class BakerySoundEngine {
         this.masterGain = this.ctx.createGain();
         this.sfxGain = this.ctx.createGain();
         this.musicGain = this.ctx.createGain();
+        this.musicFadeGain = this.ctx.createGain();
         this.musicFilter = this.ctx.createBiquadFilter();
 
         this.musicFilter.type = 'lowpass';
-        this.musicFilter.frequency.value = 1480;
-        this.musicFilter.Q.value = 0.55;
+        this.musicFilter.frequency.value = this.getEffectiveFilterHz();
+        this.musicFilter.Q.value = 0.5;
+        this.musicFadeGain.gain.value = 1;
 
         this.sfxGain.connect(this.masterGain);
-        this.musicFilter.connect(this.musicGain);
+        this.musicFilter.connect(this.musicFadeGain);
+        this.musicFadeGain.connect(this.musicGain);
         this.musicGain.connect(this.masterGain);
         this.masterGain.connect(this.ctx.destination);
 
         this.applyGainsImmediate();
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state === 'suspended' && !this.isBackgrounded) {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
 
+  private getEffectiveFilterHz(): number {
+    const base = this.activeTheme.filterHz;
+    if (this.sceneMode === 'title') {
+      return Math.max(880, Math.round(base * 0.88));
+    }
+    if (this.pausedDuck) {
+      return Math.max(920, Math.round(base * 0.92));
+    }
+    return Math.min(1480, Math.round(base * 1.08));
+  }
+
   private getEffectiveMusicGain(): number {
-    const duckMult = this.pausedDuck ? 0.34 : 1.0;
-    // Escala musical calibrada para quedar cálida y no saturar los efectos
-    return Math.max(0, Math.min(1, this.musicVolume)) * 0.24 * duckMult;
+    if (this.musicMuted || this.externalMediaActive) return 0;
+    const titleMult = this.sceneMode === 'title' ? 0.72 : 1.0;
+    const duckMult = this.sceneMode === 'title' ? 1.0 : this.pausedDuck ? 0.32 : 1.0;
+    // Escala calibrada para ambiente suave durante sesiones largas
+    return Math.max(0, Math.min(1, this.musicVolume)) * 0.22 * titleMult * duckMult;
   }
 
   private getEffectiveSfxGain(): number {
@@ -111,31 +204,73 @@ class BakerySoundEngine {
   private applyGainsImmediate() {
     if (!this.ctx || !this.masterGain || !this.sfxGain || !this.musicGain) return;
     const now = this.ctx.currentTime;
-    this.masterGain.gain.setValueAtTime(this.muted ? 0 : 1, now);
+    this.masterGain.gain.setValueAtTime(this.muted || this.isBackgrounded ? 0 : 1, now);
     this.sfxGain.gain.setValueAtTime(this.getEffectiveSfxGain(), now);
     this.musicGain.gain.setValueAtTime(this.getEffectiveMusicGain(), now);
+    if (this.musicFilter) {
+      this.musicFilter.frequency.setValueAtTime(this.getEffectiveFilterHz(), now);
+    }
   }
 
   private applyGainsSmooth() {
     if (!this.ctx || !this.masterGain || !this.sfxGain || !this.musicGain) return;
     const now = this.ctx.currentTime;
-    this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1, now, 0.04);
+    this.masterGain.gain.setTargetAtTime(this.muted || this.isBackgrounded ? 0 : 1, now, 0.04);
     this.sfxGain.gain.setTargetAtTime(this.getEffectiveSfxGain(), now, 0.04);
-    this.musicGain.gain.setTargetAtTime(this.getEffectiveMusicGain(), now, 0.2);
+    this.musicGain.gain.setTargetAtTime(this.getEffectiveMusicGain(), now, 0.26);
+    if (this.musicFilter) {
+      this.musicFilter.frequency.setTargetAtTime(this.getEffectiveFilterHz(), now, 0.28);
+    }
   }
 
   public setMuted(muted: boolean) {
     this.muted = muted;
     this.applyGainsSmooth();
+    if (muted) {
+      this.stopScheduler();
+    } else if (this.shouldPlayMusic()) {
+      const ctx = this.ensureContext(true);
+      if (ctx) {
+        this.nextStepTime = ctx.currentTime + 0.08;
+        this.startScheduler();
+      }
+    }
   }
 
   public isMuted(): boolean {
     return this.muted;
   }
 
+  public setMusicMuted(muted: boolean) {
+    this.musicMuted = muted;
+    this.applyGainsSmooth();
+    if (muted || this.musicVolume <= 0.001) {
+      this.stopScheduler();
+    } else if (this.shouldPlayMusic()) {
+      const ctx = this.ensureContext(true);
+      if (ctx) {
+        this.nextStepTime = ctx.currentTime + 0.08;
+        this.startScheduler();
+      }
+    }
+  }
+
+  public isMusicMuted(): boolean {
+    return this.musicMuted;
+  }
+
   public setMusicVolume(volume01: number) {
     this.musicVolume = Math.max(0, Math.min(1, volume01));
     this.applyGainsSmooth();
+    if (this.musicVolume <= 0.001) {
+      this.stopScheduler();
+    } else if (this.shouldPlayMusic()) {
+      const ctx = this.ensureContext(true);
+      if (ctx) {
+        this.nextStepTime = ctx.currentTime + 0.08;
+        this.startScheduler();
+      }
+    }
   }
 
   public getMusicVolume(): number {
@@ -151,54 +286,131 @@ class BakerySoundEngine {
     return this.sfxVolume;
   }
 
-  /** Adapta el volumen y el pulso suave de la música al estado de pausa y velocidad 1x/2x/3x */
+  /** Cambia el tema musical ambiental según la ciudad/país activo con transición suave */
+  public setCountryMusic(countryCode: string) {
+    const nextTheme = getCityMusicTheme(countryCode);
+    const nextCode = nextTheme.code;
+    if (nextCode === this.currentCountryCode && this.activeTheme.code === nextCode) {
+      return;
+    }
+
+    this.currentCountryCode = nextCode;
+    if (this.crossfadeTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.crossfadeTimer);
+      this.crossfadeTimer = null;
+    }
+
+    // Si la música no está sonando activamente, cambiar el tema al instante sin temporizador
+    if (
+      !this.ctx ||
+      !this.musicFadeGain ||
+      !this.shouldPlayMusic() ||
+      this.ctx.state !== 'running' ||
+      typeof window === 'undefined'
+    ) {
+      this.activeTheme = nextTheme;
+      this.currentStep = 0;
+      if (this.musicFadeGain && this.ctx) {
+        this.musicFadeGain.gain.setValueAtTime(1, this.ctx.currentTime);
+      }
+      this.applyGainsSmooth();
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    const fadeGain = this.musicFadeGain.gain;
+    fadeGain.cancelScheduledValues(now);
+    fadeGain.setValueAtTime(Math.max(0.001, fadeGain.value), now);
+    fadeGain.linearRampToValueAtTime(0.001, now + 0.42);
+
+    this.crossfadeTimer = window.setTimeout(() => {
+      this.crossfadeTimer = null;
+      if (this.currentCountryCode !== nextCode) return;
+
+      this.activeTheme = nextTheme;
+      this.currentStep = 0;
+
+      if (!this.ctx || !this.musicFadeGain) return;
+      const swapTime = this.ctx.currentTime;
+      this.nextStepTime = Math.max(this.nextStepTime, swapTime + 0.05);
+      if (this.musicFilter) {
+        this.musicFilter.frequency.setTargetAtTime(this.getEffectiveFilterHz(), swapTime, 0.25);
+      }
+      const fg = this.musicFadeGain.gain;
+      fg.cancelScheduledValues(swapTime);
+      fg.setValueAtTime(0.001, swapTime);
+      fg.linearRampToValueAtTime(1.0, swapTime + 0.7);
+    }, 430);
+  }
+
+  /** Alterna entre ambiente suave de portada (más cálido y pausado) y música activa de partida */
+  public setSceneMode(mode: 'title' | 'gameplay') {
+    if (this.sceneMode === mode) return;
+    this.sceneMode = mode;
+    this.applyGainsSmooth();
+  }
+
+  /** Adapta el volumen y el pulso suave de la música al estado de pausa/menús y velocidad 1x/2x/3x */
   public setGameplayTempo(speed: SimSpeed, isPausedOverlay: boolean) {
     this.simSpeed = speed;
     this.pausedDuck = isPausedOverlay || speed === 0;
     this.applyGainsSmooth();
   }
 
+  /** Silencia temporalmente la música ambiental cuando hay un video cinemático con audio propio */
+  public setExternalMediaActive(active: boolean) {
+    if (this.externalMediaActive === active) return;
+    this.externalMediaActive = active;
+    this.applyGainsSmooth();
+  }
+
   /**
-   * Inicia la música ambiental procedural en bucle.
-   * Debe llamarse tras una interacción directa del usuario (ej. clic en "Jugar").
+   * Inicia la música ambiental procedural en bucle (tanto en portada como en partida).
+   * Respeta el estado de silencio y las políticas de autoplay móvil.
    */
   public startMusic() {
+    if (this.isBackgrounded) return;
     const ctx = this.ensureContext(true);
     if (!ctx) return;
 
-    if (this.musicStarted) {
-      if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
-      return;
+    this.musicStarted = true;
+    if (ctx.state === 'suspended' && !this.muted) {
+      ctx.resume().catch(() => {});
     }
 
-    this.musicStarted = true;
-    this.nextStepTime = ctx.currentTime + 0.08;
-    this.currentStep = 0;
+    if (this.musicFadeGain && this.crossfadeTimer === null) {
+      this.musicFadeGain.gain.setTargetAtTime(1, ctx.currentTime, 0.28);
+    }
 
-    if (this.schedulerTimer === null && typeof window !== 'undefined') {
-      this.schedulerTimer = window.setInterval(() => {
-        this.scheduleMusicAhead();
-      }, 90);
+    if (this.schedulerTimer === null && this.shouldPlayMusic()) {
+      this.nextStepTime = ctx.currentTime + 0.08;
+      this.startScheduler();
     }
   }
 
-  private getStepDurationSeconds(): number {
-    // Tempo tranquilo en BPM que acelera ligeramente sin distorsionar el tono
-    const bpm = this.pausedDuck
-      ? 72
-      : this.simSpeed === 3
-        ? 92
-        : this.simSpeed === 2
-          ? 84
-          : 76;
-    const eighthNote = 60 / bpm / 2;
-    return eighthNote;
+  private getStepDurationSeconds(subStep?: number): number {
+    // Tempo siempre relajado y agradable para sesiones largas (sin acelerar de más en 2x/3x)
+    const baseBpm = this.activeTheme.bpm;
+    const effectiveBpm =
+      this.sceneMode === 'title'
+        ? Math.max(56, baseBpm - 2)
+        : this.pausedDuck
+          ? baseBpm
+          : this.simSpeed === 3
+            ? baseBpm + 8
+            : this.simSpeed === 2
+              ? baseBpm + 4
+              : baseBpm;
+    const eighthNote = 60 / effectiveBpm / 2;
+    if (subStep === undefined || this.activeTheme.swing <= 0) {
+      return eighthNote;
+    }
+    const sw = this.activeTheme.swing;
+    return subStep % 2 === 0 ? eighthNote * (1 + sw) : eighthNote * (1 - sw);
   }
 
   private scheduleMusicAhead() {
-    if (!this.ctx || !this.musicFilter || !this.musicStarted) return;
+    if (!this.ctx || !this.musicFilter || !this.shouldPlayMusic()) return;
     if (this.ctx.state !== 'running') return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
       this.nextStepTime = this.ctx.currentTime + 0.1;
@@ -212,8 +424,9 @@ class BakerySoundEngine {
     }
 
     while (this.nextStepTime < this.ctx.currentTime + lookahead) {
+      const subStep = this.currentStep % 8;
       this.scheduleStep(this.currentStep, this.nextStepTime);
-      this.nextStepTime += this.getStepDurationSeconds();
+      this.nextStepTime += this.getStepDurationSeconds(subStep);
       this.currentStep = (this.currentStep + 1) % 32;
     }
   }
@@ -221,40 +434,77 @@ class BakerySoundEngine {
   private scheduleStep(stepIndex: number, time: number) {
     if (!this.ctx || !this.musicFilter) return;
 
+    const theme = this.activeTheme;
     const bar = Math.floor(stepIndex / 8); // 0..3
     const subStep = stepIndex % 8;         // 0..7 (corcheas)
-    const chord = CAFE_PROGRESSION[bar];
+    const chord = theme.progression[bar % theme.progression.length];
     const stepDur = this.getStepDurationSeconds();
 
-    // 1. Acorde cálido de acompañamiento en tiempo 1 (subStep 0) y ligero rasgueo en tiempo 3 (subStep 4)
-    if (subStep === 0) {
-      // Bajo suave cálido
-      this.triggerMusicVoice(chord.bass, time, stepDur * 5.2, 0.24, 'sine');
-      // Voces del acorde tipo piano eléctrico cálido con micro-arpegio
-      chord.notes.forEach((freq, idx) => {
-        this.triggerMusicVoice(
-          freq,
-          time + idx * 0.032,
-          stepDur * 6.4,
-          0.11,
-          'triangle',
-        );
-      });
-    } else if (subStep === 4) {
-      // Re-acentuación suave en medio compás
-      this.triggerMusicVoice(chord.bass * 1.5, time, stepDur * 2.8, 0.1, 'sine');
-      this.triggerMusicVoice(chord.notes[1], time, stepDur * 3.0, 0.065, 'triangle');
-      this.triggerMusicVoice(chord.notes[2], time + 0.025, stepDur * 3.0, 0.065, 'triangle');
+    // 1. Acompañamiento suave según el patrón cultural de cada ciudad (baja polifonía para Android)
+    if (theme.pattern === 'arpeggio') {
+      if (subStep === 0) {
+        this.triggerMusicVoice(chord.bass, time, stepDur * 5.0, 0.21, 'sine');
+        chord.notes.forEach((freq, idx) => {
+          this.triggerMusicVoice(
+            freq,
+            time + idx * Math.min(0.16, stepDur * 0.42),
+            stepDur * 4.2,
+            0.085,
+            theme.chordWave,
+          );
+        });
+      } else if (subStep === 4) {
+        this.triggerMusicVoice(chord.bass * 1.5, time, stepDur * 2.5, 0.08, 'sine');
+        this.triggerMusicVoice(chord.notes[1], time, stepDur * 2.6, 0.055, theme.chordWave);
+      }
+    } else if (theme.pattern === 'bossa') {
+      if (subStep === 0) {
+        this.triggerMusicVoice(chord.bass, time, stepDur * 3.4, 0.21, 'sine');
+        this.triggerMusicVoice(chord.notes[0], time, stepDur * 2.2, 0.075, theme.chordWave);
+        this.triggerMusicVoice(chord.notes[2], time + 0.02, stepDur * 2.2, 0.068, theme.chordWave);
+      } else if (subStep === 3) {
+        this.triggerMusicVoice(chord.notes[1], time, stepDur * 2.0, 0.065, theme.chordWave);
+        this.triggerMusicVoice(chord.notes[2], time + 0.018, stepDur * 2.0, 0.06, theme.chordWave);
+      } else if (subStep === 4) {
+        this.triggerMusicVoice(chord.bass * 1.5, time, stepDur * 2.4, 0.1, 'sine');
+      } else if (subStep === 6) {
+        this.triggerMusicVoice(chord.notes[0], time, stepDur * 1.8, 0.055, theme.chordWave);
+      }
+    } else if (theme.pattern === 'waltz') {
+      if (subStep === 0) {
+        this.triggerMusicVoice(chord.bass, time, stepDur * 3.8, 0.21, 'sine');
+      } else if (subStep === 3) {
+        this.triggerMusicVoice(chord.notes[0], time, stepDur * 2.1, 0.07, theme.chordWave);
+        this.triggerMusicVoice(chord.notes[1], time + 0.02, stepDur * 2.1, 0.065, theme.chordWave);
+      } else if (subStep === 6) {
+        this.triggerMusicVoice(chord.notes[1], time, stepDur * 2.0, 0.065, theme.chordWave);
+        this.triggerMusicVoice(chord.notes[2], time + 0.02, stepDur * 2.0, 0.06, theme.chordWave);
+      }
+    } else {
+      // 'pad': ambiente envolvente espaciado
+      if (subStep === 0) {
+        this.triggerMusicVoice(chord.bass, time, stepDur * 6.5, 0.19, 'sine', 0.07);
+        chord.notes.forEach((freq, idx) => {
+          this.triggerMusicVoice(
+            freq,
+            time + idx * 0.06,
+            stepDur * 6.6,
+            0.072,
+            theme.chordWave,
+            0.085,
+          );
+        });
+      } else if (subStep === 4) {
+        this.triggerMusicVoice(chord.notes[2], time, stepDur * 3.4, 0.045, 'sine', 0.06);
+      }
     }
 
-    // 2. Melodía suave estilo cafetería sobre los acordes
-    const phrase = MELODY_PHRASES[bar];
+    // 2. Melodía suave sin armónicos agudos para sesiones largas cómodas
+    const phrase = theme.phrases[bar % theme.phrases.length];
     const noteSlot = phrase[subStep];
     if (noteSlot >= 0) {
       const freq = chord.melodyPool[noteSlot % chord.melodyPool.length];
-      this.triggerMusicVoice(freq, time, stepDur * 2.1, 0.125, 'sine');
-      // Armónico dulce muy tenue
-      this.triggerMusicVoice(freq * 2, time, stepDur * 1.1, 0.02, 'sine');
+      this.triggerMusicVoice(freq, time, stepDur * 2.3, 0.105, theme.melodyWave, 0.04);
     }
   }
 
@@ -264,24 +514,35 @@ class BakerySoundEngine {
     duration: number,
     peakGain: number,
     type: OscillatorType,
+    attackSec = 0.035,
   ) {
     if (!this.ctx || !this.musicFilter) return;
 
     const osc = this.ctx.createOscillator();
     const env = this.ctx.createGain();
+    const safeDur = Math.max(0.14, duration);
 
     osc.type = type;
     osc.frequency.setValueAtTime(freq, startTime);
 
     env.gain.setValueAtTime(0.0001, startTime);
-    env.gain.linearRampToValueAtTime(peakGain, startTime + 0.035);
-    env.gain.exponentialRampToValueAtTime(0.0001, startTime + Math.max(0.12, duration));
+    env.gain.linearRampToValueAtTime(peakGain, startTime + attackSec);
+    env.gain.exponentialRampToValueAtTime(0.0001, startTime + safeDur);
 
     osc.connect(env);
     env.connect(this.musicFilter);
 
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        env.disconnect();
+      } catch {
+        // Ignorar si ya desconectado
+      }
+    };
+
     osc.start(startTime);
-    osc.stop(startTime + duration + 0.04);
+    osc.stop(startTime + safeDur + 0.04);
   }
 
   // --- Efectos de sonido (SFX) ---
@@ -290,6 +551,54 @@ class BakerySoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain || this.sfxVolume <= 0.001) return null;
     return { ctx, dest: this.sfxGain };
+  }
+
+  /** Micro-sonido sutil de toque cálido al cambiar pestaña, idioma o abrir Ajustes */
+  public playUiTap() {
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(680, now + 0.038);
+
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.linearRampToValueAtTime(0.045, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.055);
+
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.065);
+  }
+
+  /** Acorde corto y acogedor al entrar a la panadería desde la portada */
+  public playUiStart() {
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    [523.25, 659.25, 783.99].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + i * 0.042;
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.0005, t);
+      gain.gain.linearRampToValueAtTime(0.065, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0005, t + 0.18);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.2);
+    });
   }
 
   /** Timbre metálico suave cuando sale un lote del horno */
@@ -460,6 +769,88 @@ class BakerySoundEngine {
       osc.start(t);
       osc.stop(t + 0.38);
     });
+  }
+
+  /** Destello breve ascendente al subir de nivel el multiplicador de combo */
+  public playComboUp(multiplier: number) {
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+    const pitchBoost = Math.min(1.4, 0.95 + multiplier * 0.14);
+
+    [659.25 * pitchBoost, 880 * pitchBoost].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.045;
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.085, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.22);
+    });
+  }
+
+  /** Campanilla cálida, amigable y nada estridente al iniciar la Hora Pico */
+  public playRushHourStart() {
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    const chimeFilter = ctx.createBiquadFilter();
+    chimeFilter.type = 'lowpass';
+    chimeFilter.frequency.setValueAtTime(1950, now);
+    chimeFilter.Q.value = 0.55;
+    chimeFilter.connect(dest);
+
+    const notes = [523.25, 659.25, 783.99, 987.77]; // C5 - E5 - G5 - B5 cálido
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = now + i * 0.075;
+      const isLast = i === notes.length - 1;
+      const dur = isLast ? 0.5 : 0.34;
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.0005, t);
+      gain.gain.linearRampToValueAtTime(isLast ? 0.09 : 0.075, t + 0.022);
+      gain.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+
+      osc.connect(gain);
+      gain.connect(chimeFilter);
+
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          gain.disconnect();
+          if (isLast) chimeFilter.disconnect();
+        } catch {
+          // Ignorar si ya desconectado
+        }
+      };
+
+      osc.start(t);
+      osc.stop(t + dur + 0.03);
+    });
+  }
+
+  /** Sonido de caja / monedas */
+  public playCash() {
+    this.playCashRegister();
+  }
+
+  /** Campanilla cálida para notificaciones y escenas con historia */
+  public playChime() {
+    this.playRushHourStart();
   }
 
   /**

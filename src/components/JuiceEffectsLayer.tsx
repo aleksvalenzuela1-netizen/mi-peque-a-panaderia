@@ -1,7 +1,7 @@
 /**
  * @file JuiceEffectsLayer.tsx
  * @description Capa ligera de retroalimentación visual ("juice") sin bloqueo de clics:
- * 1) Monedas doradas + etiquetas "+€" que nacen sobre la caja/modal y vuelan en curva
+ * 1) Monedas doradas + etiquetas "+$" que nacen sobre la caja/modal y vuelan en curva
  *    fluida hacia el contador de dinero en la barra superior.
  * 2) Confeti colorido y destellos dorados en canvas 2D al ganar un Duelo Culinario,
  *    subir de nivel o reclamar un premio especial.
@@ -31,6 +31,7 @@ export interface JuiceEffectsHandle {
 interface JuiceEffectsLayerProps {
   cashTargetRef: React.RefObject<HTMLElement | null>;
   onCashArrived?: () => void;
+  particlesEnabled?: boolean;
 }
 
 interface ActiveCoinFlight {
@@ -121,11 +122,11 @@ function createCoinDomNode(amount: number, kind: 'sale' | 'tip' | 'bonus'): HTML
   coin.style.color = '#633705';
   coin.style.fontSize = '10px';
   coin.style.fontWeight = '900';
-  coin.textContent = '€';
+  coin.textContent = '$';
 
   const label = document.createElement('span');
   const formatted = Number.isInteger(amount) ? amount.toFixed(0) : amount.toFixed(2);
-  label.textContent = `+€${formatted}`;
+  label.textContent = `+$${formatted}`;
 
   el.appendChild(coin);
   el.appendChild(label);
@@ -133,11 +134,13 @@ function createCoinDomNode(amount: number, kind: 'sale' | 'tip' | 'bonus'): HTML
 }
 
 export const JuiceEffectsLayer = forwardRef<JuiceEffectsHandle, JuiceEffectsLayerProps>(
-  ({ cashTargetRef, onCashArrived }, ref) => {
+  ({ cashTargetRef, onCashArrived, particlesEnabled = true }, ref) => {
     const coinLayerRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const onCashArrivedRef = useRef(onCashArrived);
     onCashArrivedRef.current = onCashArrived;
+    const particlesEnabledRef = useRef(particlesEnabled);
+    particlesEnabledRef.current = particlesEnabled;
 
     const activeCoinsRef = useRef<ActiveCoinFlight[]>([]);
     const confettiRef = useRef<ConfettiPiece[]>([]);
@@ -145,6 +148,20 @@ export const JuiceEffectsLayer = forwardRef<JuiceEffectsHandle, JuiceEffectsLaye
     const lastFrameTsRef = useRef<number>(0);
     const nextCoinIdRef = useRef<number>(1);
     const reducedMotionRef = useRef<boolean>(false);
+
+    useEffect(() => {
+      if (!particlesEnabled) {
+        activeCoinsRef.current.forEach((c) => c.el.remove());
+        activeCoinsRef.current = [];
+        confettiRef.current = [];
+        const canvas = canvasRef.current;
+        const ctx = canvas?.getContext('2d');
+        if (canvas && ctx) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+      }
+    }, [particlesEnabled]);
 
     useEffect(() => {
       if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -292,6 +309,11 @@ export const JuiceEffectsLayer = forwardRef<JuiceEffectsHandle, JuiceEffectsLaye
         }
       }
 
+      if (document.hidden) {
+        rafIdRef.current = 0;
+        return;
+      }
+
       if (coins.length > 0 || pieces.length > 0) {
         rafIdRef.current = requestAnimationFrame(runLoop);
       } else {
@@ -299,7 +321,27 @@ export const JuiceEffectsLayer = forwardRef<JuiceEffectsHandle, JuiceEffectsLaye
       }
     }, []);
 
+    useEffect(() => {
+      const onVisibilityChange = () => {
+        if (document.hidden) {
+          if (rafIdRef.current) {
+            cancelAnimationFrame(rafIdRef.current);
+            rafIdRef.current = 0;
+          }
+        } else if (
+          rafIdRef.current === 0 &&
+          (activeCoinsRef.current.length > 0 || confettiRef.current.length > 0)
+        ) {
+          lastFrameTsRef.current = performance.now();
+          rafIdRef.current = requestAnimationFrame(runLoop);
+        }
+      };
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+    }, [runLoop]);
+
     const ensureLoopRunning = useCallback(() => {
+      if (document.hidden) return;
       if (rafIdRef.current === 0) {
         lastFrameTsRef.current = performance.now();
         rafIdRef.current = requestAnimationFrame(runLoop);
@@ -311,8 +353,8 @@ export const JuiceEffectsLayer = forwardRef<JuiceEffectsHandle, JuiceEffectsLaye
         const container = coinLayerRef.current;
         if (!container || amount <= 0) return;
 
-        // Respetar movimiento reducido: solo pulso suave en contador
-        if (reducedMotionRef.current) {
+        // Respetar movimiento reducido, partículas desactivadas o app en segundo plano
+        if (reducedMotionRef.current || !particlesEnabledRef.current || document.hidden) {
           onCashArrivedRef.current?.();
           return;
         }
@@ -363,13 +405,17 @@ export const JuiceEffectsLayer = forwardRef<JuiceEffectsHandle, JuiceEffectsLaye
 
     const triggerCelebration = useCallback(
       (mode: 'victory' | 'daily' = 'victory') => {
-        if (reducedMotionRef.current) return;
+        if (reducedMotionRef.current || !particlesEnabledRef.current || document.hidden) return;
         syncCanvasSize();
 
         const w = window.innerWidth;
         const h = window.innerHeight;
         const pieces = confettiRef.current;
         const count = mode === 'victory' ? 84 : 30;
+        const MAX_CONFETTI_PIECES = 120;
+        if (pieces.length + count > MAX_CONFETTI_PIECES) {
+          pieces.splice(0, pieces.length + count - MAX_CONFETTI_PIECES);
+        }
 
         for (let i = 0; i < count; i++) {
           const isSparkle = i % 4 === 0;
