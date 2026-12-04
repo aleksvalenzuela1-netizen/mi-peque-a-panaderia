@@ -11,10 +11,11 @@
 
 import React, { useMemo, useState } from 'react';
 import {
-  BookOpen,
+  BookMarked,
   Check,
   CloudRain,
   Crown,
+  Layers,
   Lock,
   Palette,
   RefreshCw,
@@ -147,7 +148,7 @@ export const StudioV11Modal: React.FC<StudioV11ModalProps> = ({
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#f4ba54]/60 bg-gradient-to-r from-[#5a2813] via-[#753519] to-[#5a2813] px-3 py-2 text-[#fff9ef]">
           <div className="flex min-w-0 items-center gap-2">
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#ffd24c] text-[#4a1e07] shadow-xs">
-              <GoldenCrumbIcon strokeWidth={2} className="h-4 w-4" />
+              <Palette strokeWidth={2} className="h-4 w-4" />
             </div>
             <div className="min-w-0">
               <h2 className="truncate text-sm font-extrabold tracking-tight">
@@ -174,11 +175,11 @@ export const StudioV11Modal: React.FC<StudioV11ModalProps> = ({
         <div className="bakery-scroll flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[#ecd1a8] bg-[#fff4df] px-2.5 py-1.5">
           {(
             [
-              { id: 'skins', icon: Palette, labelEs: 'Skins 3D', labelEn: '3D Skins' },
+              { id: 'skins', icon: Layers, labelEs: 'Skins 3D', labelEn: '3D Skins' },
               { id: 'weather', icon: CloudRain, labelEs: 'Clima', labelEn: 'Weather' },
               {
                 id: 'secrets',
-                icon: BookOpen,
+                icon: BookMarked,
                 labelEs: `Secretas (${snapshot.unlockedSecretRecipes.length}/5)`,
                 labelEn: `Secrets (${snapshot.unlockedSecretRecipes.length}/5)`,
               },

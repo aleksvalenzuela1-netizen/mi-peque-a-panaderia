@@ -21,10 +21,15 @@ import {
   ResolutionScale,
 } from '../types/bakery';
 
+import { AdManager } from './AdManager';
+
 const SAVE_KEY_PREFIX = 'bakery_save_';
 const CITY_STATE_KEY_PREFIX = 'migamia_state_';
 const TUTORIAL_KEY_PREFIX = 'bakery_tutorial_seen_';
+const CHANGELOG_SEEN_KEY_PREFIX = 'bakery_changelog_seen_';
 const DAILY_STREAK_KEY_PREFIX = 'bakery_daily_streak_';
+const CLOUD_CANONICAL_SAVE_KEY = 'migamia_cloud_save_v1';
+const BACKUP_CODE_PREFIX = 'MIGAMIA1:';
 
 // Preferencias globales del dispositivo (se mantienen entre sesiones)
 const MUTE_STORAGE_KEY = 'boulangerie_sol_muted_v1';
@@ -33,10 +38,89 @@ const MUSIC_VOL_STORAGE_KEY = 'boulangerie_sol_music_vol_v1';
 const SFX_VOL_STORAGE_KEY = 'boulangerie_sol_sfx_vol_v1';
 const LANGUAGE_STORAGE_KEY = 'boulangerie_sol_lang_v1';
 const GRAPHICS_SETTINGS_STORAGE_KEY = 'bakery_graphics_settings_v1';
+const HUD_SCALE_STORAGE_KEY = 'bakery_hud_scale_v1';
+
+export const HUD_SCALE_MIN = 0.7;
+export const HUD_SCALE_MAX = 1.2;
+export const HUD_SCALE_STEP = 0.05;
+export const HUD_SCALE_DESKTOP_DEFAULT = 1.0;
+export const HUD_SCALE_MOBILE_DEFAULT = 0.8;
 
 const VALID_QUALITIES: ReadonlyArray<GraphicsQuality> = ['low', 'medium', 'high'];
 const VALID_RESOLUTIONS: ReadonlyArray<ResolutionScale> = [0.5, 0.75, 1.0];
 const VALID_FPS: ReadonlyArray<FpsLimit> = [30, 60];
+
+export function isCompactMobileViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = typeof window.innerWidth === 'number' ? window.innerWidth : 1280;
+  const h = typeof window.innerHeight === 'number' ? window.innerHeight : 720;
+  const mobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  return w <= 820 || h <= 520 || (mobileUa && w <= 960);
+}
+
+export function clampHudScale(scale: number): number {
+  if (!Number.isFinite(scale)) return HUD_SCALE_DESKTOP_DEFAULT;
+  const clamped = Math.max(HUD_SCALE_MIN, Math.min(HUD_SCALE_MAX, scale));
+  return Math.round(clamped * 100) / 100;
+}
+
+function getCrazyGamesDataStore(): {
+  getItem?: (key: string) => unknown;
+  setItem?: (key: string, value: string) => void;
+  removeItem?: (key: string) => void;
+} | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const w = window as unknown as {
+      CrazyGames?: {
+        SDK?: {
+          environment?: string;
+          data?: {
+            getItem?: (key: string) => unknown;
+            setItem?: (key: string, value: string) => void;
+            removeItem?: (key: string) => void;
+          };
+        };
+      };
+    };
+    const sdk = w.CrazyGames?.SDK;
+    if (!sdk) return null;
+    if (sdk.environment !== 'crazygames' && sdk.environment !== 'local') {
+      return null;
+    }
+    if (!AdManager.isCrazyGamesSDKEnabled()) return null;
+    return sdk.data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function computeChecksum(input: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+function encodeUtf8Base64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function decodeUtf8Base64(b64: string): string {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
 
 function getDefaultGraphicsSettings(): GraphicsSettings {
   if (typeof window !== 'undefined') {
@@ -65,6 +149,10 @@ export function getCityStateStorageKey(accountId: string, cityCode: string): str
 
 function getTutorialKey(accountId: string): string {
   return `${TUTORIAL_KEY_PREFIX}${accountId}`;
+}
+
+function getChangelogSeenKey(accountId: string): string {
+  return `${CHANGELOG_SEEN_KEY_PREFIX}${accountId}`;
 }
 
 function getDailyStreakKey(accountId: string): string {
@@ -264,6 +352,15 @@ function normalizeSaveData(rawObj: unknown): BakerySaveData | null {
       Array.isArray(parsed.unlockedPromoterSkins) && parsed.unlockedPromoterSkins.length > 0
         ? Array.from(new Set(['classic_flyer', ...parsed.unlockedPromoterSkins]))
         : ['classic_flyer'],
+    hudScale:
+      typeof parsed.hudScale === 'number' && Number.isFinite(parsed.hudScale)
+        ? clampHudScale(parsed.hudScale)
+        : undefined,
+    lastSeenChangelogVersion:
+      typeof parsed.lastSeenChangelogVersion === 'string' &&
+      parsed.lastSeenChangelogVersion.trim().length > 0
+        ? parsed.lastSeenChangelogVersion.trim()
+        : undefined,
   };
 }
 
@@ -277,13 +374,89 @@ function readNormalizedKey(storageKey: string): BakerySaveData | null {
   }
 }
 
-function getSaveProgressScore(data: BakerySaveData): number {
+function readCloudSaveForAccount(accountId: string): BakerySaveData | null {
+  try {
+    const store = getCrazyGamesDataStore();
+    if (!store?.getItem) return null;
+    const candidates: BakerySaveData[] = [];
+    const keys = [getSaveKey(accountId), CLOUD_CANONICAL_SAVE_KEY];
+    for (const key of keys) {
+      const raw = store.getItem(key);
+      if (typeof raw !== 'string' || !raw) continue;
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        // Verificar que el guardado canónico corresponda al mismo perfil o que no esté atado a otro perfil distinto
+        if (key === CLOUD_CANONICAL_SAVE_KEY && parsed && typeof parsed === 'object') {
+          const ownerId = (parsed as { __accountId?: string }).__accountId;
+          if (ownerId && ownerId !== accountId && accountId !== 'guest') {
+            continue;
+          }
+        }
+        const normalized = normalizeSaveData(parsed);
+        if (normalized) candidates.push(normalized);
+      } catch {
+        // Ignorar entradas corruptas
+      }
+    }
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => pickBetterSaveOrder(b, a));
+    return candidates[0];
+  } catch {
+    return null;
+  }
+}
+
+function writeCloudSaveForAccount(accountId: string, data: BakerySaveData): void {
+  try {
+    const store = getCrazyGamesDataStore();
+    if (!store?.setItem) return;
+    if (isFreshUninitializedSave(data)) return;
+
+    const existingCloud = readCloudSaveForAccount(accountId);
+    if (existingCloud && !isFreshUninitializedSave(existingCloud)) {
+      if (isSaveStrictlyHigher(existingCloud, data)) {
+        return;
+      }
+    }
+
+    const payload = JSON.stringify({
+      ...data,
+      __accountId: accountId,
+    });
+    // CrazyGames SDK.data tiene límite de tamaño por clave (~1MB); validar antes de escribir
+    if (payload.length > 900_000) return;
+    store.setItem(getSaveKey(accountId), payload);
+    store.setItem(CLOUD_CANONICAL_SAVE_KEY, payload);
+  } catch {
+    // Ignorar si el SDK no está disponible o falla cuota
+  }
+}
+
+export function getSaveProgressScore(data: BakerySaveData): number {
   return (
     (data.level ?? 1) * 100000 +
     (data.xp ?? 0) * 10 +
     (data.economy?.customersServed ?? 0) * 5 +
     (data.ownedShopItems?.length ?? 0) * 20
   );
+}
+
+function pickBetterSaveOrder(a: BakerySaveData, b: BakerySaveData): number {
+  const aFresh = isFreshUninitializedSave(a);
+  const bFresh = isFreshUninitializedSave(b);
+  if (aFresh !== bFresh) return aFresh ? -1 : 1;
+  if ((a.level ?? 1) !== (b.level ?? 1)) return (a.level ?? 1) - (b.level ?? 1);
+  const scoreDiff = getSaveProgressScore(a) - getSaveProgressScore(b);
+  if (scoreDiff !== 0) return scoreDiff;
+  return (a.lastSavedAt ?? 0) - (b.lastSavedAt ?? 0);
+}
+
+export function isSaveStrictlyHigher(candidate: BakerySaveData, baseline: BakerySaveData): boolean {
+  if (isFreshUninitializedSave(candidate)) return false;
+  if (isFreshUninitializedSave(baseline)) return true;
+  if ((candidate.level ?? 1) > (baseline.level ?? 1)) return true;
+  if ((candidate.level ?? 1) < (baseline.level ?? 1)) return false;
+  return getSaveProgressScore(candidate) > getSaveProgressScore(baseline);
 }
 
 function isFreshUninitializedSave(data: BakerySaveData): boolean {
@@ -391,6 +564,14 @@ export const saveService = {
         }
       }
 
+      // Comparar también contra la nube de CrazyGames SDK v3 si está disponible para nunca empezar en nivel 1
+      const cloudSave = readCloudSaveForAccount(accountId);
+      if (cloudSave && !isFreshUninitializedSave(cloudSave)) {
+        if (!parsed || isSaveStrictlyHigher(cloudSave, parsed)) {
+          parsed = cloudSave;
+        }
+      }
+
       if (!parsed) return null;
 
       const cityLayouts: Record<string, CityPlacementSaveState> = parsed.cityLayouts
@@ -494,9 +675,20 @@ export const saveService = {
       const normalized = normalizeSaveData(data);
       if (!normalized) return;
 
+      if (this.hasCustomHudScale()) {
+        normalized.hudScale = this.loadHudScale();
+      }
+      const seenChangelog = this.loadLastSeenChangelogVersion(accountId);
+      if (seenChangelog) {
+        normalized.lastSeenChangelogVersion = seenChangelog;
+      }
+
       const primaryKey = getSaveKey(accountId);
       const backupKey = getBackupSaveKey(accountId);
-      const existing = readNormalizedKey(primaryKey) ?? readNormalizedKey(backupKey);
+      const existing =
+        readNormalizedKey(primaryKey) ??
+        readNormalizedKey(backupKey) ??
+        readCloudSaveForAccount(accountId);
 
       if (existing) {
         const existingIsReal = !isFreshUninitializedSave(existing);
@@ -549,6 +741,7 @@ export const saveService = {
       // Mantener respaldo automático en cuanto haya progreso del jugador
       if (!isFreshUninitializedSave(normalized)) {
         localStorage.setItem(backupKey, serialized);
+        writeCloudSaveForAccount(accountId, normalized);
       }
 
       if (normalized.cityLayouts) {
@@ -561,6 +754,280 @@ export const saveService = {
     } catch {
       // Ignorar errores de cuota de almacenamiento
     }
+  },
+
+  /**
+   * Comprueba si existe una partida con mayor progreso en la nube (CrazyGames SDK v3)
+   * después de la inicialización asíncrona del SDK y la hidrata localmente sin sobrescribir progreso superior.
+   */
+  async syncFromCloud(
+    accountId: string | null,
+    currentInMemory?: BakerySaveData | null,
+  ): Promise<BakerySaveData | null> {
+    if (!accountId) return null;
+    try {
+      const enabled = await AdManager.ensureCrazyGamesInitialized();
+      if (!enabled) return null;
+      const cloudSave = readCloudSaveForAccount(accountId);
+      if (!cloudSave || isFreshUninitializedSave(cloudSave)) {
+        // Si no hay nube pero sí progreso local real, subir respaldo a nube
+        const localBest = currentInMemory ?? this.loadGame(accountId);
+        if (localBest && !isFreshUninitializedSave(localBest)) {
+          writeCloudSaveForAccount(accountId, localBest);
+        }
+        return null;
+      }
+
+      const baseline = currentInMemory ?? readNormalizedKey(getSaveKey(accountId));
+      if (!baseline || isSaveStrictlyHigher(cloudSave, baseline)) {
+        const serialized = JSON.stringify(cloudSave);
+        localStorage.setItem(getSaveKey(accountId), serialized);
+        localStorage.setItem(getBackupSaveKey(accountId), serialized);
+        if (cloudSave.cityLayouts) {
+          for (const [cityCode, cityState] of Object.entries(cloudSave.cityLayouts)) {
+            if (cityState) {
+              this.saveCityState(accountId, cityCode, cityState);
+            }
+          }
+        }
+        if (typeof cloudSave.hudScale === 'number') {
+          this.saveHudScale(cloudSave.hudScale);
+        }
+        if (typeof cloudSave.lastSeenChangelogVersion === 'string' && cloudSave.lastSeenChangelogVersion.trim()) {
+          localStorage.setItem(
+            getChangelogSeenKey(accountId),
+            cloudSave.lastSeenChangelogVersion.trim(),
+          );
+        }
+        return cloudSave;
+      }
+
+      // Si local supera a la nube, actualizar la nube sin perder progreso
+      if (baseline && !isFreshUninitializedSave(baseline) && isSaveStrictlyHigher(baseline, cloudSave)) {
+        writeCloudSaveForAccount(accountId, baseline);
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  },
+
+  hasAnySaveForAccount(accountId: string | null): boolean {
+    if (!accountId) return false;
+    const saved = this.loadGame(accountId);
+    return Boolean(saved && !isFreshUninitializedSave(saved));
+  },
+
+  isCloudSyncAvailable(): boolean {
+    return Boolean(getCrazyGamesDataStore()?.setItem);
+  },
+
+  /**
+   * Exporta un código portable compacto (Base64 + checksum) para transferir progreso entre laptop y celular.
+   */
+  exportBackupCode(accountId: string | null, currentData?: BakerySaveData | null): string | null {
+    try {
+      const source = currentData ?? (accountId ? this.loadGame(accountId) : null);
+      if (!source) return null;
+      const normalized = normalizeSaveData(source);
+      if (!normalized) return null;
+      if (this.hasCustomHudScale()) {
+        normalized.hudScale = this.loadHudScale();
+      }
+      const seenChangelog = this.loadLastSeenChangelogVersion(accountId);
+      if (seenChangelog) {
+        normalized.lastSeenChangelogVersion = seenChangelog;
+      }
+      const json = JSON.stringify(normalized);
+      const b64 = encodeUtf8Base64(json);
+      const checksum = computeChecksum(b64);
+      return `${BACKUP_CODE_PREFIX}${checksum}:${b64}`;
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * Valida e importa un código de respaldo portable en la cuenta activa (restauración intencional segura).
+   */
+  importBackupCode(
+    accountId: string | null,
+    rawCode: string,
+  ): {
+    ok: boolean;
+    data?: BakerySaveData;
+    errorCode?: 'empty' | 'invalid_format' | 'corrupted' | 'invalid_save';
+  } {
+    const cleaned = rawCode.replace(/\s+/g, '').trim();
+    if (!cleaned) {
+      return { ok: false, errorCode: 'empty' };
+    }
+    if (!cleaned.startsWith(BACKUP_CODE_PREFIX)) {
+      return { ok: false, errorCode: 'invalid_format' };
+    }
+    const rest = cleaned.slice(BACKUP_CODE_PREFIX.length);
+    const sepIdx = rest.indexOf(':');
+    if (sepIdx !== 8) {
+      return { ok: false, errorCode: 'invalid_format' };
+    }
+    const expectedChecksum = rest.slice(0, 8).toLowerCase();
+    const b64 = rest.slice(9);
+    if (!b64 || computeChecksum(b64) !== expectedChecksum) {
+      return { ok: false, errorCode: 'corrupted' };
+    }
+
+    try {
+      const json = decodeUtf8Base64(b64);
+      const parsed = JSON.parse(json) as unknown;
+      const normalized = normalizeSaveData(parsed);
+      if (!normalized) {
+        return { ok: false, errorCode: 'invalid_save' };
+      }
+
+      const targetAccount = accountId || 'guest';
+      const serialized = JSON.stringify(normalized);
+      localStorage.setItem(getSaveKey(targetAccount), serialized);
+      localStorage.setItem(getBackupSaveKey(targetAccount), serialized);
+      if (normalized.cityLayouts) {
+        for (const [cityCode, cityState] of Object.entries(normalized.cityLayouts)) {
+          if (cityState) {
+            this.saveCityState(targetAccount, cityCode, cityState);
+          }
+        }
+      }
+      writeCloudSaveForAccount(targetAccount, normalized);
+      if (typeof normalized.hudScale === 'number') {
+        this.saveHudScale(normalized.hudScale);
+      }
+      if (typeof normalized.lastSeenChangelogVersion === 'string' && normalized.lastSeenChangelogVersion.trim()) {
+        localStorage.setItem(
+          getChangelogSeenKey(targetAccount),
+          normalized.lastSeenChangelogVersion.trim(),
+        );
+      }
+
+      return { ok: true, data: normalized };
+    } catch {
+      return { ok: false, errorCode: 'corrupted' };
+    }
+  },
+
+  getDefaultHudScale(): number {
+    return isCompactMobileViewport() ? HUD_SCALE_MOBILE_DEFAULT : HUD_SCALE_DESKTOP_DEFAULT;
+  },
+
+  hasCustomHudScale(): boolean {
+    try {
+      const raw = localStorage.getItem(HUD_SCALE_STORAGE_KEY);
+      if (!raw) return false;
+      const n = Number(raw);
+      return Number.isFinite(n) && n >= HUD_SCALE_MIN && n <= HUD_SCALE_MAX;
+    } catch {
+      return false;
+    }
+  },
+
+  loadHudScale(): number {
+    try {
+      const raw = localStorage.getItem(HUD_SCALE_STORAGE_KEY);
+      if (raw !== null) {
+        const n = Number(raw);
+        if (Number.isFinite(n) && n >= HUD_SCALE_MIN && n <= HUD_SCALE_MAX) {
+          return clampHudScale(n);
+        }
+      }
+    } catch {
+      // Ignorar
+    }
+    return this.getDefaultHudScale();
+  },
+
+  saveHudScale(scale: number): number {
+    const clamped = clampHudScale(scale);
+    try {
+      localStorage.setItem(HUD_SCALE_STORAGE_KEY, String(clamped));
+      const store = getCrazyGamesDataStore();
+      store?.setItem?.(HUD_SCALE_STORAGE_KEY, String(clamped));
+    } catch {
+      // Ignorar
+    }
+    return clamped;
+  },
+
+  resetHudScale(): number {
+    try {
+      localStorage.removeItem(HUD_SCALE_STORAGE_KEY);
+      const store = getCrazyGamesDataStore();
+      store?.removeItem?.(HUD_SCALE_STORAGE_KEY);
+    } catch {
+      // Ignorar
+    }
+    return this.getDefaultHudScale();
+  },
+
+  loadLastSeenChangelogVersion(accountId: string | null): string | null {
+    const targetAccount = accountId || 'guest';
+    try {
+      const key = getChangelogSeenKey(targetAccount);
+      const localVal = localStorage.getItem(key)?.trim();
+      if (localVal) return localVal;
+
+      const rawCloudVal = getCrazyGamesDataStore()?.getItem?.(key);
+      const cloudVal = typeof rawCloudVal === 'string' ? rawCloudVal.trim() : '';
+      if (cloudVal) {
+        localStorage.setItem(key, cloudVal);
+        return cloudVal;
+      }
+
+      const saved =
+        readNormalizedKey(getSaveKey(targetAccount)) ??
+        readNormalizedKey(getBackupSaveKey(targetAccount)) ??
+        readCloudSaveForAccount(targetAccount);
+      const fromSave =
+        typeof saved?.lastSeenChangelogVersion === 'string'
+          ? saved.lastSeenChangelogVersion.trim()
+          : '';
+      if (fromSave) {
+        localStorage.setItem(key, fromSave);
+        return fromSave;
+      }
+    } catch {
+      // Ignorar errores de almacenamiento
+    }
+    return null;
+  },
+
+  saveLastSeenChangelogVersion(accountId: string | null, version: string): void {
+    const cleanVersion = version.trim();
+    if (!cleanVersion) return;
+    const targetAccount = accountId || 'guest';
+    try {
+      const key = getChangelogSeenKey(targetAccount);
+      localStorage.setItem(key, cleanVersion);
+      getCrazyGamesDataStore()?.setItem?.(key, cleanVersion);
+
+      // Reflejar de forma no destructiva en el guardado existente si ya existe progreso
+      const primaryKey = getSaveKey(targetAccount);
+      const backupKey = getBackupSaveKey(targetAccount);
+      const existingPrimary = readNormalizedKey(primaryKey);
+      if (existingPrimary && existingPrimary.lastSeenChangelogVersion !== cleanVersion) {
+        existingPrimary.lastSeenChangelogVersion = cleanVersion;
+        const serialized = JSON.stringify(existingPrimary);
+        localStorage.setItem(primaryKey, serialized);
+        if (!isFreshUninitializedSave(existingPrimary)) {
+          localStorage.setItem(backupKey, serialized);
+          writeCloudSaveForAccount(targetAccount, existingPrimary);
+        }
+      }
+    } catch {
+      // Ignorar errores de cuota
+    }
+  },
+
+  hasSeenChangelogVersion(accountId: string | null, version: string): boolean {
+    const cleanVersion = version.trim();
+    if (!cleanVersion) return true;
+    return this.loadLastSeenChangelogVersion(accountId) === cleanVersion;
   },
 
   clearSave(accountId: string | null): void {

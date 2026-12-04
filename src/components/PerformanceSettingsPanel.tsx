@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { Cpu, Gauge, Monitor, Sparkles, Sun } from 'lucide-react';
+import { Contrast, Cpu, Gauge, Monitor, WandSparkles } from 'lucide-react';
 import {
   FpsLimit,
   GRAPHICS_QUALITY_PRESETS,
@@ -123,7 +123,7 @@ export const PerformanceSettingsPanel: React.FC<PerformanceSettingsPanelProps> =
       <div className="grid grid-cols-2 gap-1.5 border-t border-[#e5c290] pt-1.5">
         <div className="flex items-center justify-between gap-1.5 rounded-lg border border-[#e7cba1] bg-[#fffdf8] px-2 py-1">
           <span className="flex min-w-0 items-center gap-1 text-[11px] font-bold text-[#361c10]">
-            <Sun className="h-3 w-3 shrink-0 text-[#ea580c]" />
+            <Contrast className="h-3 w-3 shrink-0 text-[#ea580c]" />
             <span className="truncate">{perf.shadowsLabel}</span>
           </span>
           <button
@@ -141,7 +141,7 @@ export const PerformanceSettingsPanel: React.FC<PerformanceSettingsPanelProps> =
 
         <div className="flex items-center justify-between gap-1.5 rounded-lg border border-[#e7cba1] bg-[#fffdf8] px-2 py-1">
           <span className="flex min-w-0 items-center gap-1 text-[11px] font-bold text-[#361c10]">
-            <Sparkles className="h-3 w-3 shrink-0 text-[#7c3aed]" />
+            <WandSparkles className="h-3 w-3 shrink-0 text-[#7c3aed]" />
             <span className="truncate">{perf.particlesLabel}</span>
           </span>
           <button

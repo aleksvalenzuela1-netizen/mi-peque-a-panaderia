@@ -27,7 +27,6 @@ interface ShopIllustrationProps {
 export const ShopItemIllustration: React.FC<ShopIllustrationProps> = ({
   itemId,
   category,
-  isSeating,
   className = 'w-11 h-11',
 }) => {
   const id = String(itemId);
@@ -61,182 +60,393 @@ export const ShopItemIllustration: React.FC<ShopIllustrationProps> = ({
     );
   }
 
-  // 1) MESAS Y ASIENTOS
+  // 1) MESAS Y ASIENTOS (cada modelo con su propio diseño reconocible)
   if (id === 'objCafeTable' || id.startsWith('station_table_')) {
     return (
       <svg viewBox="0 0 48 48" className={className} fill="none">
         <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
-        {/* Silla lateral de roble */}
         <path d="M9 17V36M9 27H16.5V36" stroke="#92400E" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
         <ellipse cx="13" cy="26.5" rx="4.2" ry="1.6" fill="#D97706" stroke="#78350F" strokeWidth="1.1" />
-        {/* Pedestal de hierro y base */}
         <rect x="24.8" y="23" width="2.4" height="13" fill="#44403C" />
         <ellipse cx="26" cy="36.5" rx="6.2" ry="2" fill="#292524" />
-        {/* Cubierta de mármol con aro de latón */}
         <ellipse cx="26" cy="21.5" rx="11.5" ry="4.2" fill="#F59E0B" stroke="#B45309" strokeWidth="1.2" />
         <ellipse cx="26" cy="20.8" rx="10.2" ry="3.4" fill="#FFFBEB" stroke="#E7E5E4" strokeWidth="1" />
-        {/* Florero menta con flor coral y taza de café */}
         <rect x="21.5" y="15.5" width="3.2" height="4.8" rx="1.2" fill="#2DD4BF" stroke="#0F766E" strokeWidth="1" />
         <circle cx="23.1" cy="14.2" r="2.2" fill="#FB7185" />
         <rect x="27.5" y="17.2" width="3.8" height="3.2" rx="0.9" fill="#FFFFFF" stroke="#78350F" strokeWidth="1.1" />
-        <path d="M31.3 18H32.3C33 18 33 19.8 32.3 19.8H31.3" stroke="#78350F" strokeWidth="1.1" />
       </svg>
     );
   }
 
-  if (isSeating || id.startsWith('obj') && (id.includes('Table') || id.includes('Chair') || id.includes('Bench') || id.includes('Booth') || id.includes('Stool') || id.includes('Sofa') || id.includes('Terrace'))) {
-    const isBoothOrSofa = id.includes('Booth') || id.includes('Sofa') || id.includes('Bench');
-    const isTerrace = id.includes('Terrace') || id.includes('Parasol');
-    const isHighBar = id.includes('Stool') || id.includes('Bar');
-
-    if (isTerrace) {
-      return (
-        <svg viewBox="0 0 48 48" className={className} fill="none">
-          <rect x="2" y="2" width="44" height="44" rx="11" fill="url(#terraceBg)" />
-          <defs>
-            <linearGradient id="terraceBg" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FEF3C7" />
-              <stop offset="100%" stopColor="#FDE68A" />
-            </linearGradient>
-          </defs>
-          {/* Sombrilla bistró */}
-          <path d="M10 18C14 10 34 10 38 18Z" fill="#E11D48" stroke="#881337" strokeWidth="1.4" />
-          <path d="M18 18C20 11 28 11 30 18Z" fill="#FFFBEB" />
-          <rect x="23" y="18" width="2" height="17" fill="#78350F" />
-          {/* Mesa y sillas */}
-          <ellipse cx="24" cy="28" rx="9" ry="3" fill="#D97706" stroke="#78350F" strokeWidth="1.3" />
-          <path d="M12 27V36M12 31H17V36" stroke="#78350F" strokeWidth="1.8" strokeLinecap="round" />
-          <path d="M36 27V36M36 31H31V36" stroke="#78350F" strokeWidth="1.8" strokeLinecap="round" />
-          <circle cx="22" cy="26.5" r="1.5" fill="#FFF" />
-          <circle cx="26.5" cy="26.8" r="1.5" fill="#F59E0B" />
-        </svg>
-      );
-    }
-
-    if (isBoothOrSofa) {
-      return (
-        <svg viewBox="0 0 48 48" className={className} fill="none">
-          <rect x="2" y="2" width="44" height="44" rx="11" fill="#FCE7F3" />
-          {/* Respaldo acolchado */}
-          <rect x="8" y="13" width="10" height="22" rx="4" fill="#BE185D" stroke="#831843" strokeWidth="1.4" />
-          <rect x="30" y="13" width="10" height="22" rx="4" fill="#BE185D" stroke="#831843" strokeWidth="1.4" />
-          <rect x="11" y="25" width="9" height="6" rx="2" fill="#F43F5E" stroke="#831843" strokeWidth="1.2" />
-          <rect x="28" y="25" width="9" height="6" rx="2" fill="#F43F5E" stroke="#831843" strokeWidth="1.2" />
-          {/* Mesa central */}
-          <rect x="17" y="21" width="14" height="4" rx="1.8" fill="#B45309" stroke="#78350F" strokeWidth="1.3" />
-          <rect x="22.8" y="25" width="2.4" height="11" fill="#57534E" />
-          <rect x="19" y="35" width="10" height="2" rx="1" fill="#44403C" />
-          {/* Taza y croissant */}
-          <rect x="20" y="18" width="3.2" height="3" rx="0.8" fill="#FFF" stroke="#78350F" strokeWidth="1" />
-          <path d="M25.5 20C26.5 18.2 28.5 18.2 29.5 20" stroke="#F59E0B" strokeWidth="2" strokeLinecap="round" />
-        </svg>
-      );
-    }
-
-    if (isHighBar) {
-      return (
-        <svg viewBox="0 0 48 48" className={className} fill="none">
-          <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
-          <rect x="10" y="17" width="28" height="4.5" rx="2" fill="#92400E" stroke="#451A03" strokeWidth="1.4" />
-          <rect x="14" y="21.5" width="2.5" height="15" fill="#78350F" />
-          <rect x="31.5" y="21.5" width="2.5" height="15" fill="#78350F" />
-          {/* Bancos altos */}
-          <ellipse cx="19" cy="26" rx="4" ry="1.8" fill="#D97706" stroke="#78350F" strokeWidth="1.2" />
-          <path d="M17.5 28L16.5 36M20.5 28L21.5 36M17 32H21" stroke="#44403C" strokeWidth="1.4" strokeLinecap="round" />
-          <ellipse cx="29" cy="26" rx="4" ry="1.8" fill="#D97706" stroke="#78350F" strokeWidth="1.2" />
-          <path d="M27.5 28L26.5 36M30.5 28L31.5 36M27 32H31" stroke="#44403C" strokeWidth="1.4" strokeLinecap="round" />
-        </svg>
-      );
-    }
-
-    // Mesa y sillas bistró clásica
+  if (id === 'objOakBistroTable') {
     return (
       <svg viewBox="0 0 48 48" className={className} fill="none">
-        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
-        {/* Mantel y cubierta de mesa */}
-        <ellipse cx="24" cy="23" rx="11" ry="4.2" fill="#D97706" stroke="#78350F" strokeWidth="1.4" />
-        <ellipse cx="24" cy="22.3" rx="8.5" ry="2.7" fill="#FFFBEB" />
-        <rect x="22.7" y="27" width="2.6" height="10" fill="#57534E" />
-        <ellipse cx="24" cy="37" rx="5.5" ry="1.8" fill="#44403C" />
-        {/* Sillas laterales */}
-        <path d="M10 19V35M10 28H16V35" stroke="#92400E" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M38 19V35M38 28H32V35" stroke="#92400E" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-        {/* Taza de café y platillo */}
-        <circle cx="21.5" cy="21.8" r="2" fill="#78350F" />
-        <circle cx="26.5" cy="22" r="2.2" fill="#F59E0B" />
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FFEDD5" />
+        <rect x="12" y="19" width="24" height="5" rx="2" fill="#B45309" stroke="#78350F" strokeWidth="1.4" />
+        <rect x="16" y="24" width="2.5" height="13" fill="#78350F" />
+        <rect x="29.5" y="24" width="2.5" height="13" fill="#78350F" />
+        <path d="M9 22V36M9 29H14V36" stroke="#92400E" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M39 22V36M39 29H34V36" stroke="#92400E" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <ellipse cx="24" cy="17.8" rx="4.5" ry="1.8" fill="#F59E0B" stroke="#78350F" strokeWidth="1.1" />
       </svg>
     );
   }
 
-  // 2) BARRA DE CUBIERTOS Y CONDIMENTOS (objCutleryCondimentBar)
+  if (id === 'objRoundCafeTable') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#F0FDFA" />
+        <ellipse cx="24" cy="21" rx="12" ry="4.5" fill="#F8FAFC" stroke="#0F766E" strokeWidth="1.4" />
+        <ellipse cx="24" cy="21" rx="9" ry="2.8" fill="#E2E8F0" />
+        <rect x="22.8" y="25.5" width="2.4" height="11" fill="#334155" />
+        <path d="M18 37L24 34L30 37" stroke="#334155" strokeWidth="2" strokeLinecap="round" />
+        <rect x="20" y="16.5" width="4.2" height="3.8" rx="1" fill="#FFFFFF" stroke="#B45309" strokeWidth="1.1" />
+        <circle cx="28" cy="19" r="2" fill="#F43F5E" />
+      </svg>
+    );
+  }
+
+  if (id === 'objCornerBench') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#ECFDF5" />
+        <path d="M10 14H22V25H38V34H10V14Z" fill="#0D9488" stroke="#115E59" strokeWidth="1.5" strokeLinejoin="round" />
+        <rect x="13" y="25" width="22" height="5" rx="2" fill="#2DD4BF" stroke="#0F766E" strokeWidth="1.2" />
+        <line x1="12" y1="34" x2="12" y2="39" stroke="#78350F" strokeWidth="2.4" strokeLinecap="round" />
+        <line x1="36" y1="34" x2="36" y2="39" stroke="#78350F" strokeWidth="2.4" strokeLinecap="round" />
+        <line x1="23" y1="34" x2="23" y2="39" stroke="#78350F" strokeWidth="2.4" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (id === 'objCushionedBooth' || id.includes('Booth') || id.includes('Sofa')) {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FCE7F3" />
+        <rect x="8" y="13" width="10" height="22" rx="4" fill="#BE185D" stroke="#831843" strokeWidth="1.4" />
+        <rect x="30" y="13" width="10" height="22" rx="4" fill="#BE185D" stroke="#831843" strokeWidth="1.4" />
+        <rect x="11" y="25" width="9" height="6" rx="2" fill="#F43F5E" stroke="#831843" strokeWidth="1.2" />
+        <rect x="28" y="25" width="9" height="6" rx="2" fill="#F43F5E" stroke="#831843" strokeWidth="1.2" />
+        <rect x="17" y="21" width="14" height="4" rx="1.8" fill="#B45309" stroke="#78350F" strokeWidth="1.3" />
+        <rect x="22.8" y="25" width="2.4" height="11" fill="#57534E" />
+        <rect x="19" y="35" width="10" height="2" rx="1" fill="#44403C" />
+        <rect x="20" y="18" width="3.2" height="3" rx="0.8" fill="#FFF" stroke="#78350F" strokeWidth="1" />
+        <path d="M25.5 20C26.5 18.2 28.5 18.2 29.5 20" stroke="#F59E0B" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  // 2) BARRA DE CUBIERTOS Y CONDIMENTOS
   if (id === 'objCutleryCondimentBar') {
     return (
       <svg viewBox="0 0 48 48" className={className} fill="none">
         <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
-        {/* Mueble organizador de madera */}
         <rect x="9" y="22" width="30" height="15" rx="3" fill="#B45309" stroke="#78350F" strokeWidth="1.5" />
         <rect x="11" y="25" width="12" height="9" rx="1.5" fill="#92400E" stroke="#451A03" strokeWidth="1" />
         <rect x="25" y="25" width="12" height="9" rx="1.5" fill="#92400E" stroke="#451A03" strokeWidth="1" />
-        {/* Cubiertos y servilletero */}
         <rect x="12" y="14" width="6" height="8" rx="1.2" fill="#FFFBEB" stroke="#D97706" strokeWidth="1.2" />
         <path d="M22 13V22M20.5 13V16.5M23.5 13V16.5" stroke="#64748B" strokeWidth="1.4" strokeLinecap="round" />
         <ellipse cx="28" cy="15" rx="2" ry="2.6" fill="#94A3B8" stroke="#475569" strokeWidth="1.2" />
         <path d="M28 17.6V22" stroke="#475569" strokeWidth="1.4" strokeLinecap="round" />
-        {/* Frascos de canela/azúcar */}
         <rect x="32" y="15" width="4.5" height="7" rx="1.2" fill="#EF4444" stroke="#991B1B" strokeWidth="1.1" />
         <rect x="32.5" y="13.5" width="3.5" height="2" rx="0.6" fill="#E2E8F0" />
       </svg>
     );
   }
 
-  // 3) MÁQUINA DE CAFETERÍA / ESPRESSO (machEspressoBarista)
-  if (id === 'machEspressoBarista' || id.includes('Espresso') || id.includes('Coffee')) {
+  // 3) OBJETOS Y HERRAMIENTAS ÚTILES (cada herramienta con su propio ícono)
+  if (id === 'objTrayOrganizer') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#F1F5F9" />
+        <rect x="13" y="9" width="22" height="30" rx="2.5" stroke="#475569" strokeWidth="2" />
+        <line x1="15" y1="15" x2="33" y2="15" stroke="#D97706" strokeWidth="2.4" strokeLinecap="round" />
+        <line x1="15" y1="21" x2="33" y2="21" stroke="#D97706" strokeWidth="2.4" strokeLinecap="round" />
+        <line x1="15" y1="27" x2="33" y2="27" stroke="#D97706" strokeWidth="2.4" strokeLinecap="round" />
+        <line x1="15" y1="33" x2="33" y2="33" stroke="#D97706" strokeWidth="2.4" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (id === 'objSpiceCrateRack') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF2F2" />
+        <rect x="10" y="12" width="28" height="25" rx="3" fill="#B45309" stroke="#78350F" strokeWidth="1.5" />
+        <line x1="10" y1="24" x2="38" y2="24" stroke="#78350F" strokeWidth="1.5" />
+        <rect x="14" y="15" width="5" height="7" rx="1.2" fill="#EF4444" />
+        <rect x="21.5" y="15" width="5" height="7" rx="1.2" fill="#F59E0B" />
+        <rect x="29" y="15" width="5" height="7" rx="1.2" fill="#10B981" />
+        <rect x="14" y="27" width="8" height="7" rx="1.2" fill="#FDE68A" stroke="#92400E" strokeWidth="1" />
+        <rect x="26" y="27" width="8" height="7" rx="1.2" fill="#FDBA74" stroke="#92400E" strokeWidth="1" />
+      </svg>
+    );
+  }
+
+  if (id === 'toolPrecisionScale' || id.includes('Scale')) {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#ECFDF5" />
+        <ellipse cx="24" cy="14" rx="10" ry="2.8" fill="#FBBF24" stroke="#92400E" strokeWidth="1.4" />
+        <rect x="22" y="16.5" width="4" height="4" fill="#92400E" />
+        <path d="M14 36L17 20H31L34 36H14Z" fill="#059669" stroke="#064E3B" strokeWidth="1.5" />
+        <circle cx="24" cy="28" r="5" fill="#FFFBEB" stroke="#78350F" strokeWidth="1.3" />
+        <path d="M24 28L26.5 25.5" stroke="#DC2626" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (id === 'toolThermalPeels') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FFEDD5" />
+        <rect x="11" y="11" width="13" height="12" rx="3" fill="#D97706" stroke="#78350F" strokeWidth="1.4" />
+        <rect x="16" y="23" width="3" height="15" rx="1" fill="#92400E" />
+        <rect x="25" y="13" width="12" height="10" rx="2.5" fill="#F59E0B" stroke="#78350F" strokeWidth="1.4" />
+        <rect x="29.5" y="23" width="3" height="15" rx="1" fill="#B45309" />
+      </svg>
+    );
+  }
+
+  if (id === 'toolFlourSieve') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEFCE8" />
+        <ellipse cx="24" cy="20" rx="12" ry="4.5" fill="#EAB308" stroke="#854D0E" strokeWidth="1.5" />
+        <path d="M12 20V27C12 29.8 17.4 32 24 32C30.6 32 36 29.8 36 27V20" fill="#CA8A04" stroke="#854D0E" strokeWidth="1.5" />
+        <circle cx="19" cy="36" r="1.3" fill="#D97706" />
+        <circle cx="24" cy="37.5" r="1.3" fill="#D97706" />
+        <circle cx="29" cy="36" r="1.3" fill="#D97706" />
+      </svg>
+    );
+  }
+
+  if (id === 'objWickerBreadShelf') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
+        <rect x="11" y="9" width="26" height="30" rx="2.5" fill="#FFFBEB" stroke="#92400E" strokeWidth="1.6" />
+        <line x1="11" y1="19" x2="37" y2="19" stroke="#92400E" strokeWidth="1.5" />
+        <line x1="11" y1="29" x2="37" y2="29" stroke="#92400E" strokeWidth="1.5" />
+        <ellipse cx="19" cy="15.5" rx="4" ry="2.2" fill="#D97706" />
+        <ellipse cx="29" cy="15.5" rx="4" ry="2.2" fill="#F59E0B" />
+        <ellipse cx="24" cy="25.5" rx="6.5" ry="2.4" fill="#B45309" />
+        <rect x="15" y="32" width="18" height="4.5" rx="1.5" fill="#D97706" />
+      </svg>
+    );
+  }
+
+  if (id === 'objFlourBinCart') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#EFF6FF" />
+        <path d="M12 15H36L33 32H15L12 15Z" fill="#E2E8F0" stroke="#475569" strokeWidth="1.5" />
+        <path d="M13 15C16 11 32 11 35 15" fill="#FFFBEB" stroke="#D97706" strokeWidth="1.4" />
+        <circle cx="17" cy="36" r="3" fill="#334155" />
+        <circle cx="31" cy="36" r="3" fill="#334155" />
+      </svg>
+    );
+  }
+
+  if (id === 'toolArtisanMolds') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FFF7ED" />
+        <circle cx="24" cy="24" r="11" fill="#EA580C" stroke="#9A3412" strokeWidth="1.6" />
+        <circle cx="24" cy="24" r="5" fill="#FFF7ED" stroke="#9A3412" strokeWidth="1.4" />
+        <path d="M24 13V19M24 29V35M13 24H19M29 24H35" stroke="#FDBA74" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (id === 'objPackagingStation') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FDF2F8" />
+        <rect x="9" y="25" width="30" height="12" rx="2.5" fill="#B45309" stroke="#78350F" strokeWidth="1.4" />
+        <rect x="13" y="14" width="12" height="11" rx="2" fill="#FBCFE8" stroke="#BE185D" strokeWidth="1.4" />
+        <path d="M19 14V25M13 19.5H25" stroke="#EC4899" strokeWidth="1.5" />
+        <rect x="28" y="16" width="8" height="9" rx="1.5" fill="#FDE68A" stroke="#B45309" strokeWidth="1.3" />
+      </svg>
+    );
+  }
+
+  // 4) MÁQUINAS (cada equipo industrial con su propia silueta)
+  if (id === 'machEspressoBarista' || id.includes('Espresso')) {
     return (
       <svg viewBox="0 0 48 48" className={className} fill="none">
         <rect x="2" y="2" width="44" height="44" rx="11" fill="#FDE68A" />
-        {/* Cuerpo metálico y cobre de cafetera espresso */}
         <rect x="10" y="12" width="28" height="25" rx="4" fill="#B45309" stroke="#451A03" strokeWidth="1.6" />
         <rect x="12" y="14" width="24" height="6" rx="2" fill="#E2E8F0" stroke="#475569" strokeWidth="1.2" />
-        {/* Manómetros */}
         <circle cx="18" cy="17" r="2" fill="#FFF" stroke="#1E293B" strokeWidth="1" />
         <circle cx="24" cy="17" r="2" fill="#EF4444" />
         <circle cx="30" cy="17" r="2" fill="#10B981" />
-        {/* Grupos de extracción y portafiltros */}
         <rect x="14" y="21.5" width="20" height="11" rx="1.5" fill="#1E293B" />
-        <rect x="17" y="22.5" width="4" height="3" rx="0.8" fill="#94A3B8" />
-        <rect x="27" y="22.5" width="4" height="3" rx="0.8" fill="#94A3B8" />
-        {/* Tazas con espuma crema */}
         <rect x="16.5" y="27.5" width="5" height="4.2" rx="1" fill="#FFF" stroke="#D97706" strokeWidth="1" />
         <rect x="26.5" y="27.5" width="5" height="4.2" rx="1" fill="#FFF" stroke="#D97706" strokeWidth="1" />
-        {/* Vapor */}
         <path d="M19 9C18 7.5 20 6.5 19 5M29 9C28 7.5 30 6.5 29 5" stroke="#78350F" strokeWidth="1.3" strokeLinecap="round" />
       </svg>
     );
   }
 
-  // 4) HORNOS Y MÁQUINAS DE HORNEADO
-  if (id.includes('Oven') || id === 'rewardGoldenOven') {
-    const isGolden = id === 'rewardGoldenOven' || id.includes('Rotary');
+  if (id === 'machChilledJuiceDispenser') {
     return (
       <svg viewBox="0 0 48 48" className={className} fill="none">
-        <rect x="2" y="2" width="44" height="44" rx="11" fill={isGolden ? '#FEF08A' : '#FFEDD5'} />
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#ECFEFF" />
+        <rect x="11" y="10" width="11" height="18" rx="3" fill="#FB923C" stroke="#C2410C" strokeWidth="1.4" />
+        <rect x="26" y="10" width="11" height="18" rx="3" fill="#4ADE80" stroke="#15803D" strokeWidth="1.4" />
+        <rect x="9" y="28" width="30" height="9" rx="2.5" fill="#334155" stroke="#0F172A" strokeWidth="1.4" />
+        <rect x="15" y="31" width="3" height="3" fill="#E2E8F0" />
+        <rect x="30" y="31" width="3" height="3" fill="#E2E8F0" />
+      </svg>
+    );
+  }
+
+  if (id === 'machGrainMill') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
+        <path d="M14 9H34L29 20H19L14 9Z" fill="#D97706" stroke="#78350F" strokeWidth="1.5" />
+        <rect x="15" y="20" width="18" height="16" rx="3" fill="#92400E" stroke="#451A03" strokeWidth="1.5" />
+        <circle cx="24" cy="28" r="4" fill="#FDE68A" stroke="#78350F" strokeWidth="1.2" />
+      </svg>
+    );
+  }
+
+  if (id === 'machBreadSlicer') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#F1F5F9" />
+        <rect x="10" y="17" width="28" height="18" rx="3" fill="#CBD5E1" stroke="#334155" strokeWidth="1.5" />
+        <line x1="16" y1="12" x2="16" y2="28" stroke="#0F172A" strokeWidth="1.6" />
+        <line x1="21" y1="12" x2="21" y2="28" stroke="#0F172A" strokeWidth="1.6" />
+        <line x1="26" y1="12" x2="26" y2="28" stroke="#0F172A" strokeWidth="1.6" />
+        <line x1="31" y1="12" x2="31" y2="28" stroke="#0F172A" strokeWidth="1.6" />
+        <rect x="14" y="29" width="20" height="4" rx="1.5" fill="#F59E0B" />
+      </svg>
+    );
+  }
+
+  if (id === 'machCreamWhipper') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FCE7F3" />
+        <rect x="16" y="16" width="16" height="21" rx="4" fill="#F472B6" stroke="#9D174D" strokeWidth="1.5" />
+        <path d="M18 16C18 11 30 11 30 16" fill="#FFFFFF" stroke="#9D174D" strokeWidth="1.4" />
+        <path d="M32 20H37V25" stroke="#475569" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+
+  if (id === 'machGlazeWarmer') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
+        <rect x="10" y="18" width="28" height="17" rx="3.5" fill="#64748B" stroke="#1E293B" strokeWidth="1.5" />
+        <ellipse cx="19" cy="18" rx="6" ry="2.8" fill="#78350F" />
+        <ellipse cx="30" cy="18" rx="6" ry="2.8" fill="#EC4899" />
+        <circle cx="17" cy="29" r="2" fill="#EF4444" />
+        <circle cx="24" cy="29" r="2" fill="#FACC15" />
+      </svg>
+    );
+  }
+
+  if (id === 'machFermentationProofer') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#E0F2FE" />
+        <rect x="12" y="8" width="24" height="32" rx="3" fill="#38BDF8" stroke="#0369A1" strokeWidth="1.6" />
+        <rect x="15" y="13" width="18" height="22" rx="1.5" fill="#FFFBEB" stroke="#0284C7" strokeWidth="1.2" />
+        <ellipse cx="24" cy="19" rx="5.5" ry="2.2" fill="#F59E0B" />
+        <ellipse cx="24" cy="26" rx="6" ry="2.4" fill="#D97706" />
+        <ellipse cx="24" cy="32" rx="5.5" ry="2" fill="#FBBF24" />
+      </svg>
+    );
+  }
+
+  if (id === 'machCocoaRoaster') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
+        <circle cx="24" cy="25" r="10" fill="#78350F" stroke="#451A03" strokeWidth="1.6" />
+        <circle cx="24" cy="25" r="5" fill="#D97706" />
+        <path d="M18 10H30L27 16H21L18 10Z" fill="#B45309" stroke="#451A03" strokeWidth="1.3" />
+      </svg>
+    );
+  }
+
+  if (id === 'machCupcakeDepositor') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FAF5FF" />
+        <path d="M13 10H35L30 22H18L13 10Z" fill="#9333EA" stroke="#581C87" strokeWidth="1.5" />
+        <rect x="21" y="22" width="6" height="5" fill="#64748B" />
+        <path d="M15 35H33L31 38H17L15 35Z" fill="#D97706" />
+        <circle cx="24" cy="31.5" r="3" fill="#F472B6" />
+      </svg>
+    );
+  }
+
+  if (id === 'machPastryRollerMini' || id === 'machineDoughSheeter') {
+    const isIndustrial = id === 'machineDoughSheeter';
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill={isIndustrial ? '#DBEAFE' : '#ECFDF5'} />
+        <rect x="8" y="25" width="32" height="5" rx="2" fill={isIndustrial ? '#1D4ED8' : '#0D9488'} stroke="#0F172A" strokeWidth="1.4" />
+        <rect x="17" y="14" width="14" height="11" rx="2.5" fill="#CBD5E1" stroke="#334155" strokeWidth="1.4" />
+        <rect x="11" y="22" width="26" height="3" rx="1" fill="#FDE68A" />
+        <line x1="13" y1="30" x2="13" y2="38" stroke="#475569" strokeWidth="2.4" strokeLinecap="round" />
+        <line x1="35" y1="30" x2="35" y2="38" stroke="#475569" strokeWidth="2.4" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (id === 'machineCoolingRack') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#F8FAFC" />
+        <rect x="13" y="8" width="22" height="29" rx="2" stroke="#475569" strokeWidth="1.8" />
+        <line x1="13" y1="15" x2="35" y2="15" stroke="#94A3B8" strokeWidth="1.5" />
+        <line x1="13" y1="22" x2="35" y2="22" stroke="#94A3B8" strokeWidth="1.5" />
+        <line x1="13" y1="29" x2="35" y2="29" stroke="#94A3B8" strokeWidth="1.5" />
+        <circle cx="16" cy="39" r="2" fill="#334155" />
+        <circle cx="32" cy="39" r="2" fill="#334155" />
+      </svg>
+    );
+  }
+
+  if (id === 'machColdBlastChiller' || id === 'machColdGelatoDisplay') {
+    const isChiller = id === 'machColdBlastChiller';
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#E0F2FE" />
+        <rect x="11" y="10" width="26" height="28" rx="3.5" fill={isChiller ? '#0284C7' : '#38BDF8'} stroke="#0C4A6E" strokeWidth="1.5" />
+        <path d="M24 16V32M16 24H32M18.5 18.5L29.5 29.5M29.5 18.5L18.5 29.5" stroke="#E0F2FE" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  // HORNOS (distinguiendo Artesanal, Piedra, Convección y Rotativo/Dorado)
+  if (id.includes('Oven') || id === 'rewardGoldenOven') {
+    const isGolden = id === 'rewardGoldenOven' || id === 'machSteamRotaryOven';
+    const isStone = id === 'machStoneDeckOven';
+    const isConvection = id === 'machineConvectionOven';
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill={isGolden ? '#FEF08A' : isStone ? '#FFEDD5' : isConvection ? '#E2E8F0' : '#FEE2E2'} />
         <rect
           x="10"
           y="11"
           width="28"
           height="26"
           rx="4"
-          fill={isGolden ? '#D97706' : '#334155'}
+          fill={isGolden ? '#D97706' : isStone ? '#9A3412' : isConvection ? '#475569' : '#334155'}
           stroke={isGolden ? '#78350F' : '#0F172A'}
           strokeWidth="1.6"
         />
-        {/* Chimenea */}
         <rect x="21" y="6" width="6" height="5" rx="1" fill="#64748B" stroke="#1E293B" strokeWidth="1.2" />
-        {/* Ventana con resplandor cálido */}
-        <rect x="14" y="16" width="20" height="12" rx="2.5" fill="#F97316" stroke="#FDE047" strokeWidth="1.4" />
-        {/* Pan horneándose dentro */}
+        <rect x="14" y="16" width="20" height="12" rx="2.5" fill={isConvection ? '#38BDF8' : '#F97316'} stroke="#FDE047" strokeWidth="1.4" />
         <path d="M18 25C19 21 29 21 30 25Z" fill="#FDE047" stroke="#92400E" strokeWidth="1.2" />
-        {/* Controles inferiores */}
         <circle cx="17" cy="32.5" r="1.8" fill="#FDE047" />
         <circle cx="24" cy="32.5" r="1.8" fill="#38BDF8" />
         <circle cx="31" cy="32.5" r="1.8" fill="#4ADE80" />
@@ -244,103 +454,141 @@ export const ShopItemIllustration: React.FC<ShopIllustrationProps> = ({
     );
   }
 
-  // 5) VITRINAS, ISLAS Y EXHIBIDORES
-  if (id.includes('Display') || id.includes('Showcase') || id.includes('Island') || id.includes('Gelato') || id.includes('Rack') || id.includes('Chiller')) {
+  // VITRINAS E ISLAS (distinguiendo Isla Central, Vitrina de Cristal y Vitrina Artesanal)
+  if (id === 'objPastryDisplayIsland' || id === 'objGlassPastryCase' || id.includes('Display')) {
+    const isIsland = id === 'objPastryDisplayIsland';
+    const isGlassCase = id === 'objGlassPastryCase';
     return (
       <svg viewBox="0 0 48 48" className={className} fill="none">
-        <rect x="2" y="2" width="44" height="44" rx="11" fill="#E0F2FE" />
-        {/* Vitrina de cristal curvado */}
-        <path d="M9 26V16C9 13.5 11 12 13.5 12H34.5C37 12 39 13.5 39 16V26H9Z" fill="#BAE6FD" stroke="#0284C7" strokeWidth="1.5" />
-        <line x1="11" y1="20" x2="37" y2="20" stroke="#0284C7" strokeWidth="1.2" />
-        {/* Panes y pasteles en exhibición */}
+        <rect x="2" y="2" width="44" height="44" rx="11" fill={isIsland ? '#FDF4FF' : isGlassCase ? '#ECFEFF' : '#E0F2FE'} />
+        <path d="M9 26V16C9 13.5 11 12 13.5 12H34.5C37 12 39 13.5 39 16V26H9Z" fill={isIsland ? '#F5D0FE' : '#BAE6FD'} stroke={isIsland ? '#A21CAF' : '#0284C7'} strokeWidth="1.5" />
+        <line x1="11" y1="20" x2="37" y2="20" stroke={isIsland ? '#A21CAF' : '#0284C7'} strokeWidth="1.2" />
         <ellipse cx="17" cy="18" rx="3.2" ry="1.8" fill="#F59E0B" stroke="#92400E" strokeWidth="1" />
         <ellipse cx="24" cy="18" rx="3.2" ry="1.8" fill="#EC4899" stroke="#9D174D" strokeWidth="1" />
         <ellipse cx="31" cy="18" rx="3.2" ry="1.8" fill="#D97706" stroke="#78350F" strokeWidth="1" />
-        <ellipse cx="20" cy="24" rx="3.5" ry="1.8" fill="#FBBF24" stroke="#92400E" strokeWidth="1" />
-        <ellipse cx="28" cy="24" rx="3.5" ry="1.8" fill="#A855F7" stroke="#6B21A8" strokeWidth="1" />
-        {/* Base de madera */}
-        <rect x="8" y="26" width="32" height="10" rx="2.5" fill="#B45309" stroke="#78350F" strokeWidth="1.5" />
+        <rect x="8" y="26" width="32" height="10" rx="2.5" fill={isGlassCase ? '#475569' : '#B45309'} stroke="#1E293B" strokeWidth="1.4" />
       </svg>
     );
   }
 
-  // 6) MÁQUINAS DE AMASADO, MOLINO, REBANADORA, JUGOS, TOSTADOR
-  if (category === 'machines' || id.startsWith('mach')) {
+  // BATIDORAS / AMASADORAS (distinguiendo Planetaria vs Espiral Industrial)
+  if (id === 'machPlanetaryBeatMixer' || id === 'machineDoughMixer' || category === 'machines' || id.startsWith('mach')) {
+    const isSpiral = id === 'machineDoughMixer';
     return (
       <svg viewBox="0 0 48 48" className={className} fill="none">
-        <rect x="2" y="2" width="44" height="44" rx="11" fill="#F1F5F9" />
-        {/* Cabezal de batidora industrial */}
-        <path d="M14 14H31C34 14 36 16 36 19V22H18V33H34V37H12V16C12 14.8 12.8 14 14 14Z" fill="#0284C7" stroke="#0C4A6E" strokeWidth="1.5" />
-        {/* Bowl de acero inoxidable */}
+        <rect x="2" y="2" width="44" height="44" rx="11" fill={isSpiral ? '#EFF6FF' : '#FEF2F2'} />
+        <path d="M14 14H31C34 14 36 16 36 19V22H18V33H34V37H12V16C12 14.8 12.8 14 14 14Z" fill={isSpiral ? '#0284C7' : '#DC2626'} stroke={isSpiral ? '#0C4A6E' : '#7F1D1D'} strokeWidth="1.5" />
         <path d="M20 25H34L32 34C31.5 35.5 29.5 36.5 27 36.5C24.5 36.5 22.5 35.5 22 34L20 25Z" fill="#CBD5E1" stroke="#475569" strokeWidth="1.4" />
-        {/* Batidor */}
         <line x1="27" y1="22" x2="27" y2="27" stroke="#334155" strokeWidth="1.8" />
         <circle cx="17" cy="18" r="2" fill="#FACC15" stroke="#713F12" strokeWidth="1" />
       </svg>
     );
   }
 
-  // 7) OBJETOS Y HERRAMIENTAS ÚTILES (Báscula, Pala, Tamiz, Moldes, Atril, Estación Empaque)
-  if (category === 'objects' || id.startsWith('obj')) {
-    if (id.includes('Scale')) {
-      return (
-        <svg viewBox="0 0 48 48" className={className} fill="none">
-          <rect x="2" y="2" width="44" height="44" rx="11" fill="#ECFDF5" />
-          <ellipse cx="24" cy="14" rx="10" ry="2.8" fill="#FBBF24" stroke="#92400E" strokeWidth="1.4" />
-          <rect x="22" y="16.5" width="4" height="4" fill="#92400E" />
-          <path d="M14 36L17 20H31L34 36H14Z" fill="#059669" stroke="#064E3B" strokeWidth="1.5" />
-          <circle cx="24" cy="28" r="5" fill="#FFFBEB" stroke="#78350F" strokeWidth="1.3" />
-          <path d="M24 28L26.5 25.5" stroke="#DC2626" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
-      );
-    }
-    if (id.includes('Menu') || id.includes('Podium')) {
-      return (
-        <svg viewBox="0 0 48 48" className={className} fill="none">
-          <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
-          <rect x="13" y="10" width="22" height="16" rx="2.5" fill="#1E293B" stroke="#B45309" strokeWidth="2" />
-          <line x1="17" y1="15" x2="27" y2="15" stroke="#FDE047" strokeWidth="1.6" strokeLinecap="round" />
-          <line x1="17" y1="19" x2="31" y2="19" stroke="#F8FAFC" strokeWidth="1.3" strokeLinecap="round" />
-          <line x1="17" y1="22.5" x2="29" y2="22.5" stroke="#F8FAFC" strokeWidth="1.3" strokeLinecap="round" />
-          <rect x="22.5" y="26" width="3" height="11" fill="#78350F" />
-          <rect x="17" y="36" width="14" height="3" rx="1.5" fill="#92400E" />
-        </svg>
-      );
-    }
-    // Herramientas artesanales (pala de madera, rodillo, moldes y saco de harina)
+  // 5) ADORNOS 3D (cada adorno con su propio motivo visual)
+  if (id === 'ornLavenderPlanterBox' || id === 'ornAromaticFlowerPlanter' || id === 'ornamentDeluxePlanters') {
+    const isLavender = id === 'ornLavenderPlanterBox';
+    const isDeluxe = id === 'ornamentDeluxePlanters';
     return (
       <svg viewBox="0 0 48 48" className={className} fill="none">
-        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FFFBEB" />
-        {/* Pala de hornear y rodillo cruzados */}
-        <rect x="12" y="13" width="14" height="12" rx="3" fill="#D97706" stroke="#78350F" strokeWidth="1.4" />
-        <rect x="17.5" y="25" width="3" height="13" rx="1" fill="#92400E" />
-        {/* Moldes y batidor */}
-        <circle cx="31" cy="27" r="7" fill="#F59E0B" stroke="#78350F" strokeWidth="1.4" />
-        <circle cx="31" cy="27" r="3.5" fill="#FEF3C7" stroke="#92400E" strokeWidth="1" />
-        <path d="M27 14L35 20" stroke="#64748B" strokeWidth="2.2" strokeLinecap="round" />
+        <rect x="2" y="2" width="44" height="44" rx="11" fill={isLavender ? '#F3E8FF' : '#ECFDF5'} />
+        <rect x="10" y="25" width="28" height="12" rx="3" fill={isDeluxe ? '#92400E' : '#D97706'} stroke="#78350F" strokeWidth="1.5" />
+        <circle cx="17" cy="18" r="5" fill={isLavender ? '#9333EA' : '#10B981'} />
+        <circle cx="24" cy="15" r="5.5" fill={isLavender ? '#A855F7' : '#F43F5E'} />
+        <circle cx="31" cy="18" r="5" fill={isLavender ? '#7E22CE' : '#F59E0B'} />
       </svg>
     );
   }
 
-  // 8) ADORNOS Y RECOMPENSAS VIP
-  if (id.includes('Plant') || id.includes('Olive') || id.includes('Wheat') || id.includes('Planter')) {
+  if (id === 'ornTerracottaOlivePot' || id === 'ornHangingHerbRack') {
     return (
       <svg viewBox="0 0 48 48" className={className} fill="none">
         <rect x="2" y="2" width="44" height="44" rx="11" fill="#ECFDF5" />
-        {/* Maceta terracota */}
         <path d="M16 27H32L29.5 38H18.5L16 27Z" fill="#EA580C" stroke="#9A3412" strokeWidth="1.5" />
         <rect x="14.5" y="24" width="19" height="3.5" rx="1.2" fill="#C2410C" stroke="#7C2D12" strokeWidth="1.2" />
-        {/* Follaje botánico y flores */}
         <circle cx="24" cy="15" r="6.5" fill="#10B981" stroke="#065F46" strokeWidth="1.4" />
         <circle cx="18.5" cy="19" r="4.8" fill="#059669" stroke="#065F46" strokeWidth="1.2" />
         <circle cx="29.5" cy="19" r="4.8" fill="#34D399" stroke="#065F46" strokeWidth="1.2" />
-        <circle cx="22" cy="14" r="1.6" fill="#FDE047" />
-        <circle cx="27" cy="17" r="1.6" fill="#F43F5E" />
       </svg>
     );
   }
 
-  if (id.includes('Lamp') || id.includes('Lantern') || id.includes('Neon')) {
+  if (id === 'ornWovenBreadBaskets' || id === 'ornGoldenWheatSheaf') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEFCE8" />
+        <path d="M18 36L24 11L30 36" stroke="#CA8A04" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        <ellipse cx="24" cy="16" rx="4.5" ry="2.2" fill="#FACC15" />
+        <ellipse cx="21" cy="22" rx="4" ry="2" fill="#EAB308" />
+        <ellipse cx="27" cy="22" rx="4" ry="2" fill="#EAB308" />
+        <rect x="17" y="28" width="14" height="4" rx="1.5" fill="#DC2626" />
+      </svg>
+    );
+  }
+
+  if (id === 'ornamentChalkEasel' || id === 'ornMenuChalkboard') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
+        <rect x="13" y="10" width="22" height="17" rx="2.5" fill="#1E293B" stroke="#B45309" strokeWidth="2" />
+        <line x1="17" y1="15" x2="27" y2="15" stroke="#FDE047" strokeWidth="1.6" strokeLinecap="round" />
+        <line x1="17" y1="19" x2="31" y2="19" stroke="#F8FAFC" strokeWidth="1.3" strokeLinecap="round" />
+        <line x1="17" y1="23" x2="29" y2="23" stroke="#F8FAFC" strokeWidth="1.3" strokeLinecap="round" />
+        <path d="M17 27L13 38M31 27L35 38" stroke="#78350F" strokeWidth="2.2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (id === 'ornMiniGarlandStand' || id === 'ornamentBunting') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FFF7ED" />
+        <path d="M8 16Q24 26 40 16" stroke="#78350F" strokeWidth="1.8" />
+        <polygon points="12,18 18,20 14,27" fill="#EF4444" />
+        <polygon points="21,21 27,21 24,29" fill="#FACC15" />
+        <polygon points="30,20 36,18 34,27" fill="#14B8A6" />
+      </svg>
+    );
+  }
+
+  if (id === 'ornCeramicCookieJars') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FFFBEB" />
+        <rect x="12" y="16" width="11" height="19" rx="3.5" fill="#FDE68A" stroke="#B45309" strokeWidth="1.4" />
+        <rect x="14" y="12" width="7" height="4" rx="1.5" fill="#EF4444" />
+        <rect x="26" y="19" width="10" height="16" rx="3.5" fill="#BAE6FD" stroke="#0284C7" strokeWidth="1.4" />
+        <rect x="28" y="15" width="6" height="4" rx="1.5" fill="#0D9488" />
+      </svg>
+    );
+  }
+
+  if (id === 'ornRoseVasePedestal') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FFF1F2" />
+        <rect x="18" y="27" width="12" height="11" rx="2" fill="#E2E8F0" stroke="#64748B" strokeWidth="1.4" />
+        <path d="M20 27L22 19H26L28 27H20Z" fill="#38BDF8" stroke="#0284C7" strokeWidth="1.2" />
+        <circle cx="21" cy="15" r="3.2" fill="#E11D48" />
+        <circle cx="27" cy="15" r="3.2" fill="#F43F5E" />
+        <circle cx="24" cy="12" r="3.2" fill="#FB7185" />
+      </svg>
+    );
+  }
+
+  if (id === 'ornChocolateFountain') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
+        <ellipse cx="24" cy="34" rx="12" ry="4" fill="#CBD5E1" stroke="#475569" strokeWidth="1.4" />
+        <path d="M16 32C16 26 32 26 32 32" fill="#78350F" />
+        <path d="M19 24C19 19 29 19 29 24" fill="#92400E" />
+        <path d="M21.5 16C21.5 12 26.5 12 26.5 16" fill="#B45309" />
+      </svg>
+    );
+  }
+
+  if (id === 'ornWarmPendantLamp' || id === 'ornParisianStreetLamp' || id.includes('Lamp') || id.includes('Lantern') || id.includes('Neon')) {
     return (
       <svg viewBox="0 0 48 48" className={className} fill="none">
         <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF9C3" />
@@ -352,11 +600,22 @@ export const ShopItemIllustration: React.FC<ShopIllustrationProps> = ({
     );
   }
 
-  // Adorno / Trofeo / Decoración general
+  if (id === 'ornMasterTrophyCase') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
+        <rect x="12" y="9" width="24" height="30" rx="3" fill="#FFFBEB" stroke="#B45309" strokeWidth="1.6" />
+        <path d="M19 15H29V21C29 24 26.8 26 24 26C21.2 26 19 24 19 21V15Z" fill="#FACC15" stroke="#A16207" strokeWidth="1.3" />
+        <rect x="22.5" y="26" width="3" height="5" fill="#A16207" />
+        <rect x="18" y="31" width="12" height="3" rx="1" fill="#92400E" />
+      </svg>
+    );
+  }
+
+  // Adorno / Cuadro general (ornArtisanPaintingFrame y especiales VIP)
   return (
     <svg viewBox="0 0 48 48" className={className} fill="none">
       <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
-      {/* Marco decorativo / Trofeo panadero */}
       <rect x="11" y="11" width="26" height="26" rx="5" fill="#FFFBEB" stroke="#D97706" strokeWidth="2" />
       <path d="M17 28C17 22 31 22 31 28Z" fill="#F59E0B" stroke="#92400E" strokeWidth="1.4" />
       <path d="M21 23L22.5 26M25.5 23L27 26" stroke="#FEF3C7" strokeWidth="1.3" strokeLinecap="round" />

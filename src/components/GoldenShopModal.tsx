@@ -15,16 +15,19 @@ import {
   Archive,
   Armchair,
   ArrowUpCircle,
+  BadgePlus,
   Check,
+  Clapperboard,
   Factory,
   Flower2,
+  Gem,
   Layers,
   Lock,
   MapPin,
   Move,
-  Play,
-  Sparkles,
+  ShoppingBag,
   Ticket,
+  Tv,
   Wrench,
   X,
 } from 'lucide-react';
@@ -416,7 +419,7 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
         {/* Línea única de beneficio en puntos */}
         <div className="mt-1.5 flex items-center justify-between gap-1 rounded-lg border border-[#059669]/30 bg-white/85 px-2 py-1 text-[10px] font-extrabold text-[#047857]">
           <span className="inline-flex min-w-0 items-center gap-1 truncate">
-            <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#059669]" />
+            <BadgePlus className="h-2.5 w-2.5 shrink-0 text-[#059669]" />
             <span className="truncate">
               +{ptsInfo.currentPts}{' '}
               {lang === 'es' ? ptsInfo.shortStatEs : ptsInfo.shortStatEn}
@@ -613,7 +616,7 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
         {/* Una sola línea limpia con el beneficio real en puntos */}
         <div className="mt-1.5 flex items-center justify-between gap-1 rounded-lg border border-[#059669]/30 bg-white/80 px-2 py-1 text-[10px] font-extrabold text-[#047857]">
           <span className="inline-flex min-w-0 items-center gap-1 truncate">
-            <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#059669]" />
+            <BadgePlus className="h-2.5 w-2.5 shrink-0 text-[#059669]" />
             <span className="truncate">
               +{ptsInfo.currentPts}{' '}
               {lang === 'es' ? ptsInfo.shortStatEs : ptsInfo.shortStatEn}
@@ -911,7 +914,7 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
 
         <div className="mt-1.5 flex items-center justify-between gap-1 rounded-lg border border-[#d97706]/30 bg-white/80 px-2 py-1 text-[10px] font-extrabold text-[#b45309]">
           <span className="inline-flex min-w-0 items-center gap-1 truncate">
-            <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#d97706]" />
+            <Gem className="h-2.5 w-2.5 shrink-0 text-[#d97706]" />
             <span className="truncate">
               {lang === 'es' ? shortBenefitEs : shortBenefitEn}
             </span>
@@ -976,7 +979,7 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-3 py-1.5 text-[#fff9ef]">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <Sparkles className="h-4 w-4 shrink-0 text-[#ffd54f]" />
+              <ShoppingBag className="h-4 w-4 shrink-0 text-[#ffd54f]" />
               <h2 className="font-display truncate text-sm font-bold leading-tight text-[#fff9ef] sm:text-base">
                 {t.title}
               </h2>
@@ -1183,7 +1186,7 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
                     onClick={() => onWatchAd('free_tickets')}
                     className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#ffd95a] to-[#e98c15] px-2 py-0.5 text-[10px] font-extrabold text-[#3f1a06] shadow-2xs"
                   >
-                    <Play className="h-2.5 w-2.5" />
+                    <Tv className="h-2.5 w-2.5" />
                     <span>{t.adTicketsBtn}</span>
                   </button>
                   <button
@@ -1191,7 +1194,7 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
                     onClick={() => onWatchAd('double_revenue')}
                     className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-2xs"
                   >
-                    <Play className="h-2.5 w-2.5" />
+                    <Clapperboard className="h-2.5 w-2.5" />
                     <span>{t.adDoubleBtn}</span>
                   </button>
                 </div>

@@ -1991,6 +1991,8 @@ export interface BakerySaveData {
   extendedShiftEnabled?: boolean;
   dayExtendedShiftPaid?: boolean;
   dayExtendedShiftCost?: number;
+  hudScale?: number;
+  lastSeenChangelogVersion?: string;
 }
 
 export type StaffMoraleMood = 'optimal' | 'steady' | 'tired';

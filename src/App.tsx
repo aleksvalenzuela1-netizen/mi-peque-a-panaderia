@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArrowUpCircle,
+  AudioWaveform,
   Bookmark,
   Camera,
   Check,
@@ -18,8 +19,10 @@ import {
   Coins,
   Copy,
   Eye,
+  Flame,
   Gift,
   Globe,
+  GraduationCap,
   Link2,
   MessageSquare,
   Minus,
@@ -28,6 +31,8 @@ import {
   Package,
   Pencil,
   RotateCw,
+  Share2,
+  SlidersHorizontal,
   Star,
   Store,
   Users,
@@ -60,6 +65,7 @@ import {
   ShopCategoryTab,
 } from './components/GoldenShopModal';
 import { GuideAvatar } from './components/GuideAvatar';
+import { HudBackupSettingsBlock } from './components/HudBackupSettingsBlock';
 import { JuiceEffectsHandle, JuiceEffectsLayer } from './components/JuiceEffectsLayer';
 import { LevelChallengeOverlay } from './components/LevelChallengeOverlay';
 import { LoadingScreen, LoadingScreenMode } from './components/LoadingScreen';
@@ -80,8 +86,10 @@ import { StorySceneModal } from './components/StorySceneModal';
 import { StudioV11Modal } from './components/StudioV11Modal';
 import { TitleScreen } from './components/TitleScreen';
 import { TopBarHUD } from './components/TopBarHUD';
+import { WhatsNewModal } from './components/WhatsNewModal';
 import { WorldCitiesMapModal } from './components/WorldCitiesMapModal';
 import { WorldTravelOverlay, WorldTravelSummary } from './components/WorldTravelOverlay';
+import { CURRENT_GAME_VERSION, LATEST_GAME_CHANGELOG } from './data/changelog';
 import {
   BakerySkinId,
   BakerUniformStyleId,
@@ -108,7 +116,7 @@ import {
   PayoutSubmitResult,
 } from './services/payoutService';
 import { buildPersonalReferralLink, referralService } from './services/referralService';
-import { saveService } from './services/saveService';
+import { isSaveStrictlyHigher, saveService } from './services/saveService';
 import {
   BakeryCameraHandle,
   BakeryViewport,
@@ -179,6 +187,9 @@ function AppContent() {
     let offline: OfflineEarningsReport | null = null;
     if (saved) {
       sim.importSaveState(saved);
+      if (typeof saved.hudScale === 'number' && !saveService.hasCustomHudScale()) {
+        saveService.saveHudScale(saved.hudScale);
+      }
       offline = saveService.calculateOfflineEarnings(saved);
     }
     let hasSave = Boolean(saved);
@@ -256,6 +267,7 @@ function AppContent() {
   const [adClockPaused, setAdClockPaused] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
   const isAdActive = adState.isBusy || adClockPaused;
   const activeWebAd = adState.webAdRequest;
   const [activeTab, setActiveTab] = useState<DockTab>('bake');
@@ -281,6 +293,10 @@ function AppContent() {
     soundEngine.setSfxVolume(vol / 100);
     return vol;
   });
+  const [hudScale, setHudScale] = useState<number>(() => saveService.loadHudScale());
+  const [isCustomHudScale, setIsCustomHudScale] = useState<boolean>(() =>
+    saveService.hasCustomHudScale(),
+  );
   const lastRushHourNonceRef = useRef<number>(snapshot.rushHourNonce);
   const rushHourCueTimerRef = useRef<number | null>(null);
   const [rushHourCueVisible, setRushHourCueVisible] = useState(false);
@@ -609,6 +625,7 @@ function AppContent() {
       setDailyStreakOpen(false);
       setRewardsOpen(false);
       setRenameOpen(false);
+      setChangelogOpen(false);
       setDuelStage('none');
       setPostDuelContext(null);
       setTravelSummary(null);
@@ -629,6 +646,10 @@ function AppContent() {
         let nextHasSave = Boolean(saved);
         if (saved) {
           nextSim.importSaveState(saved);
+          if (typeof saved.hudScale === 'number') {
+            setHudScale(saveService.saveHudScale(saved.hudScale));
+            setIsCustomHudScale(true);
+          }
           setOfflineReport(saveService.calculateOfflineEarnings(saved));
         } else {
           setOfflineReport(null);
@@ -684,6 +705,110 @@ function AppContent() {
     },
     [],
   );
+
+  // Ajuste automático de escala HUD en móvil/estrecho vs laptop/PC si no hay escala personalizada
+  useEffect(() => {
+    const handleViewportResize = () => {
+      if (!saveService.hasCustomHudScale()) {
+        setHudScale(saveService.getDefaultHudScale());
+      }
+    };
+    window.addEventListener('resize', handleViewportResize);
+    window.addEventListener('orientationchange', handleViewportResize);
+    return () => {
+      window.removeEventListener('resize', handleViewportResize);
+      window.removeEventListener('orientationchange', handleViewportResize);
+    };
+  }, []);
+
+  const handleHudScaleChange = useCallback((nextScale: number) => {
+    const saved = saveService.saveHudScale(nextScale);
+    setHudScale(saved);
+    setIsCustomHudScale(true);
+    const accountId = getAccountProfileId(userRef.current);
+    if (accountId) {
+      saveService.saveGame(accountId, simRef.current.exportSaveState());
+    }
+  }, []);
+
+  const handleResetHudScale = useCallback(() => {
+    const def = saveService.resetHudScale();
+    setHudScale(def);
+    setIsCustomHudScale(false);
+    const accountId = getAccountProfileId(userRef.current);
+    if (accountId) {
+      saveService.saveGame(accountId, simRef.current.exportSaveState());
+    }
+  }, []);
+
+  const handleExportBackupCode = useCallback(() => {
+    const accountId = getAccountProfileId(userRef.current);
+    return saveService.exportBackupCode(accountId, simRef.current.exportSaveState());
+  }, []);
+
+  const handleImportBackupCode = useCallback(
+    (rawCode: string) => {
+      const accountId = getAccountProfileId(userRef.current) || 'guest';
+      const result = saveService.importBackupCode(accountId, rawCode);
+      if (!result.ok || !result.data) {
+        return { ok: false, errorCode: result.errorCode };
+      }
+      simRef.current.importSaveState(result.data);
+      if (typeof result.data.hudScale === 'number') {
+        setHudScale(result.data.hudScale);
+        setIsCustomHudScale(true);
+      }
+      if (result.data.bakeryName?.trim()) {
+        authService.markIntroSeen(accountId);
+      }
+      if (result.data.lastSeenChangelogVersion === CURRENT_GAME_VERSION) {
+        setChangelogOpen(false);
+      }
+      setHasSavedProgress(true);
+      setOfflineReport(null);
+      syncHud();
+      return { ok: true, level: result.data.level };
+    },
+    [syncHud],
+  );
+
+  const handleCloseChangelog = useCallback(() => {
+    const accountId = getAccountProfileId(userRef.current);
+    saveService.saveLastSeenChangelogVersion(accountId, CURRENT_GAME_VERSION);
+    setChangelogOpen(false);
+  }, []);
+
+  // Sincronización no destructiva con la nube (CrazyGames Cloud Data) al iniciar o cambiar de cuenta
+  useEffect(() => {
+    const accountId = getAccountProfileId(user);
+    if (!accountId) return;
+    let cancelled = false;
+    void saveService.syncFromCloud(accountId, simRef.current.exportSaveState()).then((cloudSave) => {
+      if (cancelled || !cloudSave) return;
+      if (cloudSave.lastSeenChangelogVersion === CURRENT_GAME_VERSION) {
+        setChangelogOpen(false);
+      }
+      const currentState = simRef.current.exportSaveState();
+      if (isSaveStrictlyHigher(cloudSave, currentState)) {
+        simRef.current.importSaveState(cloudSave);
+        if (typeof cloudSave.hudScale === 'number') {
+          setHudScale(cloudSave.hudScale);
+          setIsCustomHudScale(true);
+        }
+        if (cloudSave.bakeryName?.trim()) {
+          authService.markIntroSeen(accountId);
+        }
+        setHasSavedProgress(true);
+        setOfflineReport(saveService.calculateOfflineEarnings(cloudSave));
+        syncHud();
+      }
+    }).catch(() => {
+      // Ignorar errores de sincronización en segundo plano
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, syncHud]);
 
   useEffect(() => {
     return () => {
@@ -2241,6 +2366,8 @@ function AppContent() {
           setRelocateModalOpen(false);
         } else if (dailyStreakOpen) {
           setDailyStreakOpen(false);
+        } else if (changelogOpen) {
+          handleCloseChangelog();
         } else if (rewardsOpen) {
           setRewardsOpen(false);
         } else if (placementDraft) {
@@ -2267,6 +2394,7 @@ function AppContent() {
       if (
         phase !== 'playing' ||
         renameOpen ||
+        changelogOpen ||
         worldMapOpen ||
         relocateModalOpen ||
         offlineReport ||
@@ -2322,6 +2450,7 @@ function AppContent() {
     relocateModalOpen,
     dailyStreakOpen,
     rewardsOpen,
+    changelogOpen,
     renameOpen,
     editMode,
     placementDraft,
@@ -2335,6 +2464,7 @@ function AppContent() {
     handlePlayFromTitle,
     handleFinishIntro,
     handleClaimOffline,
+    handleCloseChangelog,
     handleCompleteWinDuel,
     handleSetSpeed,
     handleUserChange,
@@ -2576,12 +2706,48 @@ function AppContent() {
     renameOpen ||
     privacyOpen ||
     studioOpen ||
+    changelogOpen ||
     isAdActive ||
     Boolean(offlineReport) ||
     Boolean(travelSummary) ||
     Boolean(arrivalTravel) ||
     Boolean(activeEndOfDaySummary) ||
     duelStage !== 'none';
+
+  // Disparo automático de Novedades al iniciar sesión y entrar al juego tras una actualización nueva
+  useEffect(() => {
+    if (
+      phase !== 'playing' ||
+      Boolean(activeLoader) ||
+      Boolean(offlineReport) ||
+      renameOpen ||
+      isAdActive ||
+      duelStage !== 'none' ||
+      Boolean(travelSummary) ||
+      Boolean(arrivalTravel) ||
+      Boolean(activeStoryScene) ||
+      Boolean(activeEndOfDaySummary)
+    ) {
+      return;
+    }
+    const accountId = getAccountProfileId(user);
+    if (!accountId) return;
+    if (!saveService.hasSeenChangelogVersion(accountId, CURRENT_GAME_VERSION)) {
+      setChangelogOpen(true);
+    }
+  }, [
+    phase,
+    user,
+    activeLoader,
+    offlineReport,
+    renameOpen,
+    isAdActive,
+    duelStage,
+    travelSummary,
+    arrivalTravel,
+    activeStoryScene,
+    activeEndOfDaySummary,
+  ]);
 
   // Sincronización CrazyGames SDK v3: gameplayStart en juego activo / gameplayStop en modales, videos o pausa
   const isActiveGameplay = !hasModalOpen && !guideOpen;
@@ -2678,6 +2844,12 @@ function AppContent() {
           onMusicVolumeChange={handleMusicVolumeChange}
           onSfxVolumeChange={handleSfxVolumeChange}
           onGraphicsSettingsChange={handleGraphicsSettingsChange}
+          hudScale={hudScale}
+          isCustomHudScale={isCustomHudScale}
+          onHudScaleChange={handleHudScaleChange}
+          onResetHudScale={handleResetHudScale}
+          onExportBackupCode={handleExportBackupCode}
+          onImportBackupCode={handleImportBackupCode}
           onUserChange={handleUserChange}
           onPlay={handlePlayFromTitle}
           onNewGame={handleNewGameFromTitle}
@@ -2734,6 +2906,7 @@ function AppContent() {
           {!cleanView && (
             <>
           <TopBarHUD
+            hudScale={hudScale}
             snapshot={snapshot}
             cashCounterRef={cashCounterRef}
             cashHighlight={cashHighlight}
@@ -2805,6 +2978,7 @@ function AppContent() {
           />
 
           <BottomBarHUD
+            hudScale={hudScale}
             snapshot={snapshot}
             muted={muted}
             musicMuted={musicMuted}
@@ -2877,6 +3051,7 @@ function AppContent() {
           />
 
           <ManagementDock
+            hudScale={hudScale}
             snapshot={snapshot}
             collapsed={dockCollapsed}
             activeTab={activeTab}
@@ -3010,7 +3185,18 @@ function AppContent() {
                 : false;
 
               return (
-                <div className="pointer-events-none fixed bottom-9 left-1.5 z-20 flex flex-col items-start gap-1">
+                <div
+                  className="pointer-events-none fixed bottom-9 left-1.5 z-20 flex flex-col items-start gap-1"
+                  style={
+                    hudScale !== 1
+                      ? {
+                          bottom: `${Math.round(36 * hudScale)}px`,
+                          transform: `scale(${hudScale})`,
+                          transformOrigin: 'bottom left',
+                        }
+                      : undefined
+                  }
+                >
                   {snapshot.pendingVipChest && (
                     <button
                       type="button"
@@ -3145,7 +3331,18 @@ function AppContent() {
             dockCollapsed &&
             ((!snapshot.hasCashierStaff && snapshot.waitingCounterCount > 0) ||
               (!snapshot.hasServerStaff && snapshot.waitingTableServiceCount > 0)) && (
-              <div className="pointer-events-auto fixed right-1.5 bottom-9 z-20 flex flex-col items-end gap-1">
+              <div
+                className="pointer-events-auto fixed right-1.5 bottom-9 z-20 flex flex-col items-end gap-1"
+                style={
+                  hudScale !== 1
+                    ? {
+                        bottom: `${Math.round(36 * hudScale)}px`,
+                        transform: `scale(${hudScale})`,
+                        transformOrigin: 'bottom right',
+                      }
+                    : undefined
+                }
+              >
                 {!snapshot.hasServerStaff && snapshot.waitingTableServiceCount > 0 && (
                   <button
                     type="button"
@@ -3181,7 +3378,18 @@ function AppContent() {
             !hasModalOpen &&
             ((snapshot.activeThief && snapshot.activeThief.state === 'stealing') ||
               Boolean(snapshot.perfectBakeOpportunity)) && (
-              <div className="pointer-events-none fixed top-[56px] left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-1 px-2">
+              <div
+                className="pointer-events-none fixed top-[56px] left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-1 px-2"
+                style={
+                  hudScale !== 1
+                    ? {
+                        top: `${Math.round(56 * hudScale)}px`,
+                        transform: `translateX(-50%) scale(${hudScale})`,
+                        transformOrigin: 'top center',
+                      }
+                    : undefined
+                }
+              >
                 {snapshot.activeThief && snapshot.activeThief.state === 'stealing' && (
                   <button
                     type="button"
@@ -3210,7 +3418,7 @@ function AppContent() {
                     onClick={handleClaimPerfectBake}
                     className="pointer-events-auto relative flex min-h-[30px] cursor-pointer items-center gap-1.5 overflow-hidden rounded-lg border border-[#fde047] bg-gradient-to-r from-[#d97706] via-[#f59e0b] to-[#d97706] px-2.5 py-0.5 text-white shadow-md transition-transform hover:scale-102"
                   >
-                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#fef08a]" />
+                    <Flame className="h-3.5 w-3.5 shrink-0 text-[#fef08a]" />
                     <div className="text-left leading-tight">
                       <div className="text-[10px] font-extrabold text-[#fffbeb]">
                         {lang === 'en' ? 'PERFECT BAKE x3! Tap for Bonus' : '¡HORNEO PERFECTO x3! Toca para Bono'}
@@ -3309,7 +3517,18 @@ function AppContent() {
               const isUrgent = order.remaining <= 10;
 
               return (
-                <div className="pointer-events-auto fixed top-[60px] left-1.5 z-10 w-[148px] rounded-lg border border-[#c87d2e]/75 bg-[#36180b]/92 p-1 text-[#fff9ef] shadow-md sm:w-[164px]">
+                <div
+                  className="pointer-events-auto fixed top-[60px] left-1.5 z-10 w-[148px] rounded-lg border border-[#c87d2e]/75 bg-[#36180b]/92 p-1 text-[#fff9ef] shadow-md sm:w-[164px]"
+                  style={
+                    hudScale !== 1
+                      ? {
+                          top: `${Math.round(60 * hudScale)}px`,
+                          transform: `scale(${hudScale})`,
+                          transformOrigin: 'top left',
+                        }
+                      : undefined
+                  }
+                >
                   <div className="flex items-center justify-between gap-1">
                     <div className="flex min-w-0 items-center gap-1">
                       <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded bg-[#f59e0b]/25 text-[#ffd24c]">
@@ -3448,6 +3667,18 @@ function AppContent() {
               className={`pointer-events-none fixed right-1.5 z-20 flex flex-col items-end gap-1 ${
                 dockCollapsed && snapshot.sessionMissions?.length > 0 ? 'top-[86px]' : 'top-[60px]'
               }`}
+              style={
+                hudScale !== 1
+                  ? {
+                      top: `${Math.round(
+                        (dockCollapsed && snapshot.sessionMissions?.length > 0 ? 86 : 60) *
+                          hudScale,
+                      )}px`,
+                      transform: `scale(${hudScale})`,
+                      transformOrigin: 'top right',
+                    }
+                  : undefined
+              }
             >
               {!editMode &&
                 !placementDraft &&
@@ -3665,6 +3896,14 @@ function AppContent() {
             />
           )}
 
+          {changelogOpen && !offlineReport && !isAdActive && (
+            <WhatsNewModal
+              release={LATEST_GAME_CHANGELOG}
+              hudScale={hudScale}
+              onClose={handleCloseChangelog}
+            />
+          )}
+
           {missionsOpen && (
             <MissionsModal
               snapshot={snapshot}
@@ -3700,7 +3939,21 @@ function AppContent() {
             const bonusTotalPts = getMovableItemStatPoints(draftId, itemLv);
 
             return (
-              <div className="pointer-events-none fixed inset-x-0 bottom-8 z-20 flex justify-center px-1.5">
+              <div
+                className="pointer-events-none fixed inset-x-0 bottom-8 z-20 flex justify-center px-1.5"
+                style={
+                  hudScale !== 1
+                    ? {
+                        bottom: `${Math.round(32 * hudScale)}px`,
+                        width: `${(100 / hudScale).toFixed(4)}%`,
+                        left: `${((1 - 1 / hudScale) * 50).toFixed(4)}%`,
+                        right: 'auto',
+                        transform: `scale(${hudScale})`,
+                        transformOrigin: 'bottom center',
+                      }
+                    : undefined
+                }
+              >
                 <div
                   className={`pointer-events-auto flex max-w-3xl flex-wrap items-center justify-center gap-1 rounded-lg border px-2 py-0.5 text-[#fff9ef] shadow-xl ${
                     isPlacementInvalid
@@ -3893,7 +4146,21 @@ function AppContent() {
 
           {/* Barra compacta de Modo Edición en espera de seleccionar/arrastrar cualquier objeto */}
           {phase === 'playing' && editMode && !placementDraft && (
-            <div className="pointer-events-none fixed inset-x-0 bottom-20 z-20 flex justify-center px-2">
+            <div
+              className="pointer-events-none fixed inset-x-0 bottom-20 z-20 flex justify-center px-2"
+              style={
+                hudScale !== 1
+                  ? {
+                      bottom: `${Math.round(80 * hudScale)}px`,
+                      width: `${(100 / hudScale).toFixed(4)}%`,
+                      left: `${((1 - 1 / hudScale) * 50).toFixed(4)}%`,
+                      right: 'auto',
+                      transform: `scale(${hudScale})`,
+                      transformOrigin: 'bottom center',
+                    }
+                  : undefined
+              }
+            >
               <div className="pointer-events-auto flex max-w-3xl flex-col gap-1 rounded-xl border-2 border-[#2dd4bf] bg-[#134e4a] px-2.5 py-1.5 text-[#f0fdfa] shadow-2xl">
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <div className="flex flex-col">
@@ -4703,35 +4970,38 @@ function AppContent() {
               <button
                 type="button"
                 onClick={() => setPauseTab('settings')}
-                className={`shrink-0 flex-1 cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                className={`inline-flex shrink-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold whitespace-nowrap transition-colors ${
                   pauseTab === 'settings'
                     ? 'bg-gradient-to-b from-[#20c5b0] to-[#0d9488] text-white shadow-xs'
                     : 'text-[#6b4228] hover:bg-[#f6e3c2]'
                 }`}
               >
-                {text.settings.title}
+                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                <span>{text.settings.title}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setPauseTab('guide')}
-                className={`shrink-0 flex-1 cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                className={`inline-flex shrink-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold whitespace-nowrap transition-colors ${
                   pauseTab === 'guide'
                     ? 'bg-gradient-to-b from-[#fbbf24] to-[#d97706] text-[#3b1806] shadow-xs'
                     : 'text-[#6b4228] hover:bg-[#f6e3c2]'
                 }`}
               >
-                {text.settings.quickGuide}
+                <GraduationCap className="h-3.5 w-3.5 shrink-0" />
+                <span>{text.settings.quickGuide}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setPauseTab('referrals')}
-                className={`shrink-0 flex-1 cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                className={`inline-flex shrink-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold whitespace-nowrap transition-colors ${
                   pauseTab === 'referrals'
                     ? 'bg-gradient-to-b from-[#16be7e] to-[#047857] text-white shadow-xs'
                     : 'text-[#6b4228] hover:bg-[#f6e3c2]'
                 }`}
               >
-                {text.referrals.sectionTitle}
+                <Share2 className="h-3.5 w-3.5 shrink-0" />
+                <span>{text.referrals.sectionTitle}</span>
               </button>
             </div>
 
@@ -4839,7 +5109,7 @@ function AppContent() {
                       <label className="block">
                         <div className="mb-0.5 flex items-center justify-between gap-2 text-[11px]">
                           <span className="flex items-center gap-1 font-bold text-[#361c10]">
-                            <Volume2 className="h-3 w-3 text-[#ee5a4f]" />
+                            <AudioWaveform className="h-3 w-3 text-[#ee5a4f]" />
                             <span>{text.settings.sfxVolume}</span>
                           </span>
                           <span className="font-mono-tabular font-bold text-[#e04c42]">
@@ -4894,6 +5164,17 @@ function AppContent() {
                       )}
                     </div>
                   </div>
+
+                  <div className="sm:col-span-2">
+                    <HudBackupSettingsBlock
+                      hudScale={hudScale}
+                      isCustomHudScale={isCustomHudScale}
+                      onHudScaleChange={handleHudScaleChange}
+                      onResetHudScale={handleResetHudScale}
+                      onExportBackupCode={handleExportBackupCode}
+                      onImportBackupCode={handleImportBackupCode}
+                    />
+                  </div>
                 </div>
               )}
 
@@ -4943,7 +5224,7 @@ function AppContent() {
                 <div className="space-y-2 rounded-xl border border-[#14b8a6]/45 bg-[#f2fdfb] p-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#0f766e]">
-                      <Gift className="h-3.5 w-3.5 shrink-0 text-[#0d9488]" />
+                      <Share2 className="h-3.5 w-3.5 shrink-0 text-[#0d9488]" />
                       <span>{text.referrals.sectionTitle}</span>
                     </span>
                     {user && !user.isGuest && user.referralCode && (

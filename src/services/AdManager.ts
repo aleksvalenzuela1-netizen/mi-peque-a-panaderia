@@ -207,13 +207,19 @@ class WebAdManagerController {
   public isCrazyGamesSDKEnabled(): boolean {
     if (typeof window === 'undefined') return false;
     const sdk = window.CrazyGames?.SDK;
-    if (!sdk || typeof sdk.ad?.requestAd !== 'function') return false;
-    if (sdk.environment === 'disabled') return false;
-    if (sdk.environment === 'crazygames') return true;
+    if (!sdk) return false;
+    const env = sdk.environment;
+    if (env === 'disabled' || env === 'uninitialized') return false;
+    try {
+      if (typeof sdk.ad?.requestAd !== 'function') return false;
+    } catch {
+      return false;
+    }
+    if (env === 'crazygames') return true;
     // Si está en CrazyGames host aunque init siga en progreso
     if (isCrazyGamesHost()) return true;
     // Si el SDK está en modo 'local' (CrazyGames QA Tool en localhost)
-    if (sdk.environment === 'local') {
+    if (env === 'local') {
       const host = (window.location.hostname || '').toLowerCase();
       return host === 'localhost' || host === '127.0.0.1';
     }
@@ -290,7 +296,7 @@ class WebAdManagerController {
     this.gameplayActive = false;
     if (typeof window === 'undefined') return;
     const sdk = window.CrazyGames?.SDK;
-    if (!sdk || sdk.environment === 'disabled') return;
+    if (!sdk || sdk.environment === 'disabled' || sdk.environment === 'uninitialized') return;
     try {
       sdk.game?.gameplayStop?.();
     } catch {
@@ -437,7 +443,7 @@ class WebAdManagerController {
       isOnline &&
       (provider === 'auto' || provider === 'crazygames') &&
       typeof window !== 'undefined' &&
-      window.CrazyGames?.SDK?.ad?.requestAd &&
+      window.CrazyGames?.SDK &&
       window.CrazyGames.SDK.environment !== 'disabled'
     ) {
       void this.ensureCrazyGamesInitialized().then((enabled) => {

@@ -488,7 +488,65 @@ class LocalDirectoryAuthAdapter implements IAuthAdapter {
     const users = this.getRegisteredUsers();
     const found = users.find((u) => u.contactKey === parsedContact.normalizedKey);
     if (!found) {
-      throw new AuthServiceError('account_not_found');
+      // En un dispositivo nuevo (ej. celular), verificar si ya existe progreso en nube/local para este ID
+      const candidateSaveKey = `bakery_save_${parsedContact.idSegment}`;
+      let hasRemoteOrLocalSave = false;
+      try {
+        if (localStorage.getItem(candidateSaveKey)) {
+          hasRemoteOrLocalSave = true;
+        } else {
+          const w = window as unknown as {
+            CrazyGames?: {
+              SDK?: {
+                environment?: string;
+                data?: { getItem?: (key: string) => unknown };
+              };
+            };
+          };
+          const sdk = w.CrazyGames?.SDK;
+          const cgStore =
+            sdk && (sdk.environment === 'crazygames' || sdk.environment === 'local')
+              ? sdk.data
+              : null;
+          const directRaw = cgStore?.getItem?.(candidateSaveKey);
+          if (typeof directRaw === 'string' && directRaw.length > 0) {
+            hasRemoteOrLocalSave = true;
+          } else {
+            const canonicalRaw = cgStore?.getItem?.('migamia_cloud_save_v1');
+            if (typeof canonicalRaw === 'string' && canonicalRaw.length > 0) {
+              const parsed = JSON.parse(canonicalRaw) as { __accountId?: string };
+              if (!parsed.__accountId || parsed.__accountId === parsedContact.idSegment) {
+                hasRemoteOrLocalSave = true;
+              }
+            }
+          }
+        }
+      } catch {
+        // Ignorar errores de lectura
+      }
+
+      if (!hasRemoteOrLocalSave) {
+        throw new AuthServiceError('account_not_found');
+      }
+
+      const friendlyName = parsedContact.displayContact.includes('@')
+        ? parsedContact.displayContact.split('@')[0].trim() || parsedContact.displayContact
+        : parsedContact.displayContact;
+      const existingCodes = new Set(users.map((u) => sanitizeReferralCode(u.referralCode)));
+      const hydratedRecord: StoredBakeryUser = {
+        id: parsedContact.idSegment,
+        displayName: friendlyName,
+        contact: parsedContact.displayContact,
+        contactKey: parsedContact.normalizedKey,
+        passwordHash: hashPassword(cleanPassword, parsedContact.normalizedKey),
+        provider: parsedContact.provider,
+        createdAt: Date.now(),
+        referralCode: generateReferralCode(parsedContact.idSegment, friendlyName, existingCodes),
+        referredBy: null,
+        referredByName: null,
+      };
+      this.saveRegisteredUsers([...users, hydratedRecord]);
+      return this.saveSession(this.toAuthUser(hydratedRecord));
     }
 
     const expectedHash = hashPassword(cleanPassword, found.contactKey);

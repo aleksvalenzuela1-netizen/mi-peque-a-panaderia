@@ -16,26 +16,28 @@ import {
   Compass,
   DoorClosed,
   DoorOpen,
-  Gift,
+  Medal,
   Move,
   Music,
   Paintbrush,
+  Palette,
   Pause,
   Play,
   RotateCcw,
   RotateCw,
   Settings,
+  ShoppingBag,
   Volume2,
   VolumeX,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { GoldenCrumbIcon, StorefrontAwningIcon } from './BakeryIcons';
 import { useLanguage } from '../i18n/LanguageContext';
 import { BakerySnapshot, SimSpeed } from '../types/bakery';
 
 interface BottomBarHUDProps {
   snapshot: BakerySnapshot;
+  hudScale?: number;
   muted: boolean;
   musicMuted: boolean;
   dockCollapsed: boolean;
@@ -62,6 +64,7 @@ interface BottomBarHUDProps {
 
 export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
   snapshot,
+  hudScale = 1,
   muted,
   musicMuted,
   dockCollapsed,
@@ -97,8 +100,22 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
     ]),
   ).filter((id) => !snapshot.placedObjects[id]).length;
 
+  const scaleStyle: React.CSSProperties | undefined =
+    hudScale !== 1
+      ? {
+          transform: `scale(${hudScale})`,
+          transformOrigin: 'bottom center',
+          width: `${(100 / hudScale).toFixed(2)}%`,
+          left: `${((1 - 1 / hudScale) * 50).toFixed(2)}%`,
+          right: 'auto',
+        }
+      : undefined;
+
   return (
-    <div className="pointer-events-none fixed right-1 bottom-1 left-1 z-10 flex flex-wrap-reverse items-end justify-between gap-0.5">
+    <div
+      style={scaleStyle}
+      className="pointer-events-none fixed right-1 bottom-1 left-1 z-10 flex flex-wrap-reverse items-end justify-between gap-0.5 px-0.5 sm:px-0"
+    >
       {/* Esquina inferior izquierda: Velocidad (Pausa, 1x, 2x, 3x) + controles rápidos de cámara */}
       <div className="pointer-events-auto flex items-center gap-1">
         <div
@@ -218,7 +235,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
           title={t.shop}
           aria-label={t.shop}
         >
-          <StorefrontAwningIcon strokeWidth={2} className="h-3 w-3" />
+          <ShoppingBag strokeWidth={2} className="h-3 w-3" />
         </button>
 
         {onOpenStorage && (
@@ -266,7 +283,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
           title={lang === 'en' ? 'Studio v1.1 (Skins, Weather, Secrets, Prestige, Ranking)' : 'Estudio v1.1 (Skins, Clima, Recetas Secretas, Prestigio, Ranking)'}
           aria-label={lang === 'en' ? 'Studio v1.1' : 'Estudio v1.1'}
         >
-          <GoldenCrumbIcon strokeWidth={2} className="h-3 w-3" />
+          <Palette strokeWidth={2} className="h-3 w-3" />
           {snapshot.earnableGoldenCrumbs > 0 && (
             <span className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-[#f59e0b] ring-1 ring-white" />
           )}
@@ -279,7 +296,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
           title={t.rewards}
           aria-label={t.rewards}
         >
-          <Gift strokeWidth={2} className="h-3 w-3" />
+          <Medal strokeWidth={2} className="h-3 w-3" />
         </button>
 
         <button

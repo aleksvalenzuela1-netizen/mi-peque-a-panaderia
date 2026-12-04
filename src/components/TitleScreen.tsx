@@ -11,6 +11,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  AudioWaveform,
   Check,
   Copy,
   Eye,
@@ -22,6 +23,7 @@ import {
   Music,
   Play,
   Settings,
+  Share2,
   ShieldCheck,
   UserPlus,
   UserRound,
@@ -44,6 +46,7 @@ import {
 import { buildPersonalReferralLink, referralService } from '../services/referralService';
 import { saveService } from '../services/saveService';
 import { GraphicsSettings } from '../types/bakery';
+import { HudBackupSettingsBlock } from './HudBackupSettingsBlock';
 import { PerformanceSettingsPanel } from './PerformanceSettingsPanel';
 import { PrivacyAboutModal } from './PrivacyAboutModal';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -62,6 +65,8 @@ interface TitleScreenProps {
   musicVolume: number;
   sfxVolume: number;
   graphicsSettings: GraphicsSettings;
+  hudScale: number;
+  isCustomHudScale: boolean;
   savedProgress: SavedProgressSummary;
   dailyRewardReady?: boolean;
   onToggleMute: () => void;
@@ -69,6 +74,14 @@ interface TitleScreenProps {
   onMusicVolumeChange: (val: number) => void;
   onSfxVolumeChange: (val: number) => void;
   onGraphicsSettingsChange: (next: GraphicsSettings) => void;
+  onHudScaleChange: (scale: number) => void;
+  onResetHudScale: () => void;
+  onExportBackupCode: () => string | null;
+  onImportBackupCode: (code: string) => {
+    ok: boolean;
+    level?: number;
+    errorCode?: 'empty' | 'invalid_format' | 'corrupted' | 'invalid_save';
+  };
   onUserChange: (user: AuthUser | null) => void;
   onPlay: () => void;
   onNewGame?: () => void;
@@ -90,6 +103,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   musicVolume,
   sfxVolume,
   graphicsSettings,
+  hudScale,
+  isCustomHudScale,
   savedProgress,
   dailyRewardReady = false,
   onToggleMute,
@@ -97,6 +112,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onMusicVolumeChange,
   onSfxVolumeChange,
   onGraphicsSettingsChange,
+  onHudScaleChange,
+  onResetHudScale,
+  onExportBackupCode,
+  onImportBackupCode,
   onUserChange,
   onPlay,
   onNewGame,
@@ -524,8 +543,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         referralCode: regReferralCode,
         referralSource: referralFromUrl ? 'url' : 'manual',
       });
-      saveService.clearSave(createdUser.id);
-      authService.resetIntroSeen(createdUser.id);
+      // Nunca borrar progreso existente o en nube al registrar o iniciar en un dispositivo nuevo (ej. celular)
+      const existingProgress = saveService.hasAnySaveForAccount(createdUser.id);
+      if (existingProgress) {
+        authService.markIntroSeen(createdUser.id);
+      } else {
+        authService.resetIntroSeen(createdUser.id);
+      }
 
       setRegName('');
       setRegContact('');
@@ -555,8 +579,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         socialIdentifier,
         pendingCode,
       );
-      if (isNewAccount) {
-        saveService.clearSave(socialUser.id);
+      // Proteger progreso real en otro dispositivo: jamás limpiar el guardado si existe progreso en local o nube
+      const hasSaved = saveService.hasAnySaveForAccount(socialUser.id);
+      if (hasSaved) {
+        authService.markIntroSeen(socialUser.id);
+      } else if (isNewAccount) {
         authService.resetIntroSeen(socialUser.id);
       }
       setSocialIdentifier('');
@@ -987,7 +1014,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 {!user.isGuest && user.referralCode && (
                   <div className="flex w-full items-center justify-between gap-1.5 rounded-xl border border-[#e6be86]/75 bg-[#fff5e2] px-2.5 py-1.5 text-[11px]">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <Gift className="h-3.5 w-3.5 shrink-0 text-[#0f9a88]" />
+                      <Share2 className="h-3.5 w-3.5 shrink-0 text-[#0f9a88]" />
                       <span className="font-mono-tabular truncate font-bold text-[#4a1e0b]">
                         {user.referralCode}
                       </span>
@@ -1606,7 +1633,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   <label className="block">
                     <div className="mb-0.5 flex items-center justify-between gap-2 text-[11px]">
                       <span className="flex items-center gap-1 font-bold text-[#361c10]">
-                        <Volume2 className="h-3 w-3 text-[#ee5a4f]" />
+                        <AudioWaveform className="h-3 w-3 text-[#ee5a4f]" />
                         <span>{text.settings.sfxVolume}</span>
                       </span>
                       <span className="font-mono-tabular font-bold text-[#e04c42]">
@@ -1628,6 +1655,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <div className="border-t border-[#e5c290] pt-1.5">
                   <PWAInstallButton variant="card" />
                 </div>
+              </div>
+
+              <div className="sm:col-span-2">
+                <HudBackupSettingsBlock
+                  hudScale={hudScale}
+                  isCustomHudScale={isCustomHudScale}
+                  onHudScaleChange={onHudScaleChange}
+                  onResetHudScale={onResetHudScale}
+                  onExportBackupCode={onExportBackupCode}
+                  onImportBackupCode={onImportBackupCode}
+                  compact
+                />
               </div>
             </div>
 

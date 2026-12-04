@@ -9,22 +9,29 @@
 import React, { useEffect, useState } from 'react';
 import {
   Archive,
+  BadgePlus,
   Check,
+  ChefHat,
   ChevronLeft,
   ChevronRight,
+  ChevronsUp,
+  Clapperboard,
   Coffee,
+  Droplets,
+  Expand,
+  Film,
+  FlaskConical,
   Lock,
   MapPin,
   Maximize2,
   Minus,
   Paintbrush,
-  Play,
   Plus,
+  Ribbon,
   ShieldCheck,
   ShoppingBag,
-  Sparkles,
   TrendingUp,
-  Trophy,
+  Tv,
   Users,
   X,
 } from 'lucide-react';
@@ -101,6 +108,7 @@ import {
 
 interface ManagementDockProps {
   snapshot: BakerySnapshot;
+  hudScale?: number;
   collapsed: boolean;
   activeTab: DockTab;
   highlightedStation: StationId | null;
@@ -139,6 +147,7 @@ interface ManagementDockProps {
 
 export const ManagementDock: React.FC<ManagementDockProps> = ({
   snapshot,
+  hudScale = 1,
   collapsed,
   activeTab,
   highlightedStation,
@@ -253,10 +262,25 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
   const safePage = Math.min(page, totalPages - 1);
   const pageStart = safePage * ITEMS_PER_PAGE;
 
+  const dockScaleStyle: React.CSSProperties | undefined =
+    hudScale !== 1
+      ? {
+          transform: `scale(${hudScale})`,
+          transformOrigin: 'bottom center',
+          bottom: `${Math.round(32 * hudScale)}px`,
+          width: `${(100 / hudScale).toFixed(2)}%`,
+          left: `${((1 - 1 / hudScale) * 50).toFixed(2)}%`,
+          right: 'auto',
+        }
+      : undefined;
+
   return (
-    <div className="pointer-events-none fixed right-0 bottom-8 left-0 z-20 flex justify-center px-1 sm:px-1.5">
+    <div
+      style={dockScaleStyle}
+      className="pointer-events-none fixed right-0 bottom-8 left-0 z-20 flex justify-center px-1 sm:px-1.5"
+    >
       {/* Contenedor principal compacto (~25% más reducido) con scroll interno limpio */}
-      <section className="pointer-events-auto flex max-h-[62dvh] w-full max-w-[90vw] flex-col overflow-hidden rounded-lg border border-[#e69f42]/60 bg-[#fffcf5]/97 text-[#361c10] shadow-lg sm:max-w-[710px]">
+      <section className="pointer-events-auto flex max-h-[58dvh] w-full max-w-[92vw] flex-col overflow-hidden rounded-lg border border-[#e69f42]/60 bg-[#fffcf5]/97 text-[#361c10] shadow-lg sm:max-h-[62dvh] sm:max-w-[710px]">
         {/* Cabecera fija del panel en tono cacao/caramelo rico */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-[#f4ba54]/50 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-1.5 py-0.5 text-[#fff9ef] sm:px-2">
           <div className="bakery-scroll flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-md bg-[#3c190a]/65 p-[1.5px]">
@@ -281,7 +305,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Sparkles strokeWidth={2} className="h-3 w-3 shrink-0" />
+              <ChevronsUp strokeWidth={2} className="h-3 w-3 shrink-0" />
               <span>{t.tabUpgrades}</span>
             </button>
             <button
@@ -305,7 +329,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Trophy strokeWidth={2} className="h-3 w-3 shrink-0" />
+              <Ribbon strokeWidth={2} className="h-3 w-3 shrink-0" />
               <span>{t.tabAchievements}</span>
               {snapshot.claimableAchievementCount > 0 && (
                 <span className="font-mono-tabular rounded bg-[#ffd24c] px-1 text-[8.5px] font-extrabold text-[#4a1e07]">
@@ -334,7 +358,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Coffee strokeWidth={2} className="h-3 w-3 shrink-0" />
+              <ChefHat strokeWidth={2} className="h-3 w-3 shrink-0" />
               <span>{t.tabRecipes}</span>
             </button>
             {(() => {
@@ -402,7 +426,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
               className="flex cursor-pointer items-center gap-0.5 rounded bg-gradient-to-b from-[#16be7e] to-[#047857] px-1.5 py-[2px] text-[9.5px] font-bold text-white shadow-2xs transition-colors hover:from-[#1ed08c] hover:to-[#058c65] whitespace-nowrap"
               title={t.adBoostTitle}
             >
-              <Play strokeWidth={2} className="h-2.5 w-2.5 shrink-0" />
+              <Clapperboard strokeWidth={2} className="h-2.5 w-2.5 shrink-0" />
               <span>{t.adBoostBtn}</span>
             </button>
 
@@ -434,7 +458,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     : 'Ver un anuncio recompensado para recibir +20kg de harina + Tickets'
                 }
               >
-                <Play strokeWidth={2} className="h-2.5 w-2.5 shrink-0" />
+                <Film strokeWidth={2} className="h-2.5 w-2.5 shrink-0" />
                 <span>{lang === 'en' ? '+20kg Flour (Ad)' : '+20kg Harina (Anuncio)'}</span>
               </button>
             )}
@@ -526,7 +550,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                           : 'border-[#0d9488]/50 bg-[#e6fbf7] text-[#0f766e] hover:bg-[#ccf7ef]'
                       }`}
                     >
-                      <Sparkles className="h-3 w-3 shrink-0" />
+                      <Droplets className="h-3 w-3 shrink-0" />
                       <span>
                         {lang === 'en'
                           ? `Clean shop (${snapshot.cleanliness}%)`
@@ -923,7 +947,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                           disabled={!canAfford}
                           className="font-mono-tabular flex cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#10b981] to-[#047857] px-2.5 py-0.5 text-[10px] font-extrabold text-white shadow-2xs hover:from-[#1cd193] hover:to-[#058a64] disabled:cursor-not-allowed disabled:opacity-40 sm:px-3 sm:py-1 sm:text-[11px]"
                         >
-                          <Sparkles className="h-3 w-3 text-[#fef08a] sm:h-3.5 sm:w-3.5" />
+                          <Expand className="h-3 w-3 text-[#fef08a] sm:h-3.5 sm:w-3.5" />
                           <span>
                             {lang === 'en' ? 'Expand' : 'Ampliar'} · ${nextStageCfg.costMoney}
                           </span>
@@ -1164,7 +1188,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     onClick={() => onWatchAd('double_revenue')}
                     className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-1 text-[10.5px] font-bold text-white shadow-2xs transition-colors hover:from-[#1ed08c] hover:to-[#058c65]"
                   >
-                    <Play strokeWidth={2} className="h-3 w-3" />
+                    <Clapperboard strokeWidth={2} className="h-3 w-3" />
                     <span>{t.adDoubleBtn}</span>
                   </button>
                   <button
@@ -1172,7 +1196,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     onClick={() => onWatchAd('free_tickets')}
                     className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#ffe066] to-[#f4a623] px-2 py-1 text-[10.5px] font-extrabold text-[#471e07] shadow-2xs transition-colors hover:from-[#ffe985] hover:to-[#fbb434]"
                   >
-                    <Play strokeWidth={2} className="h-3 w-3" />
+                    <Tv strokeWidth={2} className="h-3 w-3" />
                     <span>{t.adTicketsBtn}</span>
                   </button>
                   <button
@@ -2596,7 +2620,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                               </>
                             ) : (
                               <>
-                                <Sparkles strokeWidth={2} className="h-3 w-3" />
+                                <FlaskConical strokeWidth={2} className="h-3 w-3" />
                                 <span>{t.researchBtn} (${cost})</span>
                               </>
                             )}
@@ -2683,7 +2707,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                                     : `Lv.${group.level}/${MAX_MOVABLE_ITEM_LEVEL}`}
                                 </span>
                                 <span className="font-mono-tabular inline-flex items-center gap-0.5 rounded bg-[#d1fae5] px-1.5 py-0.2 text-[9px] font-extrabold text-[#047857]">
-                                  <Sparkles className="h-2.5 w-2.5 shrink-0" />
+                                  <BadgePlus className="h-2.5 w-2.5 shrink-0" />
                                   <span>
                                     +{ptsInfo.currentPts}{' '}
                                     {lang === 'es' ? ptsInfo.shortStatEs : ptsInfo.shortStatEn}

@@ -117,7 +117,9 @@ class LeaderboardServiceImpl {
   public isCrazyGamesActive(): boolean {
     if (typeof window === 'undefined') return false;
     const sdk = window.CrazyGames?.SDK as CrazyGamesExtendedSDK | undefined;
-    return Boolean(sdk && sdk.environment && sdk.environment !== 'disabled');
+    return Boolean(
+      sdk && (sdk.environment === 'crazygames' || sdk.environment === 'local'),
+    );
   }
 
   /**
@@ -159,7 +161,7 @@ class LeaderboardServiceImpl {
       let pushedToCrazyGames = false;
       if (typeof window !== 'undefined') {
         const sdk = window.CrazyGames?.SDK as CrazyGamesExtendedSDK | undefined;
-        if (sdk && sdk.environment && sdk.environment !== 'disabled') {
+        if (sdk && (sdk.environment === 'crazygames' || sdk.environment === 'local')) {
           try {
             // 1) Enviar puntuación compuesta/principal al leaderboard oficial de CrazyGames SDK v3 si está habilitado
             const compositeScore = nextCoins + nextNights * 250 + nextPerfect * 50;
@@ -197,7 +199,7 @@ class LeaderboardServiceImpl {
     if (typeof window === 'undefined') return;
     try {
       const sdk = window.CrazyGames?.SDK as CrazyGamesExtendedSDK | undefined;
-      if (sdk && sdk.environment && sdk.environment !== 'disabled') {
+      if (sdk && (sdk.environment === 'crazygames' || sdk.environment === 'local')) {
         sdk.game?.happytime?.();
       }
     } catch {

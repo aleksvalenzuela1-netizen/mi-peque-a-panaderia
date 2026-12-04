@@ -10,8 +10,12 @@
 
 import React from 'react';
 import {
+  Award,
   BookOpen,
   CloudRain,
+  Crown,
+  Droplets,
+  Flame,
   Gift,
   HelpCircle,
   Map as MapIcon,
@@ -19,10 +23,11 @@ import {
   Moon,
   Pencil,
   Plane,
-  Sparkles,
   Sun,
+  Sunrise,
+  Sunset,
   Swords,
-  Trophy,
+  Target,
   Zap,
 } from 'lucide-react';
 import {
@@ -53,6 +58,7 @@ import {
 
 interface TopBarHUDProps {
   snapshot: BakerySnapshot;
+  hudScale?: number;
   cashCounterRef?: React.RefObject<HTMLDivElement | null>;
   cashHighlight?: boolean;
   dailyStreakCanClaim: boolean;
@@ -69,6 +75,7 @@ interface TopBarHUDProps {
 
 export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   snapshot,
+  hudScale = 1,
   cashCounterRef,
   cashHighlight = false,
   dailyStreakCanClaim,
@@ -119,17 +126,31 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   const isNight = timeOfDay === 'night' || timeOfDay === 'madrugada';
   const isSunset = timeOfDay === 'afternoon';
 
+  const scaleStyle: React.CSSProperties | undefined =
+    hudScale !== 1
+      ? {
+          transform: `scale(${hudScale})`,
+          transformOrigin: 'top center',
+          width: `${(100 / hudScale).toFixed(2)}%`,
+          left: `${((1 - 1 / hudScale) * 50).toFixed(2)}%`,
+          right: 'auto',
+        }
+      : undefined;
+
   return (
-    <header className="pointer-events-none fixed top-0.5 right-1 left-1 z-10 flex flex-col items-center gap-0.5">
+    <header
+      style={scaleStyle}
+      className="pointer-events-none fixed top-0.5 right-1 left-1 z-10 flex flex-col items-center gap-0.5 px-0.5 sm:px-0"
+    >
       {/* FILA 1 (CORE): Nivel/XP, Dinero ($), Boletos/Migas de Oro, Reputación (⭐), Reloj 24h y Clima */}
-      <div className="bakery-scroll pointer-events-auto flex w-full max-w-fit items-center gap-1 overflow-x-auto rounded-lg border border-[#eca646]/50 bg-[#fffcf5]/95 px-1.5 py-[1px] text-[9.5px] text-[#361c10] shadow-[0_2px_6px_rgba(62,28,12,0.12)] sm:gap-1.5 sm:px-2 sm:text-[10px]">
+      <div className="bakery-scroll pointer-events-auto flex w-full max-w-fit items-center gap-0.5 overflow-x-auto rounded-lg border border-[#eca646]/50 bg-[#fffcf5]/95 px-1 py-[1px] text-[9.5px] text-[#361c10] shadow-[0_2px_6px_rgba(62,28,12,0.12)] sm:gap-1.5 sm:px-2 sm:text-[10px]">
         {/* Nivel + Barra XP compacta (+ Duelo / Nueva Ciudad) */}
         <div
           className="flex min-h-[26px] shrink-0 items-center gap-1 whitespace-nowrap"
           title={`${c.level} ${snapshot.level} · ${snapshot.xp}/${snapshot.xpToNext} XP`}
         >
           <span className="inline-flex items-center gap-0.5 rounded-md bg-[#f3e8ff] px-1 py-0.5 font-mono-tabular text-[9.5px] font-extrabold text-[#6d28d9]">
-            <ArtisanStarIcon filled className="h-3 w-3 shrink-0 text-[#d97706]" />
+            <Award strokeWidth={2.2} className="h-3 w-3 shrink-0 text-[#7c3aed]" />
             {t.lvShort}
             {snapshot.level}
           </span>
@@ -185,7 +206,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                   : `Bono de Prestigio permanente: +${snapshot.prestigeBonusPct}% propinas y XP`
               }
             >
-              <Trophy strokeWidth={2} className="h-2.5 w-2.5 text-[#d97706]" />
+              <Crown strokeWidth={2} className="h-2.5 w-2.5 text-[#d97706]" />
               <span>+{snapshot.prestigeBonusPct}%</span>
             </span>
           )}
@@ -269,9 +290,9 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             {isNight ? (
               <Moon strokeWidth={2} className="h-3 w-3 shrink-0 text-[#6366f1]" />
             ) : isSunset ? (
-              <Sun strokeWidth={2} className="h-3 w-3 shrink-0 text-[#f59e0b]" />
+              <Sunset strokeWidth={2} className="h-3 w-3 shrink-0 text-[#f59e0b]" />
             ) : (
-              <Sun strokeWidth={2} className="h-3 w-3 shrink-0 text-[#d97706]" />
+              <Sunrise strokeWidth={2} className="h-3 w-3 shrink-0 text-[#d97706]" />
             )}
             <span className="font-mono-tabular font-extrabold">{timeStr}</span>
             <span className="font-mono-tabular text-[8.5px] text-[#b45309]">D{dayNum}</span>
@@ -330,7 +351,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
       </div>
 
       {/* FILA 2 (OPERACIÓN Y ACCESOS): Hornos, Harina, Vitrina, Racha, Ciudad/Sucursal, Nombre, Regalo, Crónicas, Guía */}
-      <div className="bakery-scroll pointer-events-auto flex w-full max-w-fit items-center gap-1 overflow-x-auto rounded-lg border border-[#eca646]/45 bg-[#fffaf0]/94 px-1.5 py-[1px] text-[9px] font-semibold text-[#5a2e16] shadow-2xs sm:gap-1.5 sm:px-2 sm:text-[9.5px]">
+      <div className="bakery-scroll pointer-events-auto flex w-full max-w-fit items-center gap-0.5 overflow-x-auto rounded-lg border border-[#eca646]/45 bg-[#fffaf0]/94 px-1 py-[1px] text-[9px] font-semibold text-[#5a2e16] shadow-2xs sm:gap-1.5 sm:px-2 sm:text-[9.5px]">
         {/* Hornos */}
         <div
           className="flex min-h-[24px] shrink-0 items-center gap-0.5 whitespace-nowrap"
@@ -425,7 +446,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                   : `Limpieza ${snapshot.cleanliness}% — Toca para limpiar y mejorar propinas`
               }
             >
-              <Sparkles
+              <Droplets
                 strokeWidth={2}
                 className={`h-3 w-3 shrink-0 ${
                   snapshot.cleanliness < 50
@@ -472,7 +493,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                       : `Recién Horneada Perfecta: ¡próximas ${snapshot.perfectFreshCharges} ventas valen x3!`
                   }
                 >
-                  <Sparkles strokeWidth={2} className="h-3 w-3 shrink-0" />
+                  <Flame strokeWidth={2} className="h-3 w-3 shrink-0" />
                   <span>x3 ({snapshot.perfectFreshCharges})</span>
                 </span>
               )}
@@ -518,14 +539,17 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
 
         {nextLocked && (
           <span
-            className="font-mono-tabular hidden rounded border border-[#f59e0b]/40 bg-[#fef3c7] px-1.5 py-0.5 text-[8.5px] font-extrabold text-[#92400e] xl:inline"
+            className="font-mono-tabular hidden items-center gap-0.5 rounded border border-[#f59e0b]/40 bg-[#fef3c7] px-1.5 py-0.5 text-[8.5px] font-extrabold text-[#92400e] xl:inline-flex"
             title={
               lang === 'en'
                 ? `City Conquest Target: ${nextLocked.city.cityEn} at Level ${nextLocked.city.requiredLevel}`
                 : `Meta de Conquista: ${nextLocked.city.cityEs} al Nivel ${nextLocked.city.requiredLevel}`
             }
           >
-            🎯 {lang === 'en' ? 'Target' : 'Meta'}: {lang === 'en' ? nextLocked.city.cityEn : nextLocked.city.cityEs} (Lv.{nextLocked.city.requiredLevel})
+            <Target strokeWidth={2} className="h-2.5 w-2.5 shrink-0 text-[#b45309]" />
+            <span>
+              {lang === 'en' ? 'Target' : 'Meta'}: {lang === 'en' ? nextLocked.city.cityEn : nextLocked.city.cityEs} (Lv.{nextLocked.city.requiredLevel})
+            </span>
           </span>
         )}
 
