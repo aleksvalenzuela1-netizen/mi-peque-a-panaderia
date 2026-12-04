@@ -4094,7 +4094,7 @@ export class BakerySimulation {
     this.updateThief(dt);
 
     // 3. Encargos especiales / catering (desbloqueado en Nivel 4)
-    if (this.level >= CATERING_UNLOCK_LEVEL) {
+    if (this.level >= CATERING_UNLOCK_LEVEL && this.isOpen) {
       if (this.cateringOrder) {
         this.cateringOrder.timeRemaining -= dt * (this.speed > 0 ? this.speed : 1);
         if (this.cateringOrder.timeRemaining <= 0) {
@@ -4108,8 +4108,6 @@ export class BakerySimulation {
           this.spawnCateringOrder();
         }
       }
-    } else if (this.cateringOrder) {
-      this.cateringOrder = null;
     }
 
     // 4. Hornos y lotes en cocción (con límite estricto de vitrina: jamás 22/20)
@@ -4921,7 +4919,7 @@ export class BakerySimulation {
   }
 
   private updateGlobalExportOrders(dt: number): void {
-    if (!this.isSuperBakeryUnlocked() || this.speed === 0) return;
+    if (!this.isSuperBakeryUnlocked() || this.speed === 0 || !this.isOpen) return;
     const step = dt * this.speed;
     if (this.activeExportOrder) {
       this.activeExportOrder.remainingSeconds -= dt;
