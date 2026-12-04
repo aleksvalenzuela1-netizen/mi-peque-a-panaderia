@@ -2450,12 +2450,12 @@ export const UI_TEXT = {
       claimBtn: 'Reclamar',
     },
     endOfDay: {
-      title: 'Resumen Diario · Día {day}',
+      title: 'Resumen del día · Día {day}',
       grossSales: 'Ventas brutas',
       staffWages: 'Sueldos de personal',
       theftLosses: 'Pérdidas por robo',
       ingredientCosts: 'Insumos y harina',
-      netProfit: 'Beneficio neto',
+      netProfit: 'Ganancia neta',
       unitsSold: 'Panes vendidos',
       tipsEarned: 'Propinas ganadas',
       dailyGoals: 'Metas del día',
@@ -2463,7 +2463,7 @@ export const UI_TEXT = {
       nightSecuredLabel: 'Noche segura',
       thiefLossLabel: '{count} robo(s) frustrado(s)',
       securityBonus: 'Bono de seguridad',
-      continue: 'Continuar',
+      continue: 'Entendido',
     },
     settings: {
       title: 'Ajustes y Guía',
@@ -3328,7 +3328,7 @@ export const UI_TEXT = {
       claimBtn: 'Claim',
     },
     endOfDay: {
-      title: 'Daily Summary · Day {day}',
+      title: 'End-of-Day Summary · Day {day}',
       grossSales: 'Gross sales',
       staffWages: 'Staff wages',
       theftLosses: 'Theft losses',
@@ -3341,7 +3341,7 @@ export const UI_TEXT = {
       nightSecuredLabel: 'Safe night',
       thiefLossLabel: '{count} thief/thieves foiled',
       securityBonus: 'Security bonus',
-      continue: 'Continue',
+      continue: 'Got it',
     },
     settings: {
       title: 'Settings & Guide',

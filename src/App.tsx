@@ -360,7 +360,6 @@ function AppContent() {
 
   const lastDaySummaryNonceRef = useRef<number>(snapshot.lastDaySummaryNonce);
   const [activeEndOfDaySummary, setActiveEndOfDaySummary] = useState<EndOfDaySummary | null>(null);
-  const endOfDayTimerRef = useRef<number | null>(null);
   const [dailyStreakAutoOpened, setDailyStreakAutoOpened] = useState(false);
 
   useEffect(() => {
@@ -372,13 +371,6 @@ function AppContent() {
     ) {
       lastDaySummaryNonceRef.current = snapshot.lastDaySummaryNonce;
       setActiveEndOfDaySummary(snapshot.lastDaySummary);
-      if (endOfDayTimerRef.current !== null) {
-        window.clearTimeout(endOfDayTimerRef.current);
-      }
-      endOfDayTimerRef.current = window.setTimeout(() => {
-        setActiveEndOfDaySummary(null);
-        endOfDayTimerRef.current = null;
-      }, 7000);
     }
   }, [phase, activeLoader, snapshot.lastDaySummaryNonce, snapshot.lastDaySummary]);
 
@@ -2418,7 +2410,8 @@ function AppContent() {
           setEditMode(false);
           setPlacementView('top');
         } else if (activeEndOfDaySummary) {
-          setActiveEndOfDaySummary(null);
+          // El Resumen del día requiere confirmación explícita pulsando "Entendido" / "Got it"
+          return;
         } else if (cleanView) {
           setCleanView(false);
         } else if (selectedPlacedItemId) {
@@ -4622,56 +4615,52 @@ function AppContent() {
 
             return (
               <div
-                className="fixed inset-0 z-45 flex items-center justify-center bg-[#241108]/65 p-2 pt-11 sm:p-3 sm:pt-12"
-                onClick={() => setActiveEndOfDaySummary(null)}
+                className="fixed inset-0 z-45 flex items-center justify-center bg-[#241108]/68 p-2 pt-11 backdrop-blur-[1.5px] sm:p-3 sm:pt-12"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="end-of-day-summary-title"
               >
                 <div
                   className="bakery-scroll flex max-h-[85dvh] w-full max-w-[92vw] flex-col overflow-y-auto rounded-2xl border-2 border-[#c87d2e]/65 bg-[#fffcf5] p-3 text-[#361c10] shadow-2xl animate-fade-in sm:max-w-[440px] sm:p-4"
-                  onClick={(e) => e.stopPropagation()}
                 >
                   <div className="flex items-center justify-between border-b border-[#f4ba54]/45 pb-2">
                     <div className="flex items-center gap-2">
-                      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-b from-[#ffd95a] to-[#e98c15] text-[#471e07] shadow-sm">
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-b from-[#ffd95a] to-[#e98c15] text-[#471e07] shadow-sm">
                         <Coins className="h-4 w-4" />
                       </div>
                       <div>
-                        <h3 className="font-display text-sm font-bold leading-tight text-[#5a2813]">
+                        <h3
+                          id="end-of-day-summary-title"
+                          className="font-display text-sm font-bold leading-tight text-[#5a2813]"
+                        >
                           {lang === 'es'
-                            ? `Cierre de Día #${activeEndOfDaySummary.dayNumber} · Estado de Cuenta`
-                            : `Day #${activeEndOfDaySummary.dayNumber} Account Statement`}
+                            ? `Resumen del día · Día #${activeEndOfDaySummary.dayNumber}`
+                            : `End-of-Day Summary · Day #${activeEndOfDaySummary.dayNumber}`}
                         </h3>
                         <p className="text-[10px] font-semibold text-[#8c542c]">
                           {lang === 'es'
-                            ? 'Corte contable diario, ingresos y gastos operativos (00:00)'
-                            : 'Daily closing statement, revenue & operating expenses (00:00)'}
+                            ? 'Así nos fue hoy en tu panadería: corte de caja, ingresos y gastos (00:00)'
+                            : "Here's how your bakery did today — register close, income & expenses (00:00)"}
                         </p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveEndOfDaySummary(null)}
-                      aria-label={text.common.close}
-                      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[#d99b43]/50 bg-[#f4ba54]/25 text-[#5a2813] hover:bg-[#f4ba54]/45"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
                   </div>
 
                   {/* Sección 1 — Ingresos del Día */}
                   <div className="mt-2.5 rounded-xl border border-[#10b981]/35 bg-[#ecfdf5]/75 p-2.5 text-[11px]">
                     <div className="mb-1.5 flex items-center justify-between border-b border-[#10b981]/25 pb-1 font-extrabold text-[#065f46]">
-                      <span>{lang === 'es' ? 'SECCIÓN 1 — INGRESOS DEL DÍA' : 'SECTION 1 — DAILY INCOME'}</span>
+                      <span>{lang === 'es' ? 'INGRESOS DEL DÍA' : "TODAY'S INCOME"}</span>
                       <span className="font-mono-tabular">+${totalIncome.toFixed(2)}</span>
                     </div>
                     <div className="space-y-1.5 font-medium">
                       <div className="flex items-center justify-between text-[#1f2937]">
-                        <span>{lang === 'es' ? 'Ventas de panadería y bebidas:' : 'Bakery & beverage sales:'}</span>
+                        <span>{lang === 'es' ? 'Ventas de pan, bebidas y propinas:' : 'Bakery, drinks & tips:'}</span>
                         <span className="font-mono-tabular font-bold text-[#047857]">
                           +${totalBakeryBeverage.toFixed(2)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-[#1f2937]">
-                        <span>{lang === 'es' ? 'Máquina expendedora (snacks/refrescos):' : 'Vending machine (snacks/drinks):'}</span>
+                        <span>{lang === 'es' ? 'Máquina expendedora (botanas y refrescos):' : 'Vending machine (snacks & drinks):'}</span>
                         <span className="font-mono-tabular font-bold text-[#047857]">
                           +${vendingVal.toFixed(2)}
                         </span>
@@ -4682,12 +4671,12 @@ function AppContent() {
                   {/* Sección 2 — Gastos Operativos e Insumos */}
                   <div className="mt-2.5 rounded-xl border border-[#f87171]/40 bg-[#fef2f2]/80 p-2.5 text-[11px]">
                     <div className="mb-1.5 flex items-center justify-between border-b border-[#f87171]/25 pb-1 font-extrabold text-[#991b1b]">
-                      <span>{lang === 'es' ? 'SECCIÓN 2 — GASTOS E INSUMOS' : 'SECTION 2 — EXPENSES & SUPPLIES'}</span>
+                      <span>{lang === 'es' ? 'GASTOS DEL DÍA' : "TODAY'S EXPENSES"}</span>
                       <span className="font-mono-tabular">-${totalExpenses.toFixed(2)}</span>
                     </div>
                     <div className="space-y-1.5 font-medium">
                       <div className="flex items-center justify-between text-[#374151]">
-                        <span>{lang === 'es' ? 'Insumos y reposición (ingredientes + surtido):' : 'Supplies & restocking (ingredients):'}</span>
+                        <span>{lang === 'es' ? 'Insumos y surtido (harina e ingredientes):' : 'Ingredients & restocking:'}</span>
                         <span className="font-mono-tabular font-bold text-[#b91c1c]">
                           -${ingVal.toFixed(2)}
                         </span>
@@ -4703,13 +4692,13 @@ function AppContent() {
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-[#374151]">
-                        <span>{lang === 'es' ? 'Luz (electricidad de equipos):' : 'Electricity (equipment power):'}</span>
+                        <span>{lang === 'es' ? 'Luz (consumo de hornos y equipos):' : 'Electricity (ovens & equipment):'}</span>
                         <span className="font-mono-tabular font-bold text-[#b91c1c]">
                           -${electricVal.toFixed(2)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-[#374151]">
-                        <span>{lang === 'es' ? 'Agua (producción y limpieza):' : 'Water (production & cleaning):'}</span>
+                        <span>{lang === 'es' ? 'Agua (horneado y limpieza):' : 'Water (baking & cleaning):'}</span>
                         <span className="font-mono-tabular font-bold text-[#b91c1c]">
                           -${waterVal.toFixed(2)}
                         </span>
@@ -4717,8 +4706,8 @@ function AppContent() {
                       <div className="flex items-center justify-between text-[#374151]">
                         <span>
                           {lang === 'es'
-                            ? `Nómina (${staffCount} empleados activos):`
-                            : `Payroll (${staffCount} active employees):`}
+                            ? `Nómina (${staffCount} ${staffCount === 1 ? 'empleado activo' : 'empleados activos'}):`
+                            : `Payroll (${staffCount} active ${staffCount === 1 ? 'employee' : 'employees'}):`}
                         </span>
                         <span className="font-mono-tabular font-bold text-[#b91c1c]">
                           -${wageVal.toFixed(2)}
@@ -4740,14 +4729,14 @@ function AppContent() {
                         </div>
                       )}
                       <div className="flex items-center justify-between text-[#374151]">
-                        <span>{lang === 'es' ? 'Permisos operativos y sanitarios:' : 'Operating & sanitary permits:'}</span>
+                        <span>{lang === 'es' ? 'Permisos y sanidad:' : 'Operating & health permits:'}</span>
                         <span className="font-mono-tabular font-bold text-[#b91c1c]">
                           -${permitsVal.toFixed(2)}
                         </span>
                       </div>
                       {extShiftVal > 0 && (
                         <div className="flex items-center justify-between text-[#374151]">
-                          <span>{lang === 'es' ? 'Turno extendido (20:00–02:00):' : 'Extended shift (20:00–02:00):'}</span>
+                          <span>{lang === 'es' ? 'Turno nocturno (20:00–02:00):' : 'Late shift (20:00–02:00):'}</span>
                           <span className="font-mono-tabular font-bold text-[#b91c1c]">
                             -${extShiftVal.toFixed(2)}
                           </span>
@@ -4755,7 +4744,7 @@ function AppContent() {
                       )}
                       {theftVal > 0 && (
                         <div className="flex items-center justify-between text-[#374151]">
-                          <span>{lang === 'es' ? 'Pérdidas por robo / mermas:' : 'Theft & shrinkage losses:'}</span>
+                          <span>{lang === 'es' ? 'Mermas y robos del día:' : 'Theft & shrinkage losses:'}</span>
                           <span className="font-mono-tabular font-bold text-[#b91c1c]">
                             -${theftVal.toFixed(2)}
                           </span>
@@ -4767,12 +4756,12 @@ function AppContent() {
                   {/* Sección 3 — Resultado Final Destacado */}
                   <div className="mt-2.5 rounded-xl border-2 border-[#d99b43]/65 bg-[#fff9eb] p-3 shadow-sm">
                     <div className="mb-2 text-[10.5px] font-extrabold uppercase tracking-wider text-[#78350f]">
-                      {lang === 'es' ? 'Sección 3 — Resultado Final' : 'Section 3 — Final Result'}
+                      {lang === 'es' ? 'Balance del día' : 'Daily Balance'}
                     </div>
                     <div className="space-y-2">
                       <div className="flex items-center justify-between rounded-lg bg-white/85 px-2.5 py-1.5 border border-[#e5c290]">
                         <span className="text-xs font-extrabold text-[#5a2813]">
-                          {lang === 'es' ? 'Ganancia Neta del Día:' : 'Daily Net Profit:'}
+                          {lang === 'es' ? 'Ganancia neta de hoy:' : "Today's net profit:"}
                         </span>
                         <span
                           className={`font-mono-tabular text-sm font-extrabold ${
@@ -4784,7 +4773,7 @@ function AppContent() {
                       </div>
                       <div className="flex items-center justify-between rounded-lg bg-white/85 px-2.5 py-1.5 border border-[#e5c290]">
                         <span className="text-xs font-extrabold text-[#5a2813]">
-                          {lang === 'es' ? 'Saldo Total en Caja:' : 'Total Cash in Box:'}
+                          {lang === 'es' ? 'Dinero total en caja:' : 'Total cash in register:'}
                         </span>
                         <span className="font-mono-tabular text-sm font-extrabold text-[#1e3a8a]">
                           ${totalCashInBox.toFixed(2)}
@@ -4797,7 +4786,7 @@ function AppContent() {
                     <div className="mt-2.5 rounded-xl border border-[#d97706]/40 bg-[#fffbeb] p-2.5 text-[11px]">
                       <div className="mb-1.5 flex items-center gap-1 font-extrabold text-[#92400e]">
                         <MessageSquare className="h-3.5 w-3.5 text-[#d97706]" />
-                        <span>{lang === 'es' ? 'Opiniones de Clientes' : 'Customer Feedback'}</span>
+                        <span>{lang === 'es' ? 'Lo que comentaron tus clientes' : 'What your customers said'}</span>
                       </div>
                       <div className="space-y-1 text-[#6b4228] italic">
                         {localizedComments.map((comment, idx) => (
@@ -4812,10 +4801,12 @@ function AppContent() {
                   <div className="mt-3 shrink-0 pt-1">
                     <button
                       type="button"
+                      autoFocus
                       onClick={() => setActiveEndOfDaySummary(null)}
-                      className="w-full cursor-pointer rounded-xl bg-gradient-to-b from-[#f59e0b] to-[#d97706] py-2.5 text-center text-xs font-bold text-white shadow-md hover:from-[#fbbf24] hover:to-[#b45309]"
+                      className="flex min-h-[40px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#16be7e] to-[#047857] py-2.5 text-center text-sm font-extrabold text-white shadow-md transition-colors hover:from-[#1ad18c] hover:to-[#058c65]"
                     >
-                      {text.endOfDay.continue}
+                      <Check className="h-4 w-4 shrink-0" />
+                      <span>{lang === 'es' ? 'Entendido' : 'Got it'}</span>
                     </button>
                   </div>
                 </div>
