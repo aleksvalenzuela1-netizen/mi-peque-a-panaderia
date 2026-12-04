@@ -121,6 +121,36 @@ import {
 } from '../data/worldCities';
 import { WorldTravelSummary } from '../components/WorldTravelOverlay';
 import { StorySceneChoiceEffect } from '../types/story';
+import { adjustStockSafe, clampStockValue } from '../utils/inventorySafe';
+import {
+  BAKER_UNIFORM_STYLES,
+  BAKERY_SKINS_CATALOG,
+  BakerySkinId,
+  BakerUniformStyleId,
+  calculateEarnableGoldenCrumbs,
+  DYNAMIC_WEATHER_CONFIG,
+  DynamicWeatherId,
+  getBakerySkinConfig,
+  getBakerGoldenChancePct,
+  getBakerSecondsPerBread,
+  getBakerTrayExtraBreads,
+  getCashierQueuePatienceBonusPct,
+  getCashierServeSeconds,
+  getCashierTipBonusPct,
+  getPrincipalSkillUpgradeCost,
+  getServiceStreakTipMultiplier,
+  GlobalExportOrder,
+  GOLDEN_CRUMB_BONUS_PCT_PER_UNIT,
+  MAX_PRINCIPAL_SKILL_LEVEL,
+  PerfectBakeOpportunity,
+  PrincipalBakerId,
+  PrincipalBakerProfile,
+  SECRET_RECIPES_CATALOG,
+  SecretRecipeId,
+  VipCriticOrder,
+  VipRewardChestPayload,
+} from '../data/expansionV11';
+import { leaderboardService } from '../services/leaderboardService';
 
 const MAX_CUSTOMERS = 10;
 const MAX_DELIVERY_RIDERS = 2;
@@ -254,6 +284,48 @@ export class BakerySimulation {
   private bakerWaitTimer = 0;
   private cashierTargetCustomerId: string | null = null;
   private guardPatrolDir = 1;
+
+  // --- Expansión v1.1: Skins, Clima Dinámico, Recetas Secretas, QTE y Prestigio ---
+  activeSkinId: BakerySkinId = 'classic_brick';
+  unlockedSkins: Set<BakerySkinId> = new Set(['classic_brick']);
+  weatherId: DynamicWeatherId = 'sunny';
+  weatherRemainingSeconds = DYNAMIC_WEATHER_CONFIG.sunny.defaultDurationSec;
+  weatherDurationSeconds = DYNAMIC_WEATHER_CONFIG.sunny.defaultDurationSec;
+  unlockedSecretRecipes: Set<SecretRecipeId> = new Set();
+  goldenCrumbs = 0;
+  prestigeResetCount = 0;
+  perfectBakesCount = 0;
+  perfectBakeOpportunity: PerfectBakeOpportunity | null = null;
+  private perfectBakeCooldown = 0;
+  nightsSurvived = 0;
+  lifetimeRevenueAllCycles = 0;
+  private lastClockHour = 8;
+
+  // --- Expansión v1.2: Panaderos Principales, Crítico VIP, Súper Panadería Central, Racha y x3 ---
+  principalBakers: Record<PrincipalBakerId, PrincipalBakerProfile> = {
+    master_baker: {
+      id: 'master_baker',
+      speedLevel: 1,
+      carryLevel: 1,
+      charismaLevel: 1,
+      uniformStyle: 'match_skin',
+    },
+    master_cashier: {
+      id: 'master_cashier',
+      speedLevel: 1,
+      carryLevel: 1,
+      charismaLevel: 1,
+      uniformStyle: 'match_skin',
+    },
+  };
+  activeVipCritic: VipCriticOrder | null = null;
+  pendingVipChest: VipRewardChestPayload | null = null;
+  private vipCriticSpawnTimer = 38;
+  activeExportOrder: GlobalExportOrder | null = null;
+  private exportOrderSpawnTimer = 18;
+  serviceStreak = 0;
+  perfectFreshCharges = 0;
+  perfectFreshProductId: ProductId | null = null;
 
   // --- Métricas económicas y misiones ---
   economy = {
@@ -477,6 +549,7 @@ export class BakerySimulation {
       this.products[pid] = {
         id: pid,
         stock: cfg.unlockedByDefault ? 8 : 0,
+        goldenStock: 0,
         price: cfg.fairPrice,
         unlocked: cfg.unlockedByDefault,
         totalSold: 0,
@@ -855,9 +928,11 @@ export class BakerySimulation {
       return { completed: false, earnedMoney: 0, earnedXp: 0 };
     }
 
-    // Verificar si hay stock suficiente
+    const maxStock = this.getMaxStockPerProduct();
+
+    // Verificar si hay stock suficiente antes de deducir
     for (const it of this.cateringOrder.items) {
-      const currentStock = this.products[it.productId]?.stock ?? 0;
+      const currentStock = clampStockValue(this.products[it.productId]?.stock ?? 0, maxStock);
       if (currentStock < it.count) {
         this.setNotice(
           `Stock insuficiente de ${PRODUCTS_CATALOG[it.productId].shortName} (${currentStock}/${it.count})`,
@@ -866,33 +941,50 @@ export class BakerySimulation {
       }
     }
 
-    // Deducir stock y otorgar recompensas
+    // Deducir stock de forma segura (jamás negativo) y otorgar recompensas
     for (const it of this.cateringOrder.items) {
-      this.products[it.productId].stock -= it.count;
-      this.products[it.productId].totalSold += it.count;
-      this.addRecipeMastery(it.productId, it.count * 12);
+      const st = this.products[it.productId];
+      const res = adjustStockSafe(st.stock, -it.count, maxStock);
+      if (!res.ok) {
+        return { completed: false, earnedMoney: 0, earnedXp: 0 };
+      }
+      st.stock = res.next;
+      st.totalSold += Math.abs(res.actualDelta);
+      this.addRecipeMastery(it.productId, Math.abs(res.actualDelta) * 12);
     }
 
     const { rewardMoney, rewardXp } = this.cateringOrder;
-    this.money += rewardMoney;
-    this.dayGrossSales += rewardMoney;
+    const revenueMult =
+      1 + (this.getSecretRecipeBonusPct() + this.getGoldenCrumbsBonusPct()) / 100;
+    const totalRewardMoney = Math.round(rewardMoney * revenueMult * 100) / 100;
+
+    if (totalRewardMoney > 0) {
+      this.money += totalRewardMoney;
+      this.dayGrossSales += totalRewardMoney;
+      this.economy.totalRevenue += totalRewardMoney;
+      this.lifetimeRevenueAllCycles += totalRewardMoney;
+    }
     this.addXp(rewardXp);
     this.bakeryRating = Math.min(5.0, Math.round((this.bakeryRating + 0.08) * 100) / 100);
 
-    this.pendingEvents.push({
-      id: `ev_catering_${Date.now()}`,
-      type: 'sale',
-      x: 0,
-      y: 1.8,
-      z: 3.5,
-      amount: rewardMoney,
-      label: `¡Encargo entregado! +$${rewardMoney}`,
-    });
+    if (totalRewardMoney > 0) {
+      this.pendingEvents.push({
+        id: `ev_catering_${Date.now()}`,
+        type: 'sale',
+        x: 0,
+        y: 1.8,
+        z: 3.5,
+        amount: totalRewardMoney,
+        label: `¡Encargo entregado! +$${totalRewardMoney.toFixed(0)}`,
+      });
+    }
 
     this.cateringOrder = null;
     this.cateringSpawnTimer = 90 + Math.random() * 60;
-    this.setNotice(`¡Encargo de la ciudad completado con éxito! +$${rewardMoney}`);
-    return { completed: true, earnedMoney: rewardMoney, earnedXp: rewardXp };
+    this.checkSecretRecipeUnlocks();
+    this.syncLeaderboard(false);
+    this.setNotice(`¡Encargo de la ciudad completado con éxito! +$${totalRewardMoney.toFixed(0)}`);
+    return { completed: true, earnedMoney: totalRewardMoney, earnedXp: rewardXp };
   }
 
   // ==========================================
@@ -900,8 +992,16 @@ export class BakerySimulation {
   // ==========================================
 
   hireStaff(role: StaffRole): boolean {
-    if (this.level < STAFF_SECURITY_UNLOCK_LEVEL) {
-      this.setNotice(`El personal se desbloquea en el Nivel ${STAFF_SECURITY_UNLOCK_LEVEL}`);
+    if (role === 'guard' && this.level < STAFF_SECURITY_UNLOCK_LEVEL) {
+      this.setNotice(`El Velador Nocturno se desbloquea en el Nivel ${STAFF_SECURITY_UNLOCK_LEVEL}`);
+      return false;
+    }
+    if (role === 'waiter' && this.hasCashierStaff()) {
+      this.setNotice('Ya contrataste al Cajero / Recepcionista. Mejóralo con monedas.');
+      return false;
+    }
+    if (role === 'baker' && this.hasBakerStaff()) {
+      this.setNotice('Ya contrataste al Panadero de Hornos. Mejóralo con monedas.');
       return false;
     }
     const cost =
@@ -914,15 +1014,15 @@ export class BakerySimulation {
     const perk = STAFF_TRAITS[Math.floor(Math.random() * STAFF_TRAITS.length)];
     const roleName =
       role === 'waiter'
-        ? 'Cajero/Mesero'
+        ? 'Cajero / Recepcionista'
         : role === 'baker'
-          ? 'Panadero'
+          ? 'Panadero de Hornos'
           : role === 'guard'
-            ? 'Velador'
+            ? 'Velador Nocturno'
             : 'Operario';
     const member: HiredStaffMember = {
       id: `staff_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      name: `${roleName} #${this.hiredStaff.length + 1}`,
+      name: role === 'guard' ? `${roleName} #${this.hiredStaff.filter((s) => s.role === 'guard').length + 1}` : roleName,
       role,
       level: 1,
       hiredCost: cost,
@@ -939,12 +1039,12 @@ export class BakerySimulation {
   }
 
   trainStaff(staffId: string): boolean {
-    if (this.level < STAFF_SECURITY_UNLOCK_LEVEL) {
-      this.setNotice(`El personal se desbloquea en el Nivel ${STAFF_SECURITY_UNLOCK_LEVEL}`);
-      return false;
-    }
     const mem = this.hiredStaff.find((s) => s.id === staffId);
     if (!mem || mem.level >= 5) return false;
+    if (mem.role === 'guard' && this.level < STAFF_SECURITY_UNLOCK_LEVEL) {
+      this.setNotice(`La seguridad se desbloquea en el Nivel ${STAFF_SECURITY_UNLOCK_LEVEL}`);
+      return false;
+    }
     const trainCost = Math.round(mem.hiredCost * 0.65 * mem.level);
     if (this.money < trainCost) {
       this.setNotice(`Requiere $${trainCost} para entrenar`);
@@ -1190,13 +1290,16 @@ export class BakerySimulation {
             }
           }
           if (freeOvenIdx >= 0) {
+            const trayExtra = getBakerTrayExtraBreads(
+              this.principalBakers.master_baker.carryLevel,
+            );
             const candidates = this.getOrderableProductIds()
               .filter((pid) => {
                 const cfg = PRODUCTS_CATALOG[pid];
                 const st = this.products[pid];
                 if (!cfg || !st) return false;
                 const bakingForPid = this.activeBatches.filter((b) => b.productId === pid).length;
-                const projectedStock = st.stock + bakingForPid * cfg.batchSize;
+                const projectedStock = st.stock + bakingForPid * (cfg.batchSize + trayExtra);
                 return projectedStock < maxStock && this.flourKg >= cfg.flourCost;
               })
               .sort((a, b) => (this.products[a]?.stock ?? 0) - (this.products[b]?.stock ?? 0));
@@ -1395,14 +1498,23 @@ export class BakerySimulation {
 
   private update24HourClock(dt: number): void {
     if (this.speed === 0) return;
+    const prevHour = this.lastClockHour;
     // 360 segundos reales = 24 horas in-game. 1s real = 4 in-game minutos.
-    this.clockSeconds = (this.clockSeconds + dt * (1440 / SECONDS_PER_FULL_DAY) * this.speed * (60 / 1440)) % SECONDS_PER_FULL_DAY;
+    this.clockSeconds =
+      (this.clockSeconds + dt * (1440 / SECONDS_PER_FULL_DAY) * this.speed * (60 / 1440)) %
+      SECONDS_PER_FULL_DAY;
 
-    // Detectar rollover de medianoche (00:00)
-    const prevDay = this.dayNumber;
     const currentInGameHour = (this.clockSeconds / SECONDS_PER_FULL_DAY) * 24;
+    this.lastClockHour = currentInGameHour;
 
-    // A las 00:00 (o si se cumple el ciclo completo)
+    // Al amanecer (06:00) tras superar la madrugada, contar una noche superada para ranking y recetas secretas
+    if (prevHour < 6 && currentInGameHour >= 6) {
+      this.nightsSurvived++;
+      this.checkSecretRecipeUnlocks();
+      this.syncLeaderboard(false);
+    }
+
+    // A las 00:00 (rollover de medianoche)
     if (this.clockSeconds < 0.5 && this.dayGrossSales > 0) {
       this.triggerEndOfDayRollover();
     }
@@ -1434,6 +1546,7 @@ export class BakerySimulation {
 
     this.initDailyMissionsForDay(this.dayNumber);
     this.updateDailyFeaturedProduct();
+    this.syncLeaderboard(false);
     this.setNotice(`¡Fin del Día ${this.dayNumber - 1}! Ganancia neta: $${netProfit.toFixed(2)}`);
   }
 
@@ -2177,23 +2290,33 @@ export class BakerySimulation {
     const pState = this.products[pid];
     if (!cfg || !pState || !this.isProductOrderable(pid)) return false;
     if (this.activeBatches.length >= this.getMaxOvenSlots()) return false;
-    if (this.flourKg < cfg.flourCost) {
+
+    const maxStock = this.getMaxStockPerProduct();
+    pState.stock = clampStockValue(pState.stock, maxStock);
+    if (pState.stock >= maxStock) {
+      this.setNotice(`Vitrina llena para ${cfg.shortName} (${pState.stock}/${maxStock})`);
+      return false;
+    }
+
+    const flourTransition = adjustStockSafe(this.flourKg, -cfg.flourCost, this.maxFlourKg);
+    if (!flourTransition.ok) {
       this.setNotice('Harina insuficiente para hornear este lote');
       return false;
     }
 
-    this.flourKg -= cfg.flourCost;
+    this.flourKg = flourTransition.next;
     this.dayIngredientCosts += cfg.flourCost * 1.2;
 
-    // Calcular velocidad con mejoras, nivel individual de hornos (+1%/niv) y personal
+    // Calcular duración: si hay Panadero de Hornos contratado usa 1.5s -> 0.4s por pan producido
     let duration = cfg.baseBakeTime;
-    if (this.upgrades.ovenSpeed > 0) duration *= 0.75;
-    const itemBakeSpeedPct = this.getPlacedItemStatBonusPct('bake_speed');
-    if (itemBakeSpeedPct > 0) duration /= 1 + itemBakeSpeedPct / 100;
-    const bakerBonus = this.hiredStaff
-      .filter((s) => s.role === 'baker')
-      .reduce((sum, b) => sum + b.bonusPercent, 0);
-    if (bakerBonus > 0) duration *= Math.max(0.5, 1 - bakerBonus / 100);
+    if (this.hasBakerStaff()) {
+      const secPerBread = getBakerSecondsPerBread(this.principalBakers.master_baker.speedLevel);
+      duration = secPerBread * Math.max(1, cfg.batchSize);
+    } else {
+      if (this.upgrades.ovenSpeed > 0) duration *= 0.75;
+      const itemBakeSpeedPct = this.getPlacedItemStatBonusPct('bake_speed');
+      if (itemBakeSpeedPct > 0) duration /= 1 + itemBakeSpeedPct / 100;
+    }
     if (this.activeBoosts.turboOven > 0) duration *= 0.5;
 
     const maxSlots = this.getMaxOvenSlots();
@@ -2230,13 +2353,14 @@ export class BakerySimulation {
       this.setNotice(`Requiere $${FLOUR_PACK_COST} para comprar harina`);
       return false;
     }
-    if (this.flourKg >= this.maxFlourKg) {
+    const flourTransition = adjustStockSafe(this.flourKg, FLOUR_PACK_KG, this.maxFlourKg);
+    if (!flourTransition.ok) {
       this.setNotice('El depósito de harina está lleno');
       return false;
     }
 
-    this.money -= FLOUR_PACK_COST;
-    this.flourKg = Math.min(this.maxFlourKg, this.flourKg + FLOUR_PACK_KG);
+    this.money = Math.max(0, Math.round((this.money - FLOUR_PACK_COST) * 100) / 100);
+    this.flourKg = flourTransition.next;
     this.economy.flourPacksBought++;
     this.dayIngredientCosts += FLOUR_PACK_COST;
     return true;
@@ -2265,23 +2389,39 @@ export class BakerySimulation {
     if (!this.activeTakeawayOrder) {
       return { completed: false, earnedMoney: 0, earnedXp: 0 };
     }
+    const maxStock = this.getMaxStockPerProduct();
     for (const it of this.activeTakeawayOrder.items) {
-      if ((this.products[it.productId]?.stock ?? 0) < it.required) {
+      const safeStock = clampStockValue(this.products[it.productId]?.stock ?? 0, maxStock);
+      if (safeStock < it.required) {
         return { completed: false, earnedMoney: 0, earnedXp: 0 };
       }
     }
     for (const it of this.activeTakeawayOrder.items) {
-      this.products[it.productId].stock -= it.required;
-      this.products[it.productId].totalSold += it.required;
+      const st = this.products[it.productId];
+      const res = adjustStockSafe(st.stock, -it.required, maxStock);
+      if (!res.ok) {
+        return { completed: false, earnedMoney: 0, earnedXp: 0 };
+      }
+      st.stock = res.next;
+      st.totalSold += Math.abs(res.actualDelta);
     }
 
     const { rewardMoney, rewardXp } = this.activeTakeawayOrder;
-    this.money += rewardMoney;
-    this.dayGrossSales += rewardMoney;
+    const revenueMult =
+      1 + (this.getSecretRecipeBonusPct() + this.getGoldenCrumbsBonusPct()) / 100;
+    const totalEarned = Math.round(rewardMoney * revenueMult * 100) / 100;
+    if (totalEarned > 0) {
+      this.money += totalEarned;
+      this.dayGrossSales += totalEarned;
+      this.economy.totalRevenue += totalEarned;
+      this.lifetimeRevenueAllCycles += totalEarned;
+    }
     this.addXp(rewardXp);
     this.activeTakeawayOrder = null;
     this.takeawaySpawnTimer = 45;
-    return { completed: true, earnedMoney: rewardMoney, earnedXp: rewardXp };
+    this.checkSecretRecipeUnlocks();
+    this.syncLeaderboard(false);
+    return { completed: true, earnedMoney: totalEarned, earnedXp: rewardXp };
   }
 
   private updateTakeaway(dt: number): void {
@@ -2335,21 +2475,62 @@ export class BakerySimulation {
 
   private completeCustomerSale(c: CustomerEntity, index: number): boolean {
     const pState = this.products[c.desiredProduct];
-    if (!pState || pState.stock <= 0) {
+    const maxStock = this.getMaxStockPerProduct();
+    if (!pState) {
       c.state = 'leaving_angry';
       c.leaveReason = 'no_stock';
       this.economy.customersLost++;
       return false;
     }
 
-    pState.stock--;
-    pState.totalSold++;
+    // Venta segura: rechaza limpiamente si el stock es 0 (jamás deja -1)
+    const primarySale = adjustStockSafe(pState.stock, -1, maxStock);
+    if (!primarySale.ok) {
+      pState.stock = primarySale.next;
+      c.state = 'leaving_angry';
+      c.leaveReason = 'no_stock';
+      this.economy.customersLost++;
+      return false;
+    }
+
+    pState.stock = primarySale.next;
+    pState.totalSold += Math.abs(primarySale.actualDelta);
     this.addRecipeMastery(c.desiredProduct, 5);
 
-    const saleValueBonusPct = this.getPlacedItemStatBonusPct('sale_value');
+    const hasCashier = this.hasCashierStaff();
+    const saleValueBonusPct =
+      this.getPlacedItemStatBonusPct('sale_value') +
+      this.getSecretRecipeBonusPct() +
+      this.getGoldenCrumbsBonusPct();
     const itemTipBonusPct = this.getPlacedItemStatBonusPct('tips');
+    const weatherTipBonusPct = DYNAMIC_WEATHER_CONFIG[this.weatherId].tipBonusPct;
+    const cashierCharismaPct = hasCashier
+      ? getCashierTipBonusPct(this.principalBakers.master_cashier.charismaLevel)
+      : 0;
+    const rushTipPct = this.rushHourActive ? 25 : 0;
 
     let salePrice = pState.price * (1 + saleValueBonusPct / 100);
+    let usedGoldenLoaf = false;
+    if ((pState.goldenStock ?? 0) > 0) {
+      pState.goldenStock = Math.max(0, Math.min(pState.stock, (pState.goldenStock ?? 0) - 1));
+      salePrice *= 1.5;
+      usedGoldenLoaf = true;
+    } else {
+      pState.goldenStock = 0;
+    }
+
+    let usedPerfectFreshX3 = false;
+    if (
+      this.perfectFreshCharges > 0 &&
+      (!this.perfectFreshProductId || this.perfectFreshProductId === c.desiredProduct)
+    ) {
+      salePrice *= 3;
+      usedPerfectFreshX3 = true;
+      this.perfectFreshCharges = Math.max(0, this.perfectFreshCharges - 1);
+      if (this.perfectFreshCharges === 0) {
+        this.perfectFreshProductId = null;
+      }
+    }
     if (this.activeBoosts.doubleRevenue > 0) salePrice *= 2;
 
     // Evaluar mesa de salón libre (desde Nivel 2+) y "Combo de Salón" (pan + bebida)
@@ -2369,42 +2550,76 @@ export class BakerySimulation {
       });
 
       if (pairedProduct) {
-        pairedProduct.stock--;
-        pairedProduct.totalSold++;
-        this.addRecipeMastery(pairedProduct.id, 5);
-        let pairPrice = pairedProduct.price * (1 + saleValueBonusPct / 100);
-        if (this.activeBoosts.doubleRevenue > 0) pairPrice *= 2;
-        salePrice += pairPrice;
-        salonComboTip = Math.round(salePrice * 0.2 * 100) / 100;
-        salonExtraXp = 5;
-        comboTriggered = true;
-        c.hasSalonCombo = true;
-        c.salonDrinkId = orderedIsDrink ? c.desiredProduct : pairedProduct.id;
+        const pairSale = adjustStockSafe(pairedProduct.stock, -1, maxStock);
+        if (pairSale.ok) {
+          pairedProduct.stock = pairSale.next;
+          pairedProduct.totalSold += Math.abs(pairSale.actualDelta);
+          this.addRecipeMastery(pairedProduct.id, 5);
+          let pairPrice = pairedProduct.price * (1 + saleValueBonusPct / 100);
+          if (this.activeBoosts.doubleRevenue > 0) pairPrice *= 2;
+          salePrice += pairPrice;
+          salonComboTip = Math.round(salePrice * 0.2 * 100) / 100;
+          salonExtraXp = 5;
+          comboTriggered = true;
+          c.hasSalonCombo = true;
+          c.salonDrinkId = orderedIsDrink ? c.desiredProduct : pairedProduct.id;
+        }
       }
     }
 
+    // Actualizar Racha de Servicio: sube mientras la vitrina no quede completamente vacía
+    if (this.getTotalOrderableStock() > 0) {
+      this.serviceStreak++;
+    } else {
+      this.serviceStreak = 0;
+    }
+
     const prestigePct = this.getPrestigeBonusPct();
-    const totalTipPct = prestigePct + itemTipBonusPct;
+    const baseTipPct =
+      prestigePct + itemTipBonusPct + weatherTipBonusPct + cashierCharismaPct + rushTipPct;
+    const streakMult = getServiceStreakTipMultiplier(this.serviceStreak);
+    const effectiveTipPct = Math.round(
+      (baseTipPct > 0 ? baseTipPct : this.serviceStreak >= 2 ? 10 : 0) * streakMult,
+    );
     const bonusTip =
-      totalTipPct > 0 ? Math.round(salePrice * (totalTipPct / 100) * 100) / 100 : 0;
+      effectiveTipPct > 0 ? Math.round(salePrice * (effectiveTipPct / 100) * 100) / 100 : 0;
     const totalEarned = Math.round((salePrice + bonusTip + salonComboTip) * 100) / 100;
-    this.money += totalEarned;
-    this.dayGrossSales += totalEarned;
-    this.economy.totalRevenue += totalEarned;
+
+    if (totalEarned > 0) {
+      this.money += totalEarned;
+      this.dayGrossSales += totalEarned;
+      this.economy.totalRevenue += totalEarned;
+      this.lifetimeRevenueAllCycles += totalEarned;
+    }
     this.economy.customersServed++;
     this.addXp(4 + salonExtraXp);
 
-    this.pendingEvents.push({
-      id: `sale_${Date.now()}_${index}`,
-      type: comboTriggered ? 'tip' : 'sale',
-      x: c.x,
-      y: 1.5,
-      z: c.z,
-      amount: totalEarned,
-      label: comboTriggered
-        ? `¡Combo de Salón! +$${totalEarned.toFixed(2)} (+20% · +${salonExtraXp} XP)`
-        : undefined,
-    });
+    // Emitir moneda flotante dorada directamente sobre la caja registradora (solo si > 0)
+    if (totalEarned > 0) {
+      const regSpot = BAKERY_LAYOUT.registerPaySpot;
+      let floatLabel: string | undefined;
+      if (usedPerfectFreshX3) {
+        floatLabel = `✨ x3 RECIÉN HORNEADA +$${totalEarned.toFixed(2)}`;
+      } else if (usedGoldenLoaf) {
+        floatLabel = `✨ Pan Dorado (+50%) +$${totalEarned.toFixed(2)}`;
+      } else if (comboTriggered) {
+        floatLabel = `¡Combo de Salón! +$${totalEarned.toFixed(2)} (+20% · +${salonExtraXp} XP)`;
+      } else if (streakMult > 1.05) {
+        floatLabel = `+$${totalEarned.toFixed(2)} 🔥×${streakMult.toFixed(1)}`;
+      }
+      this.pendingEvents.push({
+        id: `sale_${Date.now()}_${index}`,
+        type: comboTriggered || usedPerfectFreshX3 || usedGoldenLoaf ? 'tip' : 'sale',
+        x: regSpot.x,
+        y: 1.65,
+        z: regSpot.z,
+        amount: totalEarned,
+        label: floatLabel,
+      });
+    }
+
+    this.checkSecretRecipeUnlocks();
+    this.syncLeaderboard(false);
 
     c.carriedProduct = c.desiredProduct;
     c.waitTimer = 0;
@@ -2429,8 +2644,10 @@ export class BakerySimulation {
     const timeScale = this.speed;
     if (timeScale === 0) return;
 
-    // Frecuencia de llegada ajustada por hora del día y nivel de adornos (+1%/niv tráfico)
+    // Frecuencia de llegada ajustada por hora del día, clima dinámico y nivel de adornos
     const timeOfDay = this.getTimeOfDay();
+    const weatherTrafficMult = DYNAMIC_WEATHER_CONFIG[this.weatherId].trafficMult;
+    const rushTrafficMult = this.rushHourActive ? 1.55 : 1.0;
     const trafficMult =
       (timeOfDay === 'morning'
         ? 1.0
@@ -2439,19 +2656,21 @@ export class BakerySimulation {
           : timeOfDay === 'night'
             ? 0.45
             : 0.25) *
-      (1 + this.getPlacedItemStatBonusPct('traffic') / 100);
+      (1 + this.getPlacedItemStatBonusPct('traffic') / 100) *
+      weatherTrafficMult *
+      rushTrafficMult;
 
     this.customerSpawnTimer -= dt * timeScale * trafficMult;
     if (this.customerSpawnTimer <= 0 && this.customers.length < MAX_CUSTOMERS && this.isOpen) {
       this.spawnCustomer();
-      this.customerSpawnTimer = 3.5 + Math.random() * 2.5;
+      this.customerSpawnTimer = (this.rushHourActive ? 2.1 : 3.5) + Math.random() * 2.2;
     }
 
+    // Cobro automático SOLO cuando hay Cajero / Recepcionista contratado (1.50s Nv.1 -> 0.40s Nv.10 a 1x)
     const hasCashier = this.hasCashierStaff();
-    const cashierSpeedBonus = this.hiredStaff
-      .filter((s) => s.role === 'waiter')
-      .reduce((sum, w) => sum + w.bonusPercent, 0);
-    const autoServeDuration = Math.max(0.45, 0.95 * (1 - Math.min(0.5, cashierSpeedBonus / 100)));
+    const autoServeDuration = hasCashier
+      ? getCashierServeSeconds(this.principalBakers.master_cashier.speedLevel)
+      : 0;
 
     // Actualizar cada cliente
     for (let i = this.customers.length - 1; i >= 0; i--) {
@@ -2525,18 +2744,23 @@ export class BakerySimulation {
 
         case 'paying': {
           if (hasCashier) {
-            // Servicio automático por Cajero / Mesero NPC contratado
+            // Cobro automático por el Cajero / Recepcionista contratado
+            c.mood = 'happy';
             if (c.actionTimer >= autoServeDuration) {
               this.completeCustomerSale(c, i);
             }
           } else {
-            // Sin Cajero NPC contratado: espera a que el jugador toque al cliente / caja para cobrar
+            // Sin cajero contratado: el jugador debe cobrar manualmente antes de que se agote la paciencia
             c.waitTimer += dt * timeScale;
             c.mood = c.waitTimer > c.maxPatience * 0.65 ? 'impatient' : 'neutral';
             if (c.waitTimer >= c.maxPatience) {
               c.state = 'leaving_angry';
               c.leaveReason = 'timeout';
+              c.targetX = BAKERY_LAYOUT.entranceOutside.x;
+              c.targetZ = BAKERY_LAYOUT.entranceOutside.z;
               this.economy.customersLost++;
+              this.popularity = Math.max(0, this.popularity - 2);
+              this.serviceStreak = 0;
             }
           }
           break;
@@ -2613,6 +2837,11 @@ export class BakerySimulation {
     const desired =
       orderableProds[Math.floor(Math.random() * orderableProds.length)] ?? 'baguette';
 
+    const itemPatiencePct = this.getPlacedItemStatBonusPct('patience');
+    const cashierQueuePatiencePct = this.hasCashierStaff()
+      ? getCashierQueuePatienceBonusPct(this.principalBakers.master_cashier.carryLevel)
+      : 0;
+
     this.customers.push({
       id: `cust_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       x: BAKERY_LAYOUT.entranceOutside.x + (Math.random() - 0.5) * 0.8,
@@ -2627,7 +2856,9 @@ export class BakerySimulation {
       desiredProduct: desired,
       carriedProduct: null,
       waitTimer: 0,
-      maxPatience: Math.round(26 * (1 + this.getPlacedItemStatBonusPct('patience') / 100)),
+      maxPatience: Math.round(
+        26 * (1 + (itemPatiencePct + cashierQueuePatiencePct) / 100),
+      ),
       actionTimer: 0,
       actionDuration: 1.5,
       seatIndex: -1,
@@ -2646,6 +2877,15 @@ export class BakerySimulation {
 
     // 1. Reloj de 24 horas y ciclo de luz
     this.update24HourClock(dt);
+
+    // 1b. Clima dinámico (Soleado / Lluvia / Festival), Horneo Perfecto QTE, Hora Pico, Críticos VIP y Exportación
+    this.updateDynamicWeather(dt);
+    this.updatePerfectBakeQte(dt);
+    this.updateRushHourAndVipCritic(dt);
+    this.updateGlobalExportOrders(dt);
+    if (this.serviceStreak > 0 && this.getTotalOrderableStock() <= 0) {
+      this.serviceStreak = 0;
+    }
 
     // 2. Ladrón y alertas antirrobo
     this.updateThief(dt);
@@ -2669,28 +2909,73 @@ export class BakerySimulation {
       this.cateringOrder = null;
     }
 
-    // 4. Hornos y lotes en cocción
+    // 4. Hornos y lotes en cocción (con límite estricto de vitrina: jamás 22/20)
+    const maxStock = this.getMaxStockPerProduct();
     for (let i = this.activeBatches.length - 1; i >= 0; i--) {
       const b = this.activeBatches[i];
       b.elapsed += dt * (this.speed > 0 ? this.speed : 0);
       if (b.elapsed >= b.duration) {
         const pState = this.products[b.productId];
         if (pState) {
-          pState.stock += b.batchSize;
-          this.economy.batchesBaked++;
-          this.economy.totalBreadsBaked += b.batchSize;
-          this.addXp(6);
-          const ovenPos = this.getOvenWorldPos(b.ovenIndex);
-          this.pendingEvents.push({
-            id: `bake_done_${Date.now()}_${i}`,
-            type: 'bake_done',
-            x: ovenPos.x,
-            y: 1.5,
-            z: ovenPos.z,
-            label: `+${b.batchSize} ${PRODUCTS_CATALOG[b.productId].shortName}`,
-          });
-          if (this.hasBakerStaff()) {
-            this.bakerPendingRestock = true;
+          const hasBaker = this.hasBakerStaff();
+          const trayExtra = hasBaker
+            ? getBakerTrayExtraBreads(this.principalBakers.master_baker.carryLevel)
+            : 0;
+          const producedTarget = b.batchSize + trayExtra;
+          const stockRes = adjustStockSafe(pState.stock, producedTarget, maxStock);
+          pState.stock = stockRes.next;
+
+          if (stockRes.ok && stockRes.actualDelta > 0) {
+            const goldenChancePct = hasBaker
+              ? getBakerGoldenChancePct(this.principalBakers.master_baker.charismaLevel)
+              : 0;
+            const isGolden = hasBaker && Math.random() * 100 < goldenChancePct;
+            if (isGolden) {
+              pState.goldenStock = Math.min(
+                pState.stock,
+                (pState.goldenStock ?? 0) + stockRes.actualDelta,
+              );
+            } else {
+              pState.goldenStock = Math.min(pState.stock, pState.goldenStock ?? 0);
+            }
+
+            this.economy.batchesBaked++;
+            this.economy.totalBreadsBaked += stockRes.actualDelta;
+            this.addXp(6);
+            const ovenPos = this.getOvenWorldPos(b.ovenIndex);
+            this.pendingEvents.push({
+              id: `bake_done_${Date.now()}_${i}`,
+              type: isGolden ? 'tip' : 'bake_done',
+              x: ovenPos.x,
+              y: 1.5,
+              z: ovenPos.z,
+              amount: stockRes.actualDelta,
+              label: isGolden
+                ? `✨ +${stockRes.actualDelta} ${PRODUCTS_CATALOG[b.productId].shortName} Dorado`
+                : `+${stockRes.actualDelta} ${PRODUCTS_CATALOG[b.productId].shortName}`,
+            });
+            if (hasBaker) {
+              this.bakerPendingRestock = true;
+            }
+            // Destello dorado opcional de "Horneo Perfecto" (~42% de probabilidad, sin bloquear)
+            if (
+              !this.perfectBakeOpportunity &&
+              this.perfectBakeCooldown <= 0 &&
+              Math.random() < 0.42
+            ) {
+              this.perfectBakeOpportunity = {
+                id: `qte_${Date.now()}_${b.ovenIndex}`,
+                ovenIndex: b.ovenIndex,
+                productId: b.productId,
+                remainingSeconds: 5.0,
+                totalSeconds: 5.0,
+              };
+            }
+            this.checkSecretRecipeUnlocks();
+          } else {
+            this.setNotice(
+              `Vitrina llena para ${PRODUCTS_CATALOG[b.productId].shortName} (${pState.stock}/${maxStock})`,
+            );
           }
         }
         this.activeBatches.splice(i, 1);
@@ -2704,7 +2989,7 @@ export class BakerySimulation {
     this.updateCustomers(dt);
     this.updateTakeaway(dt);
 
-    // 6. Temporizadores de potenciadores
+    // 7. Temporizadores de potenciadores
     if (this.activeBoosts.doubleRevenue > 0) {
       this.activeBoosts.doubleRevenue = Math.max(0, this.activeBoosts.doubleRevenue - dt);
     }
@@ -2721,7 +3006,8 @@ export class BakerySimulation {
   // ==========================================
 
   addXp(amount: number): void {
-    const prestigeMult = 1 + this.getPrestigeBonusPct() / 100;
+    const prestigeMult =
+      1 + (this.getPrestigeBonusPct() + this.getGoldenCrumbsBonusPct()) / 100;
     const scaled = Math.max(1, Math.round(amount * prestigeMult));
     const req = getXpRequiredForLevel(this.level);
 
@@ -2778,9 +3064,26 @@ export class BakerySimulation {
 
   getMaxStockPerProduct(): number {
     const ownedDisplays = Math.max(1, this.getOwnedArtisanDisplayIds().length);
-    const baseCap = 12 + ownedDisplays * 8 + this.upgrades.displayCapacity * 10;
+    const principalCarryBonus = this.hasBakerStaff()
+      ? Math.max(0, this.principalBakers.master_baker.carryLevel - 1)
+      : 0;
+    const baseCap =
+      12 + ownedDisplays * 8 + this.upgrades.displayCapacity * 10 + principalCarryBonus;
     const capBonusPct = this.getPlacedItemStatBonusPct('capacity');
     return Math.round(baseCap * (1 + capBonusPct / 100));
+  }
+
+  getTotalOrderableStock(): number {
+    let total = 0;
+    const orderables = this.getOrderableProductIds();
+    for (let i = 0; i < orderables.length; i++) {
+      total += Math.max(0, this.products[orderables[i]]?.stock ?? 0);
+    }
+    return total;
+  }
+
+  isSuperBakeryUnlocked(): boolean {
+    return this.goldenCrumbs >= 1 || this.prestigeResetCount >= 1;
   }
 
   getNextUpgradeCost(uid: UpgradeId): number | null {
@@ -2895,11 +3198,12 @@ export class BakerySimulation {
   }
 
   grantAdReward(adType: AdRewardType, ticketsGranted: number): { ticketsGranted: number } {
-    this.goldenTickets += ticketsGranted;
+    this.goldenTickets += Math.max(0, Math.floor(ticketsGranted));
     if (adType === 'double_revenue') {
       this.activeBoosts.doubleRevenue = 120;
     } else if (adType === 'bonus_flour') {
-      this.flourKg = Math.min(this.maxFlourKg, this.flourKg + 20);
+      const flourRes = adjustStockSafe(this.flourKg, 20, this.maxFlourKg);
+      this.flourKg = flourRes.next;
     }
     return { ticketsGranted };
   }
@@ -2927,10 +3231,12 @@ export class BakerySimulation {
       this.activeBoosts.vipMagnet = Math.max(this.activeBoosts.vipMagnet, effect.bonusBoostSeconds ?? 90);
     }
     if (effect.bonusStockProduct && effect.bonusStockCount && this.products[effect.bonusStockProduct]) {
-      this.products[effect.bonusStockProduct].stock = Math.min(
+      const res = adjustStockSafe(
+        this.products[effect.bonusStockProduct].stock,
+        effect.bonusStockCount,
         this.getMaxStockPerProduct(),
-        this.products[effect.bonusStockProduct].stock + effect.bonusStockCount,
       );
+      this.products[effect.bonusStockProduct].stock = res.next;
     }
   }
 
@@ -2989,6 +3295,613 @@ export class BakerySimulation {
   }
 
   // ==========================================
+  // EXPANSIÓN v1.1: SKINS, CLIMA, RECETAS SECRETAS, QTE, PRESTIGIO & RANKING
+  // ==========================================
+
+  getSecretRecipeBonusPct(): number {
+    let total = 0;
+    for (const rec of SECRET_RECIPES_CATALOG) {
+      if (this.unlockedSecretRecipes.has(rec.id)) {
+        total += rec.revenueBonusPct;
+      }
+    }
+    return total;
+  }
+
+  getGoldenCrumbsBonusPct(): number {
+    return this.goldenCrumbs * GOLDEN_CRUMB_BONUS_PCT_PER_UNIT;
+  }
+
+  private checkSecretRecipeUnlocks(): void {
+    const lifetimeRev = Math.max(this.lifetimeRevenueAllCycles, this.economy.totalRevenue);
+    const rules: Array<{ id: SecretRecipeId; met: boolean }> = [
+      { id: 'masa_madre_ancestral', met: this.economy.batchesBaked >= 15 },
+      { id: 'glaseado_lluvia_miel', met: this.economy.customersServed >= 35 },
+      { id: 'brioche_oro_horno', met: this.perfectBakesCount >= 3 },
+      { id: 'tarta_festival_nocturno', met: this.nightsSurvived >= 3 },
+      {
+        id: 'corona_migas_oro',
+        met: lifetimeRev >= 3500 || this.prestigeResetCount >= 1 || this.goldenCrumbs >= 1,
+      },
+    ];
+
+    for (const r of rules) {
+      if (r.met && !this.unlockedSecretRecipes.has(r.id)) {
+        this.unlockedSecretRecipes.add(r.id);
+        const cfg = SECRET_RECIPES_CATALOG.find((item) => item.id === r.id);
+        if (cfg) {
+          this.setNotice(
+            `¡Receta Secreta desbloqueada: ${cfg.nameEs}! (+${cfg.revenueBonusPct}% ganancias permanentes)`,
+          );
+          leaderboardService.triggerHappytime();
+        }
+      }
+    }
+  }
+
+  private updateDynamicWeather(dt: number): void {
+    if (this.speed === 0) return;
+    this.weatherRemainingSeconds -= dt * this.speed;
+    if (this.weatherRemainingSeconds <= 0) {
+      const order: DynamicWeatherId[] = ['sunny', 'rain', 'festival'];
+      const curIdx = order.indexOf(this.weatherId);
+      const nextId = order[(curIdx + 1) % order.length];
+      this.setDynamicWeather(nextId, true);
+    }
+  }
+
+  setDynamicWeather(weatherId: DynamicWeatherId, announce = false): void {
+    const cfg = DYNAMIC_WEATHER_CONFIG[weatherId];
+    if (!cfg) return;
+    this.weatherId = weatherId;
+    this.weatherDurationSeconds = cfg.defaultDurationSec;
+    this.weatherRemainingSeconds = cfg.defaultDurationSec;
+    if (announce) {
+      this.setNotice(`Clima actual: ${cfg.nameEs} · ${cfg.effectEs}`);
+    }
+  }
+
+  private updatePerfectBakeQte(dt: number): void {
+    if (this.perfectBakeCooldown > 0) {
+      this.perfectBakeCooldown = Math.max(0, this.perfectBakeCooldown - dt);
+    }
+    if (!this.perfectBakeOpportunity) return;
+    if (this.speed === 0) return;
+    this.perfectBakeOpportunity.remainingSeconds -= dt;
+    if (this.perfectBakeOpportunity.remainingSeconds <= 0) {
+      this.perfectBakeOpportunity = null;
+      this.perfectBakeCooldown = 8;
+    }
+  }
+
+  claimPerfectBakeQte(): { claimed: boolean; bonusMoney: number; bonusBreadAdded: number } {
+    const opp = this.perfectBakeOpportunity;
+    if (!opp) {
+      return { claimed: false, bonusMoney: 0, bonusBreadAdded: 0 };
+    }
+
+    this.perfectBakeOpportunity = null;
+    this.perfectBakeCooldown = 14;
+    this.perfectBakesCount++;
+    // Activa 3 ventas "Recién Horneada Perfecta" con x3 valor y potencia la Racha de Servicio
+    this.perfectFreshCharges = Math.min(9, this.perfectFreshCharges + 3);
+    this.perfectFreshProductId = opp.productId as ProductId;
+    this.serviceStreak += 2;
+
+    const baseBonus = 18 + this.level * 8;
+    const bonusMult = 1 + (this.getSecretRecipeBonusPct() + this.getGoldenCrumbsBonusPct()) / 100;
+    const bonusMoney = Math.round(baseBonus * bonusMult * 100) / 100;
+
+    if (bonusMoney > 0) {
+      this.money += bonusMoney;
+      this.dayGrossSales += bonusMoney;
+      this.economy.totalRevenue += bonusMoney;
+      this.lifetimeRevenueAllCycles += bonusMoney;
+    }
+    this.addXp(8);
+
+    // +1 pan extra solo si la vitrina tiene espacio real (jamás desborda)
+    let bonusBreadAdded = 0;
+    const pState = this.products[opp.productId as ProductId];
+    if (pState) {
+      const stockRes = adjustStockSafe(pState.stock, 1, this.getMaxStockPerProduct());
+      if (stockRes.ok && stockRes.actualDelta > 0) {
+        pState.stock = stockRes.next;
+        bonusBreadAdded = stockRes.actualDelta;
+        this.economy.totalBreadsBaked += bonusBreadAdded;
+      }
+    }
+
+    const ovenPos = this.getOvenWorldPos(opp.ovenIndex);
+    if (bonusMoney > 0) {
+      this.pendingEvents.push({
+        id: `qte_perfect_${Date.now()}`,
+        type: 'tip',
+        x: ovenPos.x,
+        y: 1.9,
+        z: ovenPos.z,
+        amount: bonusMoney,
+        label:
+          bonusBreadAdded > 0
+            ? `¡HORNEO PERFECTO x3! +$${bonusMoney.toFixed(0)} · +${bonusBreadAdded} pan`
+            : `¡HORNEO PERFECTO x3! +$${bonusMoney.toFixed(0)}`,
+      });
+    }
+
+    this.checkSecretRecipeUnlocks();
+    this.syncLeaderboard(false);
+    leaderboardService.triggerHappytime();
+    return { claimed: true, bonusMoney, bonusBreadAdded };
+  }
+
+  // ==========================================
+  // EXPANSIÓN v1.2: HORA PICO, CRÍTICOS VIP, PANADEROS PRINCIPALES & EXPORTACIÓN
+  // ==========================================
+
+  private updateRushHourAndVipCritic(dt: number): void {
+    if (this.speed === 0 || !this.isOpen) return;
+    const step = dt * this.speed;
+
+    // 1. Hora Pico periódica
+    if (this.rushHourActive) {
+      this.rushHourRemaining = Math.max(0, this.rushHourRemaining - step);
+      if (this.rushHourRemaining <= 0) {
+        this.rushHourActive = false;
+        this.rushHourCooldown = 95;
+      }
+    } else {
+      this.rushHourCooldown -= step;
+      if (this.rushHourCooldown <= 0) {
+        this.rushHourActive = true;
+        this.rushHourDuration = 28;
+        this.rushHourRemaining = 28;
+        this.rushHourNonce++;
+        this.setNotice('¡HORA PICO! Más clientes y +25% propinas durante 28s.');
+      }
+    }
+
+    // 2. Crítico Gastronómico VIP con pedido combo y Cofre de Recompensa
+    if (this.activeVipCritic) {
+      this.activeVipCritic.remainingSeconds -= dt;
+      if (this.activeVipCritic.remainingSeconds <= 0) {
+        this.activeVipCritic = null;
+        this.vipCriticSpawnTimer = 58;
+        this.setNotice('El Crítico Gastronómico VIP se retiró sin recibir su combo.');
+      }
+      return;
+    }
+
+    if (this.pendingVipChest) return;
+
+    this.vipCriticSpawnTimer -= step;
+    if (this.vipCriticSpawnTimer <= 0) {
+      this.spawnVipCriticOrder();
+    }
+  }
+
+  private spawnVipCriticOrder(): void {
+    const eligible = this.getOrderableProductIds();
+    if (eligible.length === 0) {
+      this.vipCriticSpawnTimer = 25;
+      return;
+    }
+    const breads = eligible.filter((pid) => !PRODUCTS_CATALOG[pid]?.isBeverage);
+    const drinks = eligible.filter((pid) => Boolean(PRODUCTS_CATALOG[pid]?.isBeverage));
+    const items: Array<{ productId: ProductId; required: number }> = [];
+
+    const firstBread = breads.length > 0 ? breads[Math.floor(Math.random() * breads.length)] : eligible[0];
+    items.push({ productId: firstBread, required: 2 });
+
+    if (drinks.length > 0) {
+      const drink = drinks[Math.floor(Math.random() * drinks.length)];
+      items.push({ productId: drink, required: 1 });
+    } else if (eligible.length >= 2) {
+      const other = eligible.find((p) => p !== firstBread);
+      if (other) items.push({ productId: other, required: 1 });
+    }
+
+    const critics = [
+      {
+        nameEs: 'Chef Marcela Delacroix',
+        nameEn: 'Chef Marcela Delacroix',
+        titleEs: 'Crítica Guía Dorada',
+        titleEn: 'Golden Guide Critic',
+      },
+      {
+        nameEs: 'Don Mateo Villalobos',
+        nameEn: 'Don Mateo Villalobos',
+        titleEs: 'Catador Maestro VIP',
+        titleEn: 'VIP Master Taster',
+      },
+      {
+        nameEs: 'Sora Takahashi',
+        nameEn: 'Sora Takahashi',
+        titleEs: 'Editora Gourmet',
+        titleEn: 'Gourmet Editor',
+      },
+    ];
+    const picked = critics[Math.floor(Math.random() * critics.length)];
+    const baseReward = 95 + this.level * 35 + (this.rushHourActive ? 40 : 0);
+
+    this.activeVipCritic = {
+      id: `vip_critic_${Date.now()}`,
+      criticNameEs: picked.nameEs,
+      criticNameEn: picked.nameEn,
+      criticTitleEs: picked.titleEs,
+      criticTitleEn: picked.titleEn,
+      items,
+      remainingSeconds: 60,
+      totalSeconds: 60,
+      rewardMoney: baseReward,
+      rewardXp: 24 + this.level * 5,
+      rewardReputation: 0.15,
+    };
+    this.vipCriticSpawnTimer = 75;
+    this.setNotice(`¡Llegó ${picked.nameEs} (Crítico VIP)! Entrega su combo por un Cofre de Recompensa.`);
+  }
+
+  fulfillVipCriticOrder(): boolean {
+    const order = this.activeVipCritic;
+    if (!order) return false;
+    const maxStock = this.getMaxStockPerProduct();
+
+    // Verificación previa estricta (sin deducciones parciales ni negativos)
+    for (const item of order.items) {
+      const st = this.products[item.productId as ProductId];
+      if (!st || clampStockValue(st.stock, maxStock) < item.required) {
+        return false;
+      }
+    }
+
+    for (const item of order.items) {
+      const st = this.products[item.productId as ProductId];
+      const res = adjustStockSafe(st.stock, -item.required, maxStock);
+      if (!res.ok) return false;
+      st.stock = res.next;
+      st.totalSold += Math.abs(res.actualDelta);
+    }
+
+    const mult = 1 + (this.getSecretRecipeBonusPct() + this.getGoldenCrumbsBonusPct()) / 100;
+    const finalMoney = Math.round(order.rewardMoney * mult * 100) / 100;
+
+    this.pendingVipChest = {
+      id: `chest_${Date.now()}`,
+      criticNameEs: order.criticNameEs,
+      criticNameEn: order.criticNameEn,
+      money: finalMoney,
+      xp: order.rewardXp,
+      reputationBoost: order.rewardReputation,
+    };
+    this.activeVipCritic = null;
+    this.economy.vipServed++;
+    this.serviceStreak += 3;
+    this.vipCriticSpawnTimer = 72;
+    this.setNotice('¡Pedido VIP entregado! Abre tu Cofre de Recompensa.');
+    return true;
+  }
+
+  claimVipRewardChest(): { claimed: boolean; money: number; xp: number; ratingGain: number } {
+    const chest = this.pendingVipChest;
+    if (!chest) {
+      return { claimed: false, money: 0, xp: 0, ratingGain: 0 };
+    }
+    this.pendingVipChest = null;
+    if (chest.money > 0) {
+      this.money += chest.money;
+      this.dayGrossSales += chest.money;
+      this.economy.totalRevenue += chest.money;
+      this.lifetimeRevenueAllCycles += chest.money;
+    }
+    this.addXp(chest.xp);
+    this.bakeryRating = Math.min(
+      5.0,
+      Math.round((this.bakeryRating + chest.reputationBoost) * 100) / 100,
+    );
+    this.popularity = Math.min(100, Math.round(this.popularity + 8));
+
+    const regSpot = BAKERY_LAYOUT.registerPaySpot;
+    if (chest.money > 0) {
+      this.pendingEvents.push({
+        id: `vip_chest_${Date.now()}`,
+        type: 'vip_ticket',
+        x: regSpot.x,
+        y: 1.9,
+        z: regSpot.z,
+        amount: chest.money,
+        label: `🏆 COFRE VIP +$${chest.money.toFixed(0)} · +${chest.reputationBoost.toFixed(2)}⭐`,
+      });
+    }
+
+    this.checkSecretRecipeUnlocks();
+    this.syncLeaderboard(true);
+    leaderboardService.triggerHappytime();
+    return {
+      claimed: true,
+      money: chest.money,
+      xp: chest.xp,
+      ratingGain: chest.reputationBoost,
+    };
+  }
+
+  upgradePrincipalBakerSkill(
+    bakerId: PrincipalBakerId,
+    skill: 'speedLevel' | 'carryLevel' | 'charismaLevel',
+  ): boolean {
+    const isHired =
+      bakerId === 'master_baker' ? this.hasBakerStaff() : this.hasCashierStaff();
+    if (!isHired) {
+      this.setNotice(
+        bakerId === 'master_baker'
+          ? 'Contrata primero al Panadero de Hornos en Personal y Seguridad.'
+          : 'Contrata primero al Cajero / Recepcionista en Personal y Seguridad.',
+      );
+      return false;
+    }
+    const profile = this.principalBakers[bakerId];
+    if (!profile) return false;
+    const currentLv = profile[skill];
+    const cost = getPrincipalSkillUpgradeCost(currentLv);
+    if (cost === null || currentLv >= MAX_PRINCIPAL_SKILL_LEVEL) return false;
+    if (this.money < cost) {
+      this.setNotice(`Requiere $${cost} para mejorar esta habilidad.`);
+      return false;
+    }
+    this.money = Math.max(0, Math.round((this.money - cost) * 100) / 100);
+    this.economy.totalUpgradeSpend += cost;
+    this.economy.upgradesBought++;
+    profile[skill] = Math.min(MAX_PRINCIPAL_SKILL_LEVEL, currentLv + 1);
+
+    const roleLabel =
+      bakerId === 'master_baker' ? 'Panadero de Hornos' : 'Cajero / Recepcionista';
+    this.setNotice(`¡${roleLabel} mejorado a Nv. ${profile[skill]}!`);
+    return true;
+  }
+
+  setPrincipalBakerUniform(bakerId: PrincipalBakerId, style: BakerUniformStyleId): void {
+    const profile = this.principalBakers[bakerId];
+    if (!profile) return;
+    const valid = BAKER_UNIFORM_STYLES.some((s) => s.id === style);
+    if (!valid) return;
+    profile.uniformStyle = style;
+  }
+
+  private updateGlobalExportOrders(dt: number): void {
+    if (!this.isSuperBakeryUnlocked() || this.speed === 0) return;
+    const step = dt * this.speed;
+    if (this.activeExportOrder) {
+      this.activeExportOrder.remainingSeconds -= dt;
+      if (this.activeExportOrder.remainingSeconds <= 0) {
+        this.activeExportOrder = null;
+        this.exportOrderSpawnTimer = 35;
+      }
+      return;
+    }
+    this.exportOrderSpawnTimer -= step;
+    if (this.exportOrderSpawnTimer <= 0) {
+      this.spawnGlobalExportOrder();
+    }
+  }
+
+  private spawnGlobalExportOrder(): void {
+    const eligible = this.getOrderableProductIds();
+    if (eligible.length === 0) {
+      this.exportOrderSpawnTimer = 25;
+      return;
+    }
+    const maxStock = this.getMaxStockPerProduct();
+    const shuffled = [...eligible].sort(() => 0.5 - Math.random());
+    const pickCount = Math.min(3, shuffled.length);
+    const items = shuffled.slice(0, pickCount).map((pid, idx) => ({
+      productId: pid,
+      required: Math.min(maxStock, 4 + idx * 2),
+    }));
+    const totalQty = items.reduce((s, it) => s + it.required, 0);
+    const destinations = [
+      { es: 'Expo Gourmet París', en: 'Paris Gourmet Expo' },
+      { es: 'Gran Mercado de Tokio', en: 'Tokyo Grand Market' },
+      { es: 'Feria Real de Madrid', en: 'Madrid Royal Fair' },
+      { es: 'Cumbre Artesanal CDMX', en: 'CDMX Artisan Summit' },
+    ];
+    const dest = destinations[Math.floor(Math.random() * destinations.length)];
+    const rewardMoney = Math.round(totalQty * 26 + this.goldenCrumbs * 45);
+
+    this.activeExportOrder = {
+      id: `export_${Date.now()}`,
+      destinationEs: dest.es,
+      destinationEn: dest.en,
+      items,
+      rewardMoney,
+      rewardXp: 45 + this.level * 8,
+      rewardTickets: 2,
+      remainingSeconds: 180,
+      totalSeconds: 180,
+    };
+    this.exportOrderSpawnTimer = 60;
+  }
+
+  fulfillGlobalExportOrder(): {
+    completed: boolean;
+    earnedMoney: number;
+    earnedXp: number;
+    earnedTickets: number;
+  } {
+    const order = this.activeExportOrder;
+    if (!order || !this.isSuperBakeryUnlocked()) {
+      return { completed: false, earnedMoney: 0, earnedXp: 0, earnedTickets: 0 };
+    }
+    const maxStock = this.getMaxStockPerProduct();
+    for (const item of order.items) {
+      const st = this.products[item.productId as ProductId];
+      if (!st || clampStockValue(st.stock, maxStock) < item.required) {
+        return { completed: false, earnedMoney: 0, earnedXp: 0, earnedTickets: 0 };
+      }
+    }
+    for (const item of order.items) {
+      const st = this.products[item.productId as ProductId];
+      const res = adjustStockSafe(st.stock, -item.required, maxStock);
+      if (!res.ok) {
+        return { completed: false, earnedMoney: 0, earnedXp: 0, earnedTickets: 0 };
+      }
+      st.stock = res.next;
+      st.totalSold += Math.abs(res.actualDelta);
+    }
+
+    const mult = 1 + (this.getSecretRecipeBonusPct() + this.getGoldenCrumbsBonusPct()) / 100;
+    const earnedMoney = Math.round(order.rewardMoney * mult * 100) / 100;
+    const earnedXp = order.rewardXp;
+    const earnedTickets = order.rewardTickets;
+
+    if (earnedMoney > 0) {
+      this.money += earnedMoney;
+      this.dayGrossSales += earnedMoney;
+      this.economy.totalRevenue += earnedMoney;
+      this.lifetimeRevenueAllCycles += earnedMoney;
+    }
+    this.goldenTickets += earnedTickets;
+    this.addXp(earnedXp);
+    this.activeExportOrder = null;
+    this.exportOrderSpawnTimer = 45;
+
+    const regSpot = BAKERY_LAYOUT.registerPaySpot;
+    if (earnedMoney > 0) {
+      this.pendingEvents.push({
+        id: `export_done_${Date.now()}`,
+        type: 'vip_ticket',
+        x: regSpot.x,
+        y: 2.0,
+        z: regSpot.z,
+        amount: earnedMoney,
+        label: `🌍 EXPORTACIÓN +$${earnedMoney.toFixed(0)} · +${earnedTickets} 🎟️`,
+      });
+    }
+
+    this.checkSecretRecipeUnlocks();
+    this.syncLeaderboard(true);
+    leaderboardService.triggerHappytime();
+    this.setNotice(`¡Exportación enviada a ${order.destinationEs}! +$${earnedMoney.toFixed(0)}`);
+    return { completed: true, earnedMoney, earnedXp, earnedTickets };
+  }
+
+  selectOrBuySkin(skinId: BakerySkinId): boolean {
+    const cfg = BAKERY_SKINS_CATALOG.find((s) => s.id === skinId);
+    if (!cfg) return false;
+    if (this.unlockedSkins.has(skinId)) {
+      this.activeSkinId = skinId;
+      this.setNotice(`Estilo visual aplicado: ${cfg.nameEs}`);
+      return true;
+    }
+    if (this.money < cfg.cost) {
+      this.setNotice(`Requiere $${cfg.cost} para desbloquear ${cfg.nameEs}`);
+      return false;
+    }
+    this.money = Math.max(0, Math.round((this.money - cfg.cost) * 100) / 100);
+    this.unlockedSkins.add(skinId);
+    this.activeSkinId = skinId;
+    this.setNotice(`¡Nuevo estilo desbloqueado: ${cfg.nameEs}!`);
+    return true;
+  }
+
+  performGoldenCrumbPrestige(): { ok: boolean; crumbsEarned: number } {
+    const crumbsEarned = calculateEarnableGoldenCrumbs(this.economy.totalRevenue, this.level);
+    if (crumbsEarned <= 0) {
+      this.setNotice('Alcanza Nivel 4 o $1.5K acumulados para reiniciar por Migas de Oro.');
+      return { ok: false, crumbsEarned: 0 };
+    }
+
+    this.goldenCrumbs += crumbsEarned;
+    this.prestigeResetCount++;
+
+    // Reinicio limpio del ciclo actual conservando skins, recetas secretas, tickets, noches y Migas de Oro
+    this.level = 1;
+    this.xp = 0;
+    this.cityMastered = false;
+    this.money = 180 + this.goldenCrumbs * 45;
+    this.flourKg = 30;
+    this.maxFlourKg = 60;
+    this.popularity = 65;
+    this.bakeryRating = 3.2;
+    this.expansionLevel = 0;
+    this.patioLeftUnlocked = false;
+    this.patioRightUnlocked = false;
+    this.parkingUnlocked = false;
+
+    this.upgrades = {
+      ovenSpeed: 0,
+      displayCapacity: 0,
+      bakerAssistant: 0,
+      cashierBot: 0,
+      autoRestock: 0,
+      tartaRecipe: 0,
+      cafeSeating: 0,
+    };
+    this.hiredStaff = [];
+    this.securityUpgrades = {
+      alarm: 0,
+      cameras: 0,
+      reinforced_locks: 0,
+      guard: 0,
+    };
+    this.activeThief = null;
+    this.perfectBakeOpportunity = null;
+    this.activeVipCritic = null;
+    this.pendingVipChest = null;
+    this.activeExportOrder = null;
+    this.exportOrderSpawnTimer = 10;
+    this.serviceStreak = 0;
+    this.perfectFreshCharges = 0;
+    this.perfectFreshProductId = null;
+    this.ownedShopItems.clear();
+    this.storedShopItems = [];
+    this.storedMovableObjects = [];
+    this.activeBatches = [];
+    this.customers = [];
+    this.deliveryRiders = [];
+    this.cateringOrder = null;
+    this.activeTakeawayOrder = null;
+    this.pendingEvents = [];
+
+    this.dayNumber = 1;
+    this.clockSeconds = 120;
+    this.lastClockHour = 8;
+    this.dayGrossSales = 0;
+    this.dayStaffWages = 0;
+    this.dayTheftLosses = 0;
+    this.dayIngredientCosts = 0;
+    this.economy.totalRevenue = 0;
+
+    this.initDefaultPlacements();
+    this.initDefaultProducts();
+    this.syncStaffVisuals();
+    this.syncUnlockedCoreObjects();
+    this.syncLevelUnlocks();
+    this.initDailyMissionsForDay(1);
+    this.updateDailyFeaturedProduct();
+    this.checkSecretRecipeUnlocks();
+    this.syncLeaderboard(true);
+    leaderboardService.triggerHappytime();
+    this.placementVersion++;
+
+    const totalPct = this.getGoldenCrumbsBonusPct();
+    this.setNotice(
+      `¡Franquicia Miga de Oro activa! +${crumbsEarned} Migas (+${totalPct}% global) y Súper Panadería Central desbloqueada.`,
+    );
+    return { ok: true, crumbsEarned };
+  }
+
+  syncLeaderboard(forceSdkSync = false): void {
+    const totalWealth =
+      Math.max(this.lifetimeRevenueAllCycles, this.economy.totalRevenue) + Math.max(0, this.money);
+    leaderboardService.submitScores(
+      {
+        totalCoins: Math.floor(totalWealth),
+        nightsSurvived: this.nightsSurvived,
+        perfectBakes: this.perfectBakesCount,
+      },
+      forceSdkSync,
+    );
+  }
+
+  // ==========================================
   // SERIALIZACIÓN & SNAPSHOT
   // ==========================================
 
@@ -3012,7 +3925,7 @@ export class BakerySimulation {
       xp: this.xp,
       money: this.money,
       goldenTickets: this.goldenTickets,
-      flourKg: this.flourKg,
+      flourKg: clampStockValue(this.flourKg, this.maxFlourKg),
       maxFlourKg: this.maxFlourKg,
       popularity: Math.round(Math.max(0, Math.min(100, this.popularity))),
       bakeryRating: Math.round(Math.max(1, Math.min(5, this.bakeryRating)) * 100) / 100,
@@ -3058,6 +3971,18 @@ export class BakerySimulation {
         flourBought: this.economy.flourPacksBought,
         vipServed: this.economy.vipServed,
       },
+      activeSkinId: this.activeSkinId,
+      unlockedSkins: Array.from(this.unlockedSkins),
+      unlockedSecretRecipes: Array.from(this.unlockedSecretRecipes),
+      goldenCrumbs: this.goldenCrumbs,
+      prestigeResetCount: this.prestigeResetCount,
+      perfectBakesCount: this.perfectBakesCount,
+      nightsSurvived: this.nightsSurvived,
+      lifetimeRevenueAllCycles: Math.max(this.lifetimeRevenueAllCycles, this.economy.totalRevenue),
+      principalBakers: JSON.parse(JSON.stringify(this.principalBakers)),
+      serviceStreak: this.serviceStreak,
+      perfectFreshCharges: this.perfectFreshCharges,
+      perfectFreshProductId: this.perfectFreshProductId,
     };
   }
 
@@ -3096,11 +4021,11 @@ export class BakerySimulation {
     if (typeof data.goldenTickets === 'number' && Number.isFinite(data.goldenTickets)) {
       this.goldenTickets = Math.max(0, Math.floor(data.goldenTickets));
     }
-    if (typeof data.flourKg === 'number' && Number.isFinite(data.flourKg)) {
-      this.flourKg = Math.max(0, Math.round(data.flourKg));
-    }
     if (typeof data.maxFlourKg === 'number' && Number.isFinite(data.maxFlourKg)) {
       this.maxFlourKg = Math.max(20, Math.round(data.maxFlourKg));
+    }
+    if (typeof data.flourKg === 'number' && Number.isFinite(data.flourKg)) {
+      this.flourKg = clampStockValue(data.flourKg, this.maxFlourKg);
     }
     if (typeof data.popularity === 'number' && Number.isFinite(data.popularity)) {
       this.popularity = Math.max(0, Math.min(100, Math.round(data.popularity)));
@@ -3183,12 +4108,78 @@ export class BakerySimulation {
     }
     if (typeof data.clockSeconds === 'number' && Number.isFinite(data.clockSeconds)) {
       this.clockSeconds = Math.max(0, data.clockSeconds % 360);
+      this.lastClockHour = (this.clockSeconds / SECONDS_PER_FULL_DAY) * 24;
     }
     if (typeof data.dayNumber === 'number' && Number.isFinite(data.dayNumber)) {
       this.dayNumber = Math.max(1, Math.floor(data.dayNumber));
       this.economy.dayNumber = this.dayNumber;
     } else if (typeof this.economy.dayNumber === 'number' && this.economy.dayNumber >= 1) {
       this.dayNumber = Math.floor(this.economy.dayNumber);
+    }
+
+    // Restaurar campos de Expansión v1.1 de forma retrocompatible
+    if (data.activeSkinId) {
+      this.activeSkinId = getBakerySkinConfig(data.activeSkinId).id;
+    }
+    if (Array.isArray(data.unlockedSkins)) {
+      this.unlockedSkins = new Set<BakerySkinId>(['classic_brick', ...data.unlockedSkins]);
+    } else {
+      this.unlockedSkins = new Set<BakerySkinId>(['classic_brick']);
+    }
+    this.unlockedSkins.add(this.activeSkinId);
+
+    if (Array.isArray(data.unlockedSecretRecipes)) {
+      this.unlockedSecretRecipes = new Set<SecretRecipeId>(data.unlockedSecretRecipes);
+    }
+    if (typeof data.goldenCrumbs === 'number' && Number.isFinite(data.goldenCrumbs)) {
+      this.goldenCrumbs = Math.max(0, Math.floor(data.goldenCrumbs));
+    }
+    if (typeof data.prestigeResetCount === 'number' && Number.isFinite(data.prestigeResetCount)) {
+      this.prestigeResetCount = Math.max(0, Math.floor(data.prestigeResetCount));
+    }
+    if (typeof data.perfectBakesCount === 'number' && Number.isFinite(data.perfectBakesCount)) {
+      this.perfectBakesCount = Math.max(0, Math.floor(data.perfectBakesCount));
+    }
+    if (typeof data.nightsSurvived === 'number' && Number.isFinite(data.nightsSurvived)) {
+      this.nightsSurvived = Math.max(0, Math.floor(data.nightsSurvived));
+    }
+    if (
+      typeof data.lifetimeRevenueAllCycles === 'number' &&
+      Number.isFinite(data.lifetimeRevenueAllCycles)
+    ) {
+      this.lifetimeRevenueAllCycles = Math.max(
+        this.economy.totalRevenue,
+        Math.round(data.lifetimeRevenueAllCycles * 100) / 100,
+      );
+    } else {
+      this.lifetimeRevenueAllCycles = Math.max(0, this.economy.totalRevenue);
+    }
+
+    if (data.principalBakers && typeof data.principalBakers === 'object') {
+      const ids: PrincipalBakerId[] = ['master_baker', 'master_cashier'];
+      for (const id of ids) {
+        const src = data.principalBakers[id];
+        if (src) {
+          this.principalBakers[id] = {
+            id,
+            speedLevel: Math.max(1, Math.min(MAX_PRINCIPAL_SKILL_LEVEL, Math.floor(src.speedLevel || 1))),
+            carryLevel: Math.max(1, Math.min(MAX_PRINCIPAL_SKILL_LEVEL, Math.floor(src.carryLevel || 1))),
+            charismaLevel: Math.max(1, Math.min(MAX_PRINCIPAL_SKILL_LEVEL, Math.floor(src.charismaLevel || 1))),
+            uniformStyle: BAKER_UNIFORM_STYLES.some((s) => s.id === src.uniformStyle)
+              ? src.uniformStyle
+              : 'match_skin',
+          };
+        }
+      }
+    }
+    if (typeof data.serviceStreak === 'number' && Number.isFinite(data.serviceStreak)) {
+      this.serviceStreak = Math.max(0, Math.floor(data.serviceStreak));
+    }
+    if (typeof data.perfectFreshCharges === 'number' && Number.isFinite(data.perfectFreshCharges)) {
+      this.perfectFreshCharges = Math.max(0, Math.min(9, Math.floor(data.perfectFreshCharges)));
+    }
+    if (data.perfectFreshProductId && this.products[data.perfectFreshProductId]) {
+      this.perfectFreshProductId = data.perfectFreshProductId;
     }
 
     if (data.placedObjects && Object.keys(data.placedObjects).length > 0) {
@@ -3198,10 +4189,17 @@ export class BakerySimulation {
       }
     }
 
+    this.ensureStarterArtisanEquipment();
+    const maxStock = this.getMaxStockPerProduct();
+
     if (data.products && typeof data.products === 'object') {
       for (const [pid, st] of Object.entries(data.products)) {
         if (st && this.products[pid as ProductId]) {
           Object.assign(this.products[pid as ProductId], st);
+          this.products[pid as ProductId].stock = clampStockValue(
+            this.products[pid as ProductId].stock,
+            maxStock,
+          );
         }
       }
     }
@@ -3221,11 +4219,11 @@ export class BakerySimulation {
       this.activeTakeawayOrder = { ...data.activeTakeawayOrder };
     }
 
-    this.ensureStarterArtisanEquipment();
     this.syncStaffVisuals();
     this.syncUnlockedCoreObjects();
     this.syncLevelUnlocks();
     this.syncMissionsProgress();
+    this.checkSecretRecipeUnlocks();
     this.placementVersion++;
   }
 
@@ -3246,8 +4244,20 @@ export class BakerySimulation {
 
     const safePop = Math.max(0, Math.min(100, Math.round(this.popularity)));
     const safeXp = Math.max(0, Math.floor(this.xp));
-    const safeFlour = Math.max(0, Math.round(this.flourKg));
     const safeMaxFlour = Math.max(20, Math.round(this.maxFlourKg));
+    const safeFlour = clampStockValue(this.flourKg, safeMaxFlour);
+    const maxStock = this.getMaxStockPerProduct();
+
+    // Garantizar que el snapshot nunca exponga stocks fuera de [0, maxStock]
+    const safeProducts: Record<ProductId, ProductState> = {} as Record<ProductId, ProductState>;
+    for (const key of Object.keys(this.products) as ProductId[]) {
+      const p = this.products[key];
+      const clamped = clampStockValue(p.stock, maxStock);
+      const clampedGolden = Math.min(clamped, Math.max(0, Math.floor(p.goldenStock ?? 0)));
+      if (p.stock !== clamped) p.stock = clamped;
+      if ((p.goldenStock ?? 0) !== clampedGolden) p.goldenStock = clampedGolden;
+      safeProducts[key] = { ...p, stock: clamped, goldenStock: clampedGolden };
+    }
 
     return {
       bakeryName: this.bakeryName,
@@ -3287,7 +4297,7 @@ export class BakerySimulation {
       ovenLevel: this.upgrades.ovenSpeed + 1,
       maxOvenSlots: this.getMaxOvenSlots(),
       displayLevel: this.upgrades.displayCapacity + 1,
-      maxStockPerProduct: this.getMaxStockPerProduct(),
+      maxStockPerProduct: maxStock,
       upgrades: { ...this.upgrades },
       unlockedRewards: Array.from(this.unlockedRewards),
       ownedShopItems: Array.from(this.ownedShopItems),
@@ -3313,7 +4323,7 @@ export class BakerySimulation {
       ).length,
       achievements: [...this.achievements],
       claimableAchievementCount: this.achievements.filter((a) => !a.claimed && a.progress >= a.target).length,
-      products: { ...this.products },
+      products: safeProducts,
       activeBatches: [...this.activeBatches],
       economy: { ...this.economy },
       customerCount: this.customers.length,
@@ -3345,6 +4355,46 @@ export class BakerySimulation {
       hasBakerStaff: this.hasBakerStaff(),
       hasCashierStaff: this.hasCashierStaff(),
       hasGuardStaff: this.hasGuardStaff(),
+      // Expansión v1.1
+      activeSkinId: this.activeSkinId,
+      unlockedSkins: Array.from(this.unlockedSkins),
+      weatherId: this.weatherId,
+      weatherRemainingSeconds: Math.max(0, Math.ceil(this.weatherRemainingSeconds)),
+      weatherDurationSeconds: this.weatherDurationSeconds,
+      unlockedSecretRecipes: Array.from(this.unlockedSecretRecipes),
+      secretRecipeBonusPct: this.getSecretRecipeBonusPct(),
+      goldenCrumbs: this.goldenCrumbs,
+      goldenCrumbsBonusPct: this.getGoldenCrumbsBonusPct(),
+      prestigeResetCount: this.prestigeResetCount,
+      earnableGoldenCrumbs: calculateEarnableGoldenCrumbs(this.economy.totalRevenue, this.level),
+      perfectBakesCount: this.perfectBakesCount,
+      perfectBakeOpportunity: this.perfectBakeOpportunity
+        ? { ...this.perfectBakeOpportunity }
+        : null,
+      nightsSurvived: this.nightsSurvived,
+      lifetimeRevenueAllCycles: Math.max(this.lifetimeRevenueAllCycles, this.economy.totalRevenue),
+      principalBakers: {
+        master_baker: { ...this.principalBakers.master_baker },
+        master_cashier: { ...this.principalBakers.master_cashier },
+      },
+      activeVipCritic: this.activeVipCritic
+        ? {
+            ...this.activeVipCritic,
+            items: this.activeVipCritic.items.map((it) => ({ ...it })),
+          }
+        : null,
+      pendingVipChest: this.pendingVipChest ? { ...this.pendingVipChest } : null,
+      superBakeryUnlocked: this.isSuperBakeryUnlocked(),
+      activeExportOrder: this.activeExportOrder
+        ? {
+            ...this.activeExportOrder,
+            items: this.activeExportOrder.items.map((it) => ({ ...it })),
+          }
+        : null,
+      serviceStreak: this.serviceStreak,
+      serviceStreakTipMult: getServiceStreakTipMultiplier(this.serviceStreak),
+      perfectFreshCharges: this.perfectFreshCharges,
+      perfectFreshProductId: this.perfectFreshProductId,
     };
   }
 }

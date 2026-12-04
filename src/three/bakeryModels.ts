@@ -30,6 +30,9 @@ import {
   createStreetTexture,
   createRadialLightPoolTexture,
   createHeadlightBeamTexture,
+  createWindowWoodFrameTexture,
+  createWindowPaneTexture,
+  createWarmInteriorWindowTexture,
   paintChalkboardCanvas,
   paintGlowingSignCanvas,
 } from './proceduralTextures';
@@ -46,7 +49,12 @@ export interface BakerySceneRefs {
   bakerGroup: THREE.Group;
   bakerLeftLeg: THREE.Object3D;
   bakerRightLeg: THREE.Object3D;
+  bakerApronMat: THREE.MeshStandardMaterial;
+  bakerHatMat: THREE.MeshStandardMaterial;
+  bakerScarfMat: THREE.MeshStandardMaterial;
   panBotGroup: THREE.Group;
+  panBotBodyMat: THREE.MeshStandardMaterial;
+  panBotHeadMat: THREE.MeshStandardMaterial;
   panBotAntennaTip: THREE.MeshStandardMaterial;
   nightGuardGroup: THREE.Group;
   nightGuardLeftLeg: THREE.Object3D;
@@ -79,6 +87,8 @@ export interface BakerySceneRefs {
   clickTargets: THREE.Object3D[];
   contactShadowTex: THREE.CanvasTexture;
   plasterMat: THREE.MeshStandardMaterial;
+  wainscotMat: THREE.MeshStandardMaterial;
+  floorMat: THREE.MeshStandardMaterial;
   brickMat: THREE.MeshStandardMaterial;
   pastelRoofMat: THREE.MeshStandardMaterial;
   pastelSlateRoofMat: THREE.MeshStandardMaterial;
@@ -90,6 +100,8 @@ export interface BakerySceneRefs {
   lampGlowMat: THREE.MeshStandardMaterial;
   lampPoolMat: THREE.MeshBasicMaterial;
   warmWindowMat: THREE.MeshStandardMaterial;
+  bakeryWarmGlowMat: THREE.MeshStandardMaterial;
+  warmLedMat: THREE.MeshStandardMaterial;
   vehicleHeadlightMat: THREE.MeshStandardMaterial;
   vehicleHeadlightBeamMat: THREE.MeshBasicMaterial;
   vehicleTaillightMat: THREE.MeshStandardMaterial;
@@ -347,11 +359,29 @@ export function buildBakeryWorld(
   const brickTex = createBrickTexture(maxAnisotropy);
   const cobbleTex = createCobbleTexture(maxAnisotropy);
   const awningTex = createAwningTexture(maxAnisotropy);
+  const windowWoodTex = createWindowWoodFrameTexture(maxAnisotropy);
+  const windowPaneTex = createWindowPaneTexture(maxAnisotropy);
+  const warmInteriorWinTex = createWarmInteriorWindowTexture(maxAnisotropy);
   const contactShadowTex = createContactShadowTexture();
 
   // Materiales compartidos PBR calibrados y vibrantes
   const oakMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.56, metalness: 0.05 });
   const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c3116, roughness: 0.6, metalness: 0.06 });
+  const windowFrameWoodMat = new THREE.MeshStandardMaterial({
+    map: windowWoodTex,
+    roughness: 0.42,
+    metalness: 0.08,
+  });
+  const windowMetalTrimMat = new THREE.MeshStandardMaterial({
+    color: 0x261f1c,
+    roughness: 0.3,
+    metalness: 0.78,
+  });
+  const terracottaTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xb95334,
+    roughness: 0.6,
+    metalness: 0.05,
+  });
   const creamMoldingMat = new THREE.MeshStandardMaterial({ color: 0xfff9ee, roughness: 0.48, metalness: 0.02 });
   const wainscotMat = new THREE.MeshStandardMaterial({ color: 0xf1e5cf, roughness: 0.64, metalness: 0.02 });
   const plasterMat = new THREE.MeshStandardMaterial({ color: 0xfff5e4, roughness: 0.78, metalness: 0.0 });
@@ -369,15 +399,48 @@ export function buildBakeryWorld(
   const coralAccentMat = new THREE.MeshStandardMaterial({ color: 0xee5a4f, roughness: 0.48, metalness: 0.05 });
 
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0xe4f9ff,
-    roughness: 0.05,
-    metalness: 0.0,
-    transmission: isSoftwareGl ? 0 : 0.84,
+    color: 0xdcf4ff,
+    roughness: 0.04,
+    metalness: 0.02,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 1.5,
+    transmission: isSoftwareGl ? 0 : 0.78,
     transparent: true,
-    opacity: isSoftwareGl ? 0.26 : 1,
-    thickness: 0.12,
+    opacity: isSoftwareGl ? 0.24 : 1,
+    thickness: 0.1,
     ior: 1.48,
     depthWrite: false,
+  });
+
+  const storefrontGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xdff6ff,
+    roughness: 0.04,
+    metalness: 0.02,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 1.6,
+    transparent: true,
+    opacity: 0.16,
+    depthWrite: false,
+  });
+
+  const glassSheenMat = new THREE.MeshBasicMaterial({
+    map: windowPaneTex,
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+
+  const bakeryWarmGlowMat = new THREE.MeshStandardMaterial({
+    color: 0xffe4a0,
+    emissive: 0xffb347,
+    emissiveIntensity: 0.16,
+    roughness: 0.3,
   });
 
   const warmLedMat = new THREE.MeshStandardMaterial({
@@ -598,6 +661,38 @@ export function buildBakeryWorld(
   neonFace.position.z = 0.05;
   neonGroup.add(neonBox, neonFace);
   backWallGroup.add(neonGroup);
+
+  // Ventana artesanal de patio trasero en pared trasera (entre pilastras centrales sin tapar letreros)
+  const backWindowGroup = new THREE.Group();
+  backWindowGroup.position.set(-0.32, 1.9, 0.13);
+  const bwCreamOuter = new THREE.Mesh(new THREE.BoxGeometry(1.88, 1.18, 0.05), creamMoldingMat);
+  const bwWoodFrame = new THREE.Mesh(new THREE.BoxGeometry(1.76, 1.06, 0.08), windowFrameWoodMat);
+  bwWoodFrame.castShadow = true;
+  const bwMetalInner = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.92, 0.09), windowMetalTrimMat);
+  const bwSill = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.08, 0.18), terracottaTrimMat);
+  bwSill.position.set(0, -0.56, 0.05);
+  const bwHeader = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.09, 0.14), windowFrameWoodMat);
+  bwHeader.position.set(0, 0.56, 0.03);
+  const bwWarmPane = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.82, 0.04), bakeryWarmGlowMat);
+  bwWarmPane.position.z = 0.038;
+  const bwGlassSheen = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.8), glassSheenMat);
+  bwGlassSheen.position.z = 0.065;
+  const bwMullionV = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.88, 0.06), windowFrameWoodMat);
+  bwMullionV.position.z = 0.065;
+  const bwMullionH = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.05, 0.06), windowFrameWoodMat);
+  bwMullionH.position.set(0, 0.08, 0.065);
+  backWindowGroup.add(
+    bwCreamOuter,
+    bwWoodFrame,
+    bwMetalInner,
+    bwSill,
+    bwHeader,
+    bwWarmPane,
+    bwGlassSheen,
+    bwMullionV,
+    bwMullionH,
+  );
+  backWallGroup.add(backWindowGroup);
   wallGroup.add(backWallGroup);
 
   // 2b. Pared izquierda expandible (x = -5.5 - extraHalfW, z = -extraBackZ / 2)
@@ -618,6 +713,27 @@ export function buildBakeryWorld(
   leftCap.position.set(0, 1.7, 0);
   leftStretchGroup.add(leftWall, leftWainscot, leftBaseboard, leftChairRail, leftCap);
   leftWallGroup.add(leftStretchGroup);
+
+  // Ventanas altas en pared izquierda con marco de madera, bisel bronce y reflejo sutil
+  for (const wz of [1.0, 2.95]) {
+    const lwGroup = new THREE.Group();
+    lwGroup.position.set(0, 1.29, wz);
+    const lwOuter = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.56, 1.46), creamMoldingMat);
+    const lwWood = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.5, 1.38), windowFrameWoodMat);
+    const lwMetal = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.42, 1.28), windowMetalTrimMat);
+    const lwSill = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.06, 1.52), terracottaTrimMat);
+    lwSill.position.y = -0.27;
+    const lwPane = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 1.22), bakeryWarmGlowMat);
+    const lwMullion = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.44, 0.05), windowFrameWoodMat);
+    const lwSheenIn = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.34), glassSheenMat);
+    lwSheenIn.rotation.y = Math.PI / 2;
+    lwSheenIn.position.x = 0.175;
+    const lwSheenOut = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.34), glassSheenMat);
+    lwSheenOut.rotation.y = -Math.PI / 2;
+    lwSheenOut.position.x = -0.175;
+    lwGroup.add(lwOuter, lwWood, lwMetal, lwSill, lwPane, lwMullion, lwSheenIn, lwSheenOut);
+    leftWallGroup.add(lwGroup);
+  }
 
   // Repisa decorativa de madera con frascos artesanales anclada a pared izquierda
   const leftShelfGroup = new THREE.Group();
@@ -656,7 +772,7 @@ export function buildBakeryWorld(
   rightWallGroup.add(rightStretchGroup);
   wallGroup.add(rightWallGroup);
 
-  // 2d. Fachada frontal con alas laterales expandibles y puerta amplia sin atascos
+  // 2d. Fachada frontal con alas laterales expandibles, ventanales panorámicos sin obstrucción y puerta amplia
   function createFrontWing(centerX: number): THREE.Group {
     const wing = new THREE.Group();
     wing.position.set(centerX, 0, 4.5);
@@ -666,11 +782,76 @@ export function buildBakeryWorld(
     wall.receiveShadow = true;
     const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.81, 0.2, 0.3), creamMoldingMat);
     plinth.position.set(0, 0.1, 0);
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.09, 0.36), marbleMat);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.09, 0.38), marbleMat);
     sill.position.set(0, 1.18, 0);
+    const sillUnderAccent = new THREE.Mesh(
+      new THREE.BoxGeometry(3.8, 0.055, 0.32),
+      terracottaTrimMat,
+    );
+    sillUnderAccent.position.set(0, 1.12, 0);
     const trim = new THREE.Mesh(new THREE.BoxGeometry(3.65, 0.05, 0.08), mintAccentMat);
-    trim.position.set(0, 1.08, 0.12);
-    wing.add(wall, plinth, sill, trim);
+    trim.position.set(0, 1.06, 0.12);
+
+    // Ventanal panorámico de fachada: marco de madera nogal, bisel bronce oscuro, parteluces delgados y cristal transparente
+    const winPostL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.08, 0.2), windowFrameWoodMat);
+    winPostL.position.set(-1.76, 1.76, 0);
+    winPostL.castShadow = true;
+    const winPostR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.08, 0.2), windowFrameWoodMat);
+    winPostR.position.set(1.76, 1.76, 0);
+    winPostR.castShadow = true;
+    const winTopLint = new THREE.Mesh(new THREE.BoxGeometry(3.82, 0.12, 0.26), windowFrameWoodMat);
+    winTopLint.position.set(0, 2.31, 0);
+    winTopLint.castShadow = true;
+    const winTopMetal = new THREE.Mesh(new THREE.BoxGeometry(3.64, 0.04, 0.22), windowMetalTrimMat);
+    winTopMetal.position.set(0, 2.23, 0);
+    const winBotBead = new THREE.Mesh(new THREE.BoxGeometry(3.54, 0.045, 0.16), windowMetalTrimMat);
+    winBotBead.position.set(0, 1.24, 0);
+    const winCenterMullion = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.98, 0.14),
+      windowFrameWoodMat,
+    );
+    winCenterMullion.position.set(0, 1.74, 0);
+    const winTransomBar = new THREE.Mesh(
+      new THREE.BoxGeometry(3.48, 0.045, 0.14),
+      windowMetalTrimMat,
+    );
+    winTransomBar.position.set(0, 1.98, 0);
+
+    // Cristal panorámico ultratransparente para no tapar jamás el interior
+    const bayGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(3.44, 0.96, 0.024),
+      storefrontGlassMat,
+    );
+    bayGlass.position.set(0, 1.74, 0);
+    bayGlass.renderOrder = 6;
+    const baySheen = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.92), glassSheenMat);
+    baySheen.position.set(0, 1.74, 0.025);
+    baySheen.renderOrder = 7;
+
+    // Tira sutil de luz cálida interior en el alféizar al caer la tarde o llover
+    const innerSillGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(3.38, 0.024, 0.06),
+      bakeryWarmGlowMat,
+    );
+    innerSillGlow.position.set(0, 1.24, -0.09);
+
+    wing.add(
+      wall,
+      plinth,
+      sill,
+      sillUnderAccent,
+      trim,
+      winPostL,
+      winPostR,
+      winTopLint,
+      winTopMetal,
+      winBotBead,
+      winCenterMullion,
+      winTransomBar,
+      bayGlass,
+      baySheen,
+      innerSillGlow,
+    );
     return wing;
   }
 
@@ -678,21 +859,70 @@ export function buildBakeryWorld(
   const frontRightWing = createFrontWing(3.625);
   wallGroup.add(frontLeftWing, frontRightWing);
 
-  // Pilares moldurados del marco de puerta ancha (~3.34m libres) + dintel
-  const doorPostL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.48, 0.32), darkWoodMat);
-  doorPostL.position.set(-1.78, 1.24, 4.5);
+  // Pilares moldurados del marco de puerta ancha (~3.34m libres) + dintel con montante acristalado y hojas abiertas
+  const doorPostL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.52, 0.34), windowFrameWoodMat);
+  doorPostL.position.set(-1.78, 1.26, 4.5);
   doorPostL.castShadow = true;
-  const doorPostR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.48, 0.32), darkWoodMat);
-  doorPostR.position.set(1.78, 1.24, 4.5);
+  const doorPostR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.52, 0.34), windowFrameWoodMat);
+  doorPostR.position.set(1.78, 1.26, 4.5);
   doorPostR.castShadow = true;
-  const doorHeader = new THREE.Mesh(new THREE.BoxGeometry(3.96, 0.3, 0.36), darkWoodMat);
-  doorHeader.position.set(0, 2.52, 4.5);
+  const doorInnerTrimL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.38, 0.36), windowMetalTrimMat);
+  doorInnerTrimL.position.set(-1.65, 1.24, 4.5);
+  const doorInnerTrimR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.38, 0.36), windowMetalTrimMat);
+  doorInnerTrimR.position.set(1.65, 1.24, 4.5);
+
+  const doorHeader = new THREE.Mesh(new THREE.BoxGeometry(3.98, 0.34, 0.38), windowFrameWoodMat);
+  doorHeader.position.set(0, 2.56, 4.5);
   doorHeader.castShadow = true;
+  const doorHeaderCrown = new THREE.Mesh(
+    new THREE.BoxGeometry(4.06, 0.08, 0.42),
+    terracottaTrimMat,
+  );
+  doorHeaderCrown.position.set(0, 2.75, 4.5);
+
+  // Montante acristalado luminoso sobre el dintel de entrada
+  const transomFrame = new THREE.Mesh(new THREE.BoxGeometry(3.22, 0.22, 0.2), windowMetalTrimMat);
+  transomFrame.position.set(0, 2.54, 4.56);
+  const transomGlass = new THREE.Mesh(new THREE.BoxGeometry(3.12, 0.16, 0.14), bakeryWarmGlowMat);
+  transomGlass.position.set(0, 2.54, 4.59);
+  wallGroup.add(doorInnerTrimL, doorInnerTrimR, doorHeaderCrown, transomFrame, transomGlass);
+  for (const mx of [-0.78, 0, 0.78]) {
+    const tBar = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.19, 0.18), brassMat);
+    tBar.position.set(mx, 2.54, 4.6);
+    wallGroup.add(tBar);
+  }
+
+  // Hojas francesas acristaladas abiertas hacia afuera sin invadir el paso de entrada
+  for (const side of [-1, 1] as const) {
+    const doorLeaf = new THREE.Group();
+    doorLeaf.position.set(side * 1.66, 0, 4.58);
+    doorLeaf.rotation.y = side * -1.16;
+    const dStileL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.18, 0.06), windowFrameWoodMat);
+    dStileL.position.set(-side * 0.04, 1.1, 0);
+    const dStileR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.18, 0.06), windowFrameWoodMat);
+    dStileR.position.set(-side * 0.64, 1.1, 0);
+    const dKick = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.72, 0.05), terracottaTrimMat);
+    dKick.position.set(-side * 0.34, 0.4, 0);
+    const dMidRail = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.08, 0.065), windowFrameWoodMat);
+    dMidRail.position.set(-side * 0.34, 0.78, 0);
+    const dTopRail = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.09, 0.065), windowFrameWoodMat);
+    dTopRail.position.set(-side * 0.34, 2.14, 0);
+    const dPane = new THREE.Mesh(new THREE.BoxGeometry(0.52, 1.28, 0.02), storefrontGlassMat);
+    dPane.position.set(-side * 0.34, 1.46, 0);
+    dPane.renderOrder = 6;
+    const dSheen = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 1.24), glassSheenMat);
+    dSheen.position.set(-side * 0.34, 1.46, 0.02);
+    dSheen.renderOrder = 7;
+    const dHandle = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.22, 0.08), brassMat);
+    dHandle.position.set(-side * 0.56, 1.02, 0.05);
+    doorLeaf.add(dStileL, dStileR, dKick, dMidRail, dTopRail, dPane, dSheen, dHandle);
+    wallGroup.add(doorLeaf);
+  }
 
   for (const dx of [-1.78, 1.78]) {
-    const pBase = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.36), creamMoldingMat);
+    const pBase = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.38), creamMoldingMat);
     pBase.position.set(dx, 0.11, 4.5);
-    const pCollar = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.35), brassMat);
+    const pCollar = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.06, 0.38), brassMat);
     pCollar.position.set(dx, 2.34, 4.5);
     wallGroup.add(pBase, pCollar);
   }
@@ -974,21 +1204,44 @@ export function buildBakeryWorld(
     midBrass.position.set(0, 1.14, 0.23);
     vitrine.add(midTray, midBrass);
 
-    // Postes y marco superior de latón
-    for (const sx of [-1.02, 1.02]) {
-      for (const sz of [-0.44, 0.44]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.64, 8), brassMat);
-        post.position.set(sx, 1.18, sz);
-        vitrine.add(post);
+    // Postes con perfil madera nogal + bronce oscuro + filete dorado para resaltar sobre paredes y suelo
+    for (const sx of [-1.03, 1.03]) {
+      for (const sz of [-0.45, 0.45]) {
+        const outerPost = new THREE.Mesh(
+          new THREE.BoxGeometry(0.055, 0.65, 0.055),
+          windowFrameWoodMat,
+        );
+        outerPost.position.set(sx, 1.18, sz);
+        const brassBead = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.018, 0.018, 0.65, 8),
+          brassMat,
+        );
+        brassBead.position.set(sx * 0.985, 1.18, sz * 0.975);
+        vitrine.add(outerPost, brassBead);
       }
     }
-    const topCanopyRim = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.04, 0.94), brassMat);
-    topCanopyRim.position.set(0, 1.5, 0);
-    vitrine.add(topCanopyRim);
+    const topCanopyRim = new THREE.Mesh(
+      new THREE.BoxGeometry(2.18, 0.055, 0.98),
+      windowFrameWoodMat,
+    );
+    topCanopyRim.position.set(0, 1.505, 0);
+    const topBrassFillet = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.025, 0.92), brassMat);
+    topBrassFillet.position.set(0, 1.48, 0);
+    const frontMidMullion = new THREE.Mesh(
+      new THREE.BoxGeometry(0.036, 0.6, 0.036),
+      windowMetalTrimMat,
+    );
+    frontMidMullion.position.set(0, 1.18, 0.455);
+    const botGlassTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(2.12, 0.03, 0.92),
+      windowMetalTrimMat,
+    );
+    botGlassTrim.position.set(0, 0.885, 0);
+    vitrine.add(topCanopyRim, topBrassFillet, frontMidMullion, botGlassTrim);
 
     // Barras LED interiores cálidas que iluminan los panes de la vitrina
     const ledUpper = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.03, 0.06), warmLedMat);
-    ledUpper.position.set(0, 1.46, 0.26);
+    ledUpper.position.set(0, 1.45, 0.26);
     const ledMid = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.025, 0.045), warmLedMat);
     ledMid.position.set(0, 1.11, 0.16);
     vitrine.add(ledUpper, ledMid);
@@ -1001,11 +1254,14 @@ export function buildBakeryWorld(
       vitrine.add(tagCard);
     }
 
-    // Techo de cristal transparente limpio
-    const glassHood = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.62, 0.92), glassMat);
+    // Techo de cristal transparente limpio con sutil reflejo especular diagonal
+    const glassHood = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.6, 0.88), glassMat);
     glassHood.position.y = 1.18;
     glassHood.renderOrder = 5;
-    vitrine.add(glassHood);
+    const frontGlassSheen = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 0.56), glassSheenMat);
+    frontGlassSheen.position.set(0, 1.18, 0.452);
+    frontGlassSheen.renderOrder = 6;
+    vitrine.add(glassHood, frontGlassSheen);
 
     // Poblar con panes 3D detallados (visibilidad controlada por stock real)
     dc.items.forEach((prodId, slotIdx) => {
@@ -1215,7 +1471,9 @@ export function buildBakeryWorld(
   bakerShadow.position.y = 0.03;
 
   const pantsMat = new THREE.MeshStandardMaterial({ color: 0x353945, roughness: 0.82 });
-  const apronMat = new THREE.MeshStandardMaterial({ color: 0xfffcf5, roughness: 0.72 });
+  const bakerApronMat = new THREE.MeshStandardMaterial({ color: 0xfffcf5, roughness: 0.72 });
+  const bakerHatMat = new THREE.MeshStandardMaterial({ color: 0xfffcf5, roughness: 0.7 });
+  const bakerScarfMat = new THREE.MeshStandardMaterial({ color: 0xef5b4c, roughness: 0.65 });
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xf4c7a3, roughness: 0.62 });
   const eyeDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e1612, roughness: 0.2 });
 
@@ -1231,11 +1489,11 @@ export function buildBakeryWorld(
   bLegRMesh.position.y = -0.18;
   bakerRightLeg.add(bLegRMesh);
 
-  const bakerTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.23, 0.56, 12), apronMat);
+  const bakerTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.23, 0.56, 12), bakerApronMat);
   bakerTorso.position.y = 0.72;
   bakerTorso.castShadow = true;
 
-  const bakerScarf = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.036, 8, 14), coralAccentMat);
+  const bakerScarf = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.036, 8, 14), bakerScarfMat);
   bakerScarf.rotation.x = Math.PI / 2;
   bakerScarf.position.y = 0.99;
 
@@ -1249,9 +1507,9 @@ export function buildBakeryWorld(
     bakerGroup.add(eye);
   }
 
-  const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.12, 12), apronMat);
+  const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.12, 12), bakerHatMat);
   hatBand.position.y = 1.33;
-  const hatPuff = new THREE.Mesh(new THREE.SphereGeometry(0.195, 12, 10), apronMat);
+  const hatPuff = new THREE.Mesh(new THREE.SphereGeometry(0.195, 12, 10), bakerHatMat);
   hatPuff.position.y = 1.46;
 
   const tray = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.03, 0.28), oakMat);
@@ -1285,13 +1543,14 @@ export function buildBakeryWorld(
   botShadow.rotation.x = -Math.PI / 2;
   botShadow.position.y = 0.03;
 
-  const botEnamel = new THREE.MeshStandardMaterial({ color: 0xf6e8d2, roughness: 0.22, metalness: 0.18 });
+  const panBotHeadMat = new THREE.MeshStandardMaterial({ color: 0xf6e8d2, roughness: 0.22, metalness: 0.18 });
+  const panBotBodyMat = new THREE.MeshStandardMaterial({ color: 0xc87a42, roughness: 0.34, metalness: 0.45 });
   const botWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.22, 14), ironMat);
   botWheel.position.y = 0.11;
-  const botBody = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.54, 14), copperMat);
+  const botBody = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.54, 14), panBotBodyMat);
   botBody.position.y = 0.48;
   botBody.castShadow = true;
-  const botHead = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.24, 0.28), botEnamel);
+  const botHead = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.24, 0.28), panBotHeadMat);
   botHead.position.y = 0.92;
   botHead.castShadow = true;
 
@@ -1450,7 +1709,9 @@ export function buildBakeryWorld(
   const flowerBlossomMatA = new THREE.MeshStandardMaterial({ color: 0xff6b7a, roughness: 0.55 });
   const flowerBlossomMatB = new THREE.MeshStandardMaterial({ color: 0xffcf40, roughness: 0.55 });
   const warmWindowMat = new THREE.MeshStandardMaterial({
-    color: 0xffeba8,
+    color: 0xffffff,
+    map: warmInteriorWinTex,
+    emissiveMap: warmInteriorWinTex,
     emissive: 0xffbc42,
     emissiveIntensity: 0.85,
     roughness: 0.2,
@@ -1475,9 +1736,16 @@ export function buildBakeryWorld(
 
   const neighborWallMats: THREE.MeshStandardMaterial[] = [];
 
-  // Geometrías arquitectónicas reutilizables para ventanas, contraventanas, jardineras y chimeneas
-  const sharedWinFrameGeo = new THREE.BoxGeometry(0.92, 0.98, 0.08);
-  const sharedWinPaneGeo = new THREE.BoxGeometry(0.72, 0.78, 0.1);
+  // Geometrías arquitectónicas reutilizables para ventanas con doble marco, parteluces, bisel y cristal con reflejo
+  const sharedWinOuterFrameGeo = new THREE.BoxGeometry(1.0, 1.06, 0.06);
+  const sharedWinFrameGeo = new THREE.BoxGeometry(0.92, 0.98, 0.09);
+  const sharedWinInnerBezelGeo = new THREE.BoxGeometry(0.8, 0.86, 0.1);
+  const sharedWinPaneGeo = new THREE.BoxGeometry(0.72, 0.78, 0.11);
+  const sharedWinSheenGeo = new THREE.PlaneGeometry(0.7, 0.76);
+  const sharedWinMullionVGeo = new THREE.BoxGeometry(0.045, 0.8, 0.125);
+  const sharedWinMullionHGeo = new THREE.BoxGeometry(0.74, 0.045, 0.125);
+  const sharedWinLintelGeo = new THREE.BoxGeometry(1.04, 0.09, 0.14);
+  const sharedWinSillGeo = new THREE.BoxGeometry(1.06, 0.075, 0.16);
   const sharedShutterGeo = new THREE.BoxGeometry(0.22, 0.94, 0.06);
   const sharedFlowerBoxGeo = new THREE.BoxGeometry(0.96, 0.16, 0.2);
   const sharedFlowerFoliageGeo = new THREE.BoxGeometry(0.88, 0.14, 0.16);
@@ -1496,31 +1764,57 @@ export function buildBakeryWorld(
     withFlowers = true,
     flowerAlt = false,
   ) {
-    const winFrame = new THREE.Mesh(sharedWinFrameGeo, cityTrimMat);
+    const winOuter = new THREE.Mesh(sharedWinOuterFrameGeo, cityTrimMat);
+    winOuter.position.set(wx, wy, wz - 0.005);
+    const winFrame = new THREE.Mesh(sharedWinFrameGeo, windowFrameWoodMat);
     winFrame.position.set(wx, wy, wz);
+    const winBezel = new THREE.Mesh(sharedWinInnerBezelGeo, windowMetalTrimMat);
+    winBezel.position.set(wx, wy, wz + 0.004);
     const pane = new THREE.Mesh(sharedWinPaneGeo, warmWindowMat);
-    pane.position.set(wx, wy, wz + 0.01);
+    pane.position.set(wx, wy, wz + 0.012);
+    const sheen = new THREE.Mesh(sharedWinSheenGeo, glassSheenMat);
+    sheen.position.set(wx, wy, wz + 0.07);
+    const mullionV = new THREE.Mesh(sharedWinMullionVGeo, windowFrameWoodMat);
+    mullionV.position.set(wx, wy, wz + 0.015);
+    const mullionH = new THREE.Mesh(sharedWinMullionHGeo, windowFrameWoodMat);
+    mullionH.position.set(wx, wy + 0.04, wz + 0.015);
+    const lintel = new THREE.Mesh(sharedWinLintelGeo, terracottaTrimMat);
+    lintel.position.set(wx, wy + 0.52, wz + 0.02);
+    const sill = new THREE.Mesh(sharedWinSillGeo, cityTrimMat);
+    sill.position.set(wx, wy - 0.5, wz + 0.03);
     const shutterL = new THREE.Mesh(sharedShutterGeo, cityShutterMat);
-    shutterL.position.set(wx - 0.54, wy, wz + 0.01);
+    shutterL.position.set(wx - 0.58, wy, wz + 0.01);
     const shutterR = new THREE.Mesh(sharedShutterGeo, cityShutterMat);
-    shutterR.position.set(wx + 0.54, wy, wz + 0.01);
-    parent.add(winFrame, pane, shutterL, shutterR);
+    shutterR.position.set(wx + 0.58, wy, wz + 0.01);
+    parent.add(
+      winOuter,
+      winFrame,
+      winBezel,
+      pane,
+      sheen,
+      mullionV,
+      mullionH,
+      lintel,
+      sill,
+      shutterL,
+      shutterR,
+    );
 
     if (withFlowers) {
       const fBox = new THREE.Mesh(sharedFlowerBoxGeo, oakMat);
-      fBox.position.set(wx, wy - 0.54, wz + 0.08);
+      fBox.position.set(wx, wy - 0.59, wz + 0.09);
       const fGreen = new THREE.Mesh(sharedFlowerFoliageGeo, treeCrownMat);
-      fGreen.position.set(wx, wy - 0.44, wz + 0.08);
+      fGreen.position.set(wx, wy - 0.49, wz + 0.09);
       const flA = new THREE.Mesh(
         sharedFlowerDotGeo,
         flowerAlt ? flowerBlossomMatB : flowerBlossomMatA,
       );
-      flA.position.set(wx - 0.22, wy - 0.36, wz + 0.12);
+      flA.position.set(wx - 0.22, wy - 0.41, wz + 0.13);
       const flB = new THREE.Mesh(
         sharedFlowerDotGeo,
         flowerAlt ? flowerBlossomMatA : flowerBlossomMatB,
       );
-      flB.position.set(wx + 0.22, wy - 0.36, wz + 0.12);
+      flB.position.set(wx + 0.22, wy - 0.41, wz + 0.13);
       parent.add(fBox, fGreen, flA, flB);
     }
   }
@@ -1596,17 +1890,56 @@ export function buildBakeryWorld(
     addRoofChimney(shop, opts.width * 0.26, opts.height + 0.82, -opts.depth * 0.18);
 
     const frontZ = opts.depth / 2 + 0.03;
-    const shopWindowFrame = new THREE.Mesh(
-      new THREE.BoxGeometry(opts.width * 0.56, 1.44, 0.06),
+    const shopWindowOuter = new THREE.Mesh(
+      new THREE.BoxGeometry(opts.width * 0.59, 1.5, 0.05),
       cityTrimMat,
     );
-    shopWindowFrame.position.set(-opts.width * 0.14, 1.18, frontZ - 0.01);
+    shopWindowOuter.position.set(-opts.width * 0.14, 1.18, frontZ - 0.02);
+    const shopWindowFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(opts.width * 0.55, 1.42, 0.08),
+      windowFrameWoodMat,
+    );
+    shopWindowFrame.position.set(-opts.width * 0.14, 1.18, frontZ - 0.005);
+    const shopWindowBezel = new THREE.Mesh(
+      new THREE.BoxGeometry(opts.width * 0.51, 1.34, 0.09),
+      windowMetalTrimMat,
+    );
+    shopWindowBezel.position.set(-opts.width * 0.14, 1.18, frontZ);
     const shopWindow = new THREE.Mesh(
-      new THREE.BoxGeometry(opts.width * 0.5, 1.3, 0.08),
+      new THREE.BoxGeometry(opts.width * 0.47, 1.26, 0.1),
       warmWindowMat,
     );
-    shopWindow.position.set(-opts.width * 0.14, 1.18, frontZ);
-    shop.add(shopWindowFrame, shopWindow);
+    shopWindow.position.set(-opts.width * 0.14, 1.18, frontZ + 0.01);
+    const shopWindowSheen = new THREE.Mesh(
+      new THREE.PlaneGeometry(opts.width * 0.45, 1.22),
+      glassSheenMat,
+    );
+    shopWindowSheen.position.set(-opts.width * 0.14, 1.18, frontZ + 0.068);
+    const shopWindowSill = new THREE.Mesh(
+      new THREE.BoxGeometry(opts.width * 0.61, 0.08, 0.16),
+      terracottaTrimMat,
+    );
+    shopWindowSill.position.set(-opts.width * 0.14, 0.44, frontZ + 0.03);
+    const shopWinMullionV = new THREE.Mesh(
+      new THREE.BoxGeometry(0.05, 1.3, 0.11),
+      windowFrameWoodMat,
+    );
+    shopWinMullionV.position.set(-opts.width * 0.14, 1.18, frontZ + 0.015);
+    const shopWinTransom = new THREE.Mesh(
+      new THREE.BoxGeometry(opts.width * 0.5, 0.05, 0.11),
+      windowFrameWoodMat,
+    );
+    shopWinTransom.position.set(-opts.width * 0.14, 1.54, frontZ + 0.015);
+    shop.add(
+      shopWindowOuter,
+      shopWindowFrame,
+      shopWindowBezel,
+      shopWindow,
+      shopWindowSheen,
+      shopWindowSill,
+      shopWinMullionV,
+      shopWinTransom,
+    );
 
     const doorFrame = new THREE.Mesh(sharedHouseDoorGeo, darkWoodMat);
     doorFrame.position.set(opts.width * 0.28, 0.92, frontZ);
@@ -1741,16 +2074,26 @@ export function buildBakeryWorld(
       }
     }
 
-    // Buhardilla luminosa opcional en el tejado
+    // Buhardilla luminosa opcional en el tejado con marco en madera y bisel
     if (opts.hasDormer) {
       const dormerBody = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.82, 0.86), wallMat);
       dormerBody.position.set(0, opts.height + 0.48, frontZ - 0.58);
-      const dormerPane = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.52, 0.08), warmWindowMat);
+      const dormerFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(0.74, 0.62, 0.08),
+        windowFrameWoodMat,
+      );
+      dormerFrame.position.set(0, opts.height + 0.48, frontZ - 0.16);
+      const dormerPane = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.48, 0.09), warmWindowMat);
       dormerPane.position.set(0, opts.height + 0.48, frontZ - 0.14);
+      const dormerMullion = new THREE.Mesh(
+        new THREE.BoxGeometry(0.04, 0.5, 0.1),
+        windowFrameWoodMat,
+      );
+      dormerMullion.position.set(0, opts.height + 0.48, frontZ - 0.13);
       const dormerCap = new THREE.Mesh(new THREE.ConeGeometry(0.84, 0.48, 4), opts.roofMat);
       dormerCap.rotation.y = Math.PI / 4;
       dormerCap.position.set(0, opts.height + 1.05, frontZ - 0.58);
-      house.add(dormerBody, dormerPane, dormerCap);
+      house.add(dormerBody, dormerFrame, dormerPane, dormerMullion, dormerCap);
     }
 
     // Seto frontal de jardín opcional
@@ -2944,6 +3287,7 @@ export function buildBakeryWorld(
     backRightPilaster.position.x = 5.42 + safeW;
     menuGroup.position.x = 2.9 + safeW * 0.3;
     neonGroup.position.x = -3.7 - safeW * 0.35;
+    backWindowGroup.position.x = -0.32;
 
     // Paredes laterales se separan y alargan hacia atrás
     leftWallGroup.position.set(-5.5 - safeW, 0, centerZ);
@@ -3023,7 +3367,12 @@ export function buildBakeryWorld(
     bakerGroup,
     bakerLeftLeg,
     bakerRightLeg,
+    bakerApronMat,
+    bakerHatMat,
+    bakerScarfMat,
     panBotGroup,
+    panBotBodyMat,
+    panBotHeadMat,
     panBotAntennaTip,
     nightGuardGroup,
     nightGuardLeftLeg,
@@ -3073,6 +3422,8 @@ export function buildBakeryWorld(
     clickTargets,
     contactShadowTex,
     plasterMat,
+    wainscotMat,
+    floorMat,
     brickMat,
     pastelRoofMat,
     pastelSlateRoofMat,
@@ -3084,6 +3435,8 @@ export function buildBakeryWorld(
     lampGlowMat,
     lampPoolMat,
     warmWindowMat,
+    bakeryWarmGlowMat,
+    warmLedMat,
     vehicleHeadlightMat: SHARED_VEHICLE_HEADLIGHT_MAT,
     vehicleHeadlightBeamMat: getSharedVehicleHeadlightBeamMat(),
     vehicleTaillightMat: SHARED_VEHICLE_TAILLIGHT_MAT,

@@ -380,12 +380,18 @@ export function createExtraShopItemModels(
     makeCabinetBase(g, 0.82, 0.72, 0.56, mats.oakMat, mats.marbleMat);
     g.add(
       part(box(0.76, 0.54, 0.48), mats.glassMat, 0, 1.0, 0),
-      part(box(0.78, 0.04, 0.5), mats.brassMat, 0, 1.29, 0, true),
+      part(box(0.8, 0.05, 0.52), mats.darkWoodMat, 0, 1.29, 0, true),
+      part(box(0.76, 0.025, 0.48), mats.brassMat, 0, 1.26, 0),
       part(box(0.68, 0.03, 0.38), mats.steelMat, 0, 0.98, 0),
       part(sph(0.07, 8, 6), crustGoldMat, -0.18, 0.82, 0),
       part(sph(0.07, 8, 6), fabricCoralMat, 0.18, 0.82, 0),
       part(sph(0.065, 8, 6), chocoMat, 0, 1.05, 0),
     );
+    for (const sx of [-0.38, 0.38]) {
+      for (const sz of [-0.24, 0.24]) {
+        g.add(part(box(0.04, 0.56, 0.04), mats.darkWoodMat, sx, 1.0, sz));
+      }
+    }
   });
 
   const objPackagingStation = registerItem('objPackagingStation', (g) => {
@@ -584,11 +590,17 @@ export function createExtraShopItemModels(
     makeCabinetBase(g, 0.72, 0.74, 0.5, mats.darkWoodMat, mats.oakMat);
     g.add(
       part(box(0.58, 0.62, 0.4), mats.glassMat, 0, 1.05, 0),
-      part(box(0.62, 0.05, 0.44), mats.darkWoodMat, 0, 1.38, 0, true),
+      part(box(0.64, 0.06, 0.46), mats.darkWoodMat, 0, 1.38, 0, true),
+      part(box(0.6, 0.025, 0.42), mats.brassMat, 0, 1.35, 0),
       part(cyl(0.09, 0.11, 0.06, 10), mats.brassMat, 0, 0.77, 0),
       part(cyl(0.12, 0.06, 0.22, 10), wheatGoldMat, 0, 0.92, 0),
       part(sph(0.06, 8, 6), mats.brassMat, 0, 1.06, 0),
     );
+    for (const sx of [-0.29, 0.29]) {
+      for (const sz of [-0.2, 0.2]) {
+        g.add(part(box(0.04, 0.62, 0.04), mats.darkWoodMat, sx, 1.05, sz));
+      }
+    }
   });
 
   // =========================================================================
@@ -692,19 +704,29 @@ export function createExtraShopItemModels(
     makeCabinetBase(g, 0.86, 0.72, 0.6, iceBodyMat, mats.steelMat);
     g.add(
       part(box(0.8, 0.42, 0.52), mats.glassMat, 0, 0.93, 0),
+      part(box(0.84, 0.04, 0.56), mats.darkSteelMat, 0, 1.15, 0),
       part(box(0.28, 0.08, 0.22), fabricCreamMat, -0.2, 0.78, 0.08),
       part(box(0.28, 0.08, 0.22), fabricCoralMat, 0.2, 0.78, 0.08),
       part(box(0.28, 0.08, 0.22), chocoMat, -0.2, 0.78, -0.14),
       part(box(0.28, 0.08, 0.22), oliveLeafMat, 0.2, 0.78, -0.14),
     );
+    for (const sx of [-0.4, 0.4]) {
+      for (const sz of [-0.26, 0.26]) {
+        g.add(part(box(0.036, 0.44, 0.036), mats.darkSteelMat, sx, 0.93, sz));
+      }
+    }
   });
 
   const machFermentationProofer = registerItem('machFermentationProofer', (g) => {
     g.add(
       part(box(0.82, 1.66, 0.68), mats.steelMat, 0, 0.83, 0, true),
       part(box(0.68, 0.14, 0.72), mats.darkSteelMat, 0, 1.68, 0, true),
+      part(box(0.32, 1.28, 0.03), mats.darkSteelMat, -0.17, 0.84, 0.335),
+      part(box(0.32, 1.28, 0.03), mats.darkSteelMat, 0.17, 0.84, 0.335),
       part(box(0.28, 1.24, 0.05), mats.glassMat, -0.17, 0.84, 0.34),
       part(box(0.28, 1.24, 0.05), mats.glassMat, 0.17, 0.84, 0.34),
+      part(box(0.03, 0.2, 0.04), mats.brassMat, -0.05, 0.84, 0.37),
+      part(box(0.03, 0.2, 0.04), mats.brassMat, 0.05, 0.84, 0.37),
       part(box(0.18, 0.05, 0.03), mats.greenLedMat, 0, 1.66, 0.37),
     );
     [0.45, 0.85, 1.22].forEach((ty) => {
@@ -853,7 +875,13 @@ export function createExtraShopItemModels(
       part(cyl(0.3, 0.3, 0.03, 12), mats.marbleMat, 0, 1.02, 0, true),
       part(cyl(0.22, 0.22, 0.03, 12), mats.marbleMat, 0, 1.22, 0, true),
       part(box(0.82, 0.38, 0.68), mats.glassMat, 0, 1.05, 0),
+      part(box(0.86, 0.045, 0.72), mats.darkWoodMat, 0, 1.25, 0),
     );
+    for (const sx of [-0.41, 0.41]) {
+      for (const sz of [-0.34, 0.34]) {
+        g.add(part(box(0.038, 0.4, 0.038), mats.darkWoodMat, sx, 1.05, sz));
+      }
+    }
     for (const px of [-0.22, 0, 0.22]) {
       for (const pz of [-0.16, 0.16]) {
         g.add(part(sph(0.065, 8, 6), crustGoldMat, px, 0.9, pz));
@@ -870,7 +898,8 @@ export function createExtraShopItemModels(
     g.add(
       part(box(0.46, 0.1, 0.38), mats.darkWoodMat, 0, 0.05, 0, true),
       part(box(0.36, 1.48, 0.26), mats.oakMat, 0, 0.82, 0, true),
-      part(box(0.26, 0.72, 0.04), mats.glassMat, 0, 0.72, 0.14),
+      part(box(0.3, 0.76, 0.03), mats.darkWoodMat, 0, 0.72, 0.135),
+      part(box(0.26, 0.72, 0.04), mats.glassMat, 0, 0.72, 0.145),
       part(cyl(0.015, 0.015, 0.46, 6), mats.brassMat, 0, 0.8, 0.08),
       part(cyl(0.07, 0.07, 0.03, 10), mats.brassMat, 0, 0.56, 0.09),
       part(cyl(0.22, 0.22, 0.08, 12), mats.brassMat, 0, 1.34, 0.12, true),

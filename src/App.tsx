@@ -33,6 +33,7 @@ import {
   Zap,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Truck,
   Clock,
 } from 'lucide-react';
@@ -45,6 +46,7 @@ import { BottomBarHUD } from './components/BottomBarHUD';
 import { CityRelocationModal } from './components/CityRelocationModal';
 import { CulinaryDuelModal } from './components/CulinaryDuelModal';
 import { DailyStreakModal } from './components/DailyStreakModal';
+import { EmployeeInspectorPopup } from './components/EmployeeInspectorPopup';
 import { DialogueLine, DialogueOverlay } from './components/DialogueOverlay';
 import { GoldenShopModal, ShopCategoryTab } from './components/GoldenShopModal';
 import { GuideAvatar } from './components/GuideAvatar';
@@ -65,10 +67,17 @@ import { StatsModal } from './components/StatsModal';
 import { StoryIntroOverlay } from './components/StoryIntroOverlay';
 import { StoryLogModal } from './components/StoryLogModal';
 import { StorySceneModal } from './components/StorySceneModal';
+import { StudioV11Modal } from './components/StudioV11Modal';
 import { TitleScreen } from './components/TitleScreen';
 import { TopBarHUD } from './components/TopBarHUD';
 import { WorldCitiesMapModal } from './components/WorldCitiesMapModal';
 import { WorldTravelOverlay, WorldTravelSummary } from './components/WorldTravelOverlay';
+import {
+  BakerySkinId,
+  BakerUniformStyleId,
+  DynamicWeatherId,
+  PrincipalBakerId,
+} from './data/expansionV11';
 import { getWorldCityByCode } from './data/worldCities';
 import { BakerySimulation } from './game/BakerySimulation';
 import { LanguageProvider, LanguageToggle, useLanguage } from './i18n/LanguageContext';
@@ -229,6 +238,7 @@ function AppContent() {
   const [adState, setAdState] = useState<AdServiceStateSnapshot>(() => AdService.getState());
   const [adClockPaused, setAdClockPaused] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
   const isAdActive = adState.isBusy || adClockPaused;
   const activeWebAd = adState.webAdRequest;
   const [activeTab, setActiveTab] = useState<DockTab>('bake');
@@ -277,6 +287,8 @@ function AppContent() {
   const [placementView, setPlacementView] = useState<PlacementCameraView>('top');
   const [selectedPlacedItemId, setSelectedPlacedItemId] = useState<MovableObjectId | null>(null);
   const [selectedPlacedAnchor, setSelectedPlacedAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState<PrincipalBakerId | null>(null);
+  const [selectedEmployeeAnchor, setSelectedEmployeeAnchor] = useState<{ x: number; y: number } | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [activeLoader, setActiveLoader] = useState<{
@@ -861,6 +873,117 @@ function AppContent() {
     syncHud();
   }, [persistNow, syncHud]);
 
+  const handleOpenStudio = useCallback(() => {
+    setShopOpen(false);
+    setDesignOpen(false);
+    setRewardsOpen(false);
+    setMissionsOpen(false);
+    setStatsOpen(false);
+    setWorldMapOpen(false);
+    setDailyStreakOpen(false);
+    setRenameOpen(false);
+    setEditMode(false);
+    setPlacementDraft(null);
+    setSelectedPlacedItemId(null);
+    setSelectedEmployeeId(null);
+    setSelectedEmployeeAnchor(null);
+    setStudioOpen(true);
+  }, []);
+
+  const handleSelectOrBuySkin = useCallback(
+    (skinId: BakerySkinId) => {
+      if (simRef.current.selectOrBuySkin(skinId)) {
+        soundEngine.playCash();
+        persistNow();
+        syncHud();
+      }
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleChangeWeather = useCallback(
+    (weatherId: DynamicWeatherId) => {
+      simRef.current.setDynamicWeather(weatherId, true);
+      persistNow();
+      syncHud();
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleClaimPerfectBake = useCallback(() => {
+    const res = simRef.current.claimPerfectBakeQte();
+    if (res.claimed) {
+      soundEngine.playCash();
+      juiceRef.current?.triggerCelebration('victory');
+      persistNow();
+      syncHud();
+    }
+  }, [persistNow, syncHud]);
+
+  const handlePerformPrestige = useCallback(() => {
+    const res = simRef.current.performGoldenCrumbPrestige();
+    if (res.ok) {
+      soundEngine.playCash();
+      juiceRef.current?.triggerCelebration('victory');
+      persistNow();
+      syncHud();
+      setStudioOpen(false);
+    }
+  }, [persistNow, syncHud]);
+
+  const handleSyncLeaderboard = useCallback(() => {
+    simRef.current.syncLeaderboard(true);
+    syncHud();
+  }, [syncHud]);
+
+  const handleUpgradePrincipalBaker = useCallback(
+    (bakerId: PrincipalBakerId, skill: 'speedLevel' | 'carryLevel' | 'charismaLevel') => {
+      if (simRef.current.upgradePrincipalBakerSkill(bakerId, skill)) {
+        soundEngine.playUpgrade();
+        persistNow();
+        syncHud();
+      }
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleSetPrincipalBakerUniform = useCallback(
+    (bakerId: PrincipalBakerId, style: BakerUniformStyleId) => {
+      simRef.current.setPrincipalBakerUniform(bakerId, style);
+      persistNow();
+      syncHud();
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleFulfillVipCritic = useCallback(() => {
+    if (simRef.current.fulfillVipCriticOrder()) {
+      soundEngine.playCash();
+      persistNow();
+      syncHud();
+    }
+  }, [persistNow, syncHud]);
+
+  const handleClaimVipChest = useCallback(() => {
+    const res = simRef.current.claimVipRewardChest();
+    if (res.claimed) {
+      soundEngine.playCash();
+      juiceRef.current?.triggerCelebration('victory');
+      persistNow();
+      syncHud();
+    }
+  }, [persistNow, syncHud]);
+
+  const handleFulfillExportOrder = useCallback(() => {
+    const res = simRef.current.fulfillGlobalExportOrder();
+    if (res.completed) {
+      soundEngine.playCash();
+      juiceRef.current?.triggerCelebration('victory');
+      persistNow();
+      syncHud();
+    }
+  }, [persistNow, syncHud]);
+
   const handleBuyUpgrade = useCallback(
     (uid: UpgradeId) => {
       simRef.current.buyUpgrade(uid);
@@ -887,6 +1010,8 @@ function AppContent() {
     setStatsOpen(false);
     setDailyStreakOpen(false);
     setSelectedPlacedItemId(null);
+    setSelectedEmployeeId(null);
+    setSelectedEmployeeAnchor(null);
     setDockCollapsed(true);
     setEditMode(true);
     setPlacementDraft({
@@ -907,6 +1032,8 @@ function AppContent() {
         setStatsOpen(false);
         setDailyStreakOpen(false);
         setSelectedPlacedItemId(null);
+        setSelectedEmployeeId(null);
+        setSelectedEmployeeAnchor(null);
         setDockCollapsed(true);
       } else {
         setPlacementDraft(null);
@@ -997,6 +1124,8 @@ function AppContent() {
 
   const handleSelectPlacedItem = useCallback(
     (itemId: MovableObjectId, anchor?: { x: number; y: number }) => {
+      setSelectedEmployeeId(null);
+      setSelectedEmployeeAnchor(null);
       setSelectedPlacedItemId((prev) => {
         if (prev === itemId) {
           setSelectedPlacedAnchor(null);
@@ -1004,6 +1133,22 @@ function AppContent() {
         }
         setSelectedPlacedAnchor(anchor ?? null);
         return itemId;
+      });
+    },
+    [],
+  );
+
+  const handleSelectEmployee = useCallback(
+    (employeeId: PrincipalBakerId, anchor?: { x: number; y: number }) => {
+      setSelectedPlacedItemId(null);
+      setSelectedPlacedAnchor(null);
+      setSelectedEmployeeId((prev) => {
+        if (prev === employeeId) {
+          setSelectedEmployeeAnchor(null);
+          return null;
+        }
+        setSelectedEmployeeAnchor(anchor ?? null);
+        return employeeId;
       });
     },
     [],
@@ -1118,6 +1263,8 @@ function AppContent() {
     setEditMode(false);
     setPlacementDraft(null);
     setSelectedPlacedItemId(null);
+    setSelectedEmployeeId(null);
+    setSelectedEmployeeAnchor(null);
     const activeUser = userRef.current;
     const accountId = getAccountProfileId(activeUser);
     if (tab === 'paypal') {
@@ -1872,6 +2019,9 @@ function AppContent() {
           setPlacementView('top');
         } else if (selectedPlacedItemId) {
           setSelectedPlacedItemId(null);
+        } else if (selectedEmployeeId) {
+          setSelectedEmployeeId(null);
+          setSelectedEmployeeAnchor(null);
         } else {
           setConfirmReset(false);
           setPhase((p) => (p === 'playing' ? 'paused' : 'playing'));
@@ -1939,6 +2089,7 @@ function AppContent() {
     editMode,
     placementDraft,
     selectedPlacedItemId,
+    selectedEmployeeId,
     activeWebAd,
     isAdActive,
     offlineReport,
@@ -2185,6 +2336,7 @@ function AppContent() {
     rewardsOpen ||
     renameOpen ||
     privacyOpen ||
+    studioOpen ||
     isAdActive ||
     Boolean(offlineReport) ||
     Boolean(travelSummary) ||
@@ -2206,6 +2358,13 @@ function AppContent() {
       AdManager.gameplayStop();
     };
   }, []);
+
+  useEffect(() => {
+    if (hasModalOpen || editMode || placementDraft) {
+      setSelectedEmployeeId(null);
+      setSelectedEmployeeAnchor(null);
+    }
+  }, [hasModalOpen, editMode, placementDraft]);
 
   return (
     <main className="relative h-[100dvh] w-screen overflow-hidden bg-[#e8d9c5]">
@@ -2234,8 +2393,10 @@ function AppContent() {
         onSyncHud={syncHud}
         onSelectStation={handleSelectStation}
         onSelectPlacedItem={handleSelectPlacedItem}
+        onSelectEmployee={handleSelectEmployee}
         onServeCounterCustomer={handleServeCounterCustomer}
         onCatchThief={handleCatchThief}
+        onClaimPerfectBake={handleClaimPerfectBake}
         onSelectMovableObject={handleSelectMovableObject}
         onPlacementCellPick={handlePlacementCellPick}
         onPlacementDragCommit={handlePlacementDragCommit}
@@ -2428,6 +2589,7 @@ function AppContent() {
             }}
             onOpenShop={() => openShopOnTab('tools')}
             onOpenDesign={handleOpenDesign}
+            onOpenStudio={handleOpenStudio}
             onOpenRewards={handleOpenRewards}
             onOpenPauseModal={() => {
               const activeUser = userRef.current;
@@ -2502,37 +2664,146 @@ function AppContent() {
               syncHud();
               triggerStoryScene('first_recipe_research');
             }}
+            onUpgradePrincipalBaker={handleUpgradePrincipalBaker}
+            onSetPrincipalBakerUniform={handleSetPrincipalBakerUniform}
+            onInspectEmployee={(empId) => {
+              setSelectedPlacedItemId(null);
+              setSelectedPlacedAnchor(null);
+              setSelectedEmployeeId(empId);
+              setSelectedEmployeeAnchor(null);
+            }}
           />
 
-          {/* Botón táctil rápido de cobro manual cuando no hay Cajero NPC contratado */}
+          {/* Tarjeta flotante compacta de Crítico Gastronómico VIP (Combo + Cofre de Recompensa) */}
+          {phase === 'playing' &&
+            !hasModalOpen &&
+            !editMode &&
+            !placementDraft &&
+            snapshot.activeVipCritic && (() => {
+              const vip = snapshot.activeVipCritic;
+              const pct = Math.max(
+                0,
+                Math.min(100, (vip.remainingSeconds / Math.max(1, vip.totalSeconds)) * 100),
+              );
+              const canServe = vip.items.every(
+                (it) => (snapshot.products[it.productId as ProductId]?.stock ?? 0) >= it.required,
+              );
+              return (
+                <div className="pointer-events-auto fixed bottom-16 left-2 z-20 w-[236px] max-w-[82vw] overflow-hidden rounded-xl border-2 border-[#f59e0b] bg-[#fffcf2]/96 p-2 text-[#361c10] shadow-[0_8px_22px_rgba(62,28,12,0.28)]">
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex min-w-0 items-center gap-1">
+                      <Star className="h-3.5 w-3.5 shrink-0 fill-[#fbbf24] text-[#d97706]" />
+                      <span className="truncate text-[11px] font-extrabold text-[#78350f]">
+                        {lang === 'en' ? vip.criticNameEn : vip.criticNameEs}
+                      </span>
+                    </div>
+                    <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1 py-0.5 text-[9.5px] font-extrabold text-[#b45309]">
+                      {Math.ceil(vip.remainingSeconds)}s
+                    </span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {vip.items.map((it) => {
+                      const pid = it.productId as ProductId;
+                      const stock = snapshot.products[pid]?.stock ?? 0;
+                      const ok = stock >= it.required;
+                      const label = getProductText(pid, lang).shortName;
+                      return (
+                        <span
+                          key={pid}
+                          className={`rounded px-1.5 py-0.5 font-mono-tabular text-[10px] font-extrabold ${
+                            ok ? 'bg-[#dcfce7] text-[#15803d]' : 'bg-[#fee2e2] text-[#b91c1c]'
+                          }`}
+                        >
+                          {label}: {stock}/{it.required}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!canServe}
+                    onClick={handleFulfillVipCritic}
+                    className="mt-1.5 flex min-h-[36px] w-full cursor-pointer items-center justify-center gap-1 rounded-lg bg-gradient-to-b from-[#f59e0b] to-[#d97706] px-2 text-[11px] font-extrabold text-white shadow-xs hover:from-[#fbbf24] hover:to-[#e0850f] disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <Gift className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {canServe
+                        ? lang === 'en'
+                          ? `Serve VIP (+$${vip.rewardMoney})`
+                          : `Entregar VIP (+$${vip.rewardMoney})`
+                        : lang === 'en'
+                          ? 'Bake combo items'
+                          : 'Hornea el combo VIP'}
+                    </span>
+                  </button>
+                  <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-[#f3d9a4]">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#ea580c] to-[#f59e0b] transition-[width] duration-150"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
+
+          {/* Cofre de Recompensa VIP listo para abrir */}
+          {phase === 'playing' &&
+            !hasModalOpen &&
+            snapshot.pendingVipChest && (
+              <div className="pointer-events-auto fixed bottom-16 left-2 z-20">
+                <button
+                  type="button"
+                  onClick={handleClaimVipChest}
+                  className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border-2 border-[#fde047] bg-gradient-to-r from-[#b45309] via-[#d97706] to-[#b45309] px-3 py-1.5 text-white shadow-lg transition-transform hover:scale-105"
+                >
+                  <Gift className="h-4 w-4 shrink-0 text-[#fef08a]" />
+                  <div className="text-left leading-tight">
+                    <div className="text-[11px] font-extrabold text-[#fffbeb]">
+                      {lang === 'en' ? 'Open VIP Reward Chest!' : '¡Abrir Cofre VIP!'}
+                    </div>
+                    <div className="font-mono-tabular text-[9.5px] font-bold text-[#fef08a]">
+                      +${snapshot.pendingVipChest.money.toFixed(0)} · +
+                      {snapshot.pendingVipChest.xp} XP · +
+                      {snapshot.pendingVipChest.reputationBoost.toFixed(2)}⭐
+                    </div>
+                  </div>
+                </button>
+              </div>
+            )}
+
+          {/* Botón manual de cobro en caja (solo visible cuando NO hay Cajero contratado) */}
           {phase === 'playing' &&
             !hasModalOpen &&
             !editMode &&
             !placementDraft &&
             !snapshot.hasCashierStaff &&
             snapshot.waitingCounterCount > 0 && (
-              <div className="pointer-events-none fixed inset-x-0 bottom-12 z-20 flex justify-center px-2">
+              <div
+                className={`pointer-events-auto fixed right-2 z-30 ${
+                  dockCollapsed ? 'bottom-12' : 'top-[102px]'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => handleServeCounterCustomer()}
-                  className="pointer-events-auto flex cursor-pointer items-center gap-1.5 rounded-xl border-2 border-[#fde047] bg-gradient-to-b from-[#16be7e] to-[#047857] px-3 py-1.5 text-xs font-extrabold text-white shadow-[0_6px_18px_rgba(4,120,87,0.45)] transition-transform hover:scale-105 active:scale-95"
+                  className="flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl border-2 border-[#fde047] bg-gradient-to-b from-[#16be7e] to-[#047857] px-3 py-1.5 text-[11px] font-extrabold text-white shadow-[0_6px_16px_rgba(4,120,87,0.45)] transition-transform hover:scale-105 active:scale-95"
                 >
-                  <Coins className="h-3.5 w-3.5 shrink-0 text-[#fde047]" />
+                  <Coins className="h-4 w-4 shrink-0 text-[#fef08a]" />
                   <span>
-                    {lang === 'es'
-                      ? `Cobrar en caja (${snapshot.waitingCounterCount})`
-                      : `Serve counter (${snapshot.waitingCounterCount})`}
+                    {lang === 'en'
+                      ? `Serve counter (${snapshot.waitingCounterCount})`
+                      : `Cobrar en caja (${snapshot.waitingCounterCount})`}
                   </span>
                 </button>
               </div>
             )}
 
           {phase === 'playing' && snapshot.activeThief && snapshot.activeThief.state === 'stealing' && !hasModalOpen && (
-            <div className="pointer-events-auto fixed top-10 left-1/2 -translate-x-1/2 z-20 flex justify-center px-2">
+            <div className="pointer-events-auto fixed top-[92px] left-1/2 -translate-x-1/2 z-20 flex justify-center px-2">
               <button
                 type="button"
                 onClick={handleCatchThief}
-                className="flex cursor-pointer items-center gap-1.5 rounded-lg border-2 border-[#ef4444] bg-gradient-to-r from-[#991b1b] via-[#dc2626] to-[#991b1b] px-2.5 py-1 text-white shadow-lg transition-transform hover:scale-105 animate-bounce"
+                className="flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border-2 border-[#ef4444] bg-gradient-to-r from-[#991b1b] via-[#dc2626] to-[#991b1b] px-2.5 py-1 text-white shadow-lg transition-transform hover:scale-105 animate-bounce"
                 title="¡Haz clic para atrapar al ladrón!"
               >
                 <ShieldAlert className="h-4 w-4 text-[#fef08a]" />
@@ -2542,6 +2813,41 @@ function AppContent() {
                     Tiempo restante: {Math.ceil(snapshot.activeThief.remainingTime)}s
                   </div>
                 </div>
+              </button>
+            </div>
+          )}
+
+          {phase === 'playing' && snapshot.perfectBakeOpportunity && !hasModalOpen && (
+            <div className="pointer-events-auto fixed top-[92px] left-1/2 z-20 -translate-x-1/2 flex justify-center px-2">
+              <button
+                type="button"
+                onClick={handleClaimPerfectBake}
+                className="relative flex min-h-[38px] cursor-pointer items-center gap-1.5 overflow-hidden rounded-xl border-2 border-[#fde047] bg-gradient-to-r from-[#d97706] via-[#f59e0b] to-[#d97706] px-3 py-1.5 text-white shadow-lg transition-transform hover:scale-105"
+              >
+                <Sparkles className="h-4 w-4 shrink-0 text-[#fef08a]" />
+                <div className="text-left leading-tight">
+                  <div className="text-[11px] font-extrabold text-[#fffbeb]">
+                    {lang === 'en' ? 'PERFECT BAKE x3! Tap for Bonus' : '¡HORNEO PERFECTO x3! Toca para Bono'}
+                  </div>
+                  <div className="font-mono-tabular text-[9.5px] font-bold text-[#fef08a]">
+                    {snapshot.perfectBakeOpportunity.remainingSeconds.toFixed(1)}s · x3 $ · +XP
+                  </div>
+                </div>
+                <div
+                  aria-hidden="true"
+                  className="absolute bottom-0 left-0 h-[3px] bg-[#fef08a] transition-[width] duration-100"
+                  style={{
+                    width: `${Math.max(
+                      0,
+                      Math.min(
+                        100,
+                        (snapshot.perfectBakeOpportunity.remainingSeconds /
+                          Math.max(0.1, snapshot.perfectBakeOpportunity.totalSeconds)) *
+                          100,
+                      ),
+                    )}%`,
+                  }}
+                />
               </button>
             </div>
           )}
@@ -3197,6 +3503,28 @@ function AppContent() {
               }}
             />
           )}
+
+          {/* Popup flotante individual de empleado 3D (Cajero / Panadero de Hornos) */}
+          {phase === 'playing' &&
+            !hasModalOpen &&
+            !editMode &&
+            !placementDraft &&
+            selectedEmployeeId &&
+            (selectedEmployeeId === 'master_baker'
+              ? snapshot.hasBakerStaff
+              : snapshot.hasCashierStaff) && (
+              <EmployeeInspectorPopup
+                employeeId={selectedEmployeeId}
+                anchor={selectedEmployeeAnchor}
+                snapshot={snapshot}
+                onUpgradeSkill={handleUpgradePrincipalBaker}
+                onSetUniform={handleSetPrincipalBakerUniform}
+                onClose={() => {
+                  setSelectedEmployeeId(null);
+                  setSelectedEmployeeAnchor(null);
+                }}
+              />
+            )}
 
           {shopOpen && (
             <GoldenShopModal
@@ -4044,6 +4372,18 @@ function AppContent() {
           </div>
         </div>
       )}
+
+      {/* Modal de Expansión v1.1 (Skins 3D, Clima, Recetas Secretas, Prestigio Migas de Oro, Ranking) */}
+      <StudioV11Modal
+        open={studioOpen}
+        snapshot={snapshot}
+        onClose={() => setStudioOpen(false)}
+        onSelectOrBuySkin={handleSelectOrBuySkin}
+        onChangeWeather={handleChangeWeather}
+        onPerformPrestige={handlePerformPrestige}
+        onSyncLeaderboard={handleSyncLeaderboard}
+        onFulfillExportOrder={handleFulfillExportOrder}
+      />
 
       {/* Modal de Política de Privacidad e Información accesible desde Ajustes */}
       <PrivacyAboutModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />

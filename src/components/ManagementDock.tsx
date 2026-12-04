@@ -8,32 +8,46 @@
 
 import React, { useEffect, useState } from 'react';
 import {
-  Bell,
-  Camera,
   Check,
   ChevronLeft,
   ChevronRight,
-  Coins,
-  Flame,
-  Globe,
+  Coffee,
   Lock,
   Minus,
   Paintbrush,
   Play,
   Plus,
-  Shield,
   ShoppingBag,
   Sparkles,
-  Star,
   TrendingUp,
   Trophy,
-  UserPlus,
   Users,
-  Wheat,
   X,
-  Coffee,
 } from 'lucide-react';
+import {
+  ArtisanOvenIcon,
+  ArtisanStarIcon,
+  BakeryCoinIcon,
+  CashierBellIcon,
+  ChefToqueIcon,
+  CityGlobeIcon,
+  FlourSackIcon,
+  GoldenCrumbIcon,
+} from './BakeryIcons';
 import { getWorldCityByCode } from '../data/worldCities';
+import {
+  BAKER_UNIFORM_STYLES,
+  BakerUniformStyleId,
+  getBakerGoldenChancePct,
+  getBakerSecondsPerBread,
+  getBakerTrayExtraBreads,
+  getCashierQueuePatienceBonusPct,
+  getCashierServeSeconds,
+  getCashierTipBonusPct,
+  getPrincipalSkillUpgradeCost,
+  MAX_PRINCIPAL_SKILL_LEVEL,
+  PrincipalBakerId,
+} from '../data/expansionV11';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   formatNoticeSpec,
@@ -86,6 +100,12 @@ interface ManagementDockProps {
   onFireStaff: (staffId: string) => void;
   onBuySecurityUpgrade: (upgradeId: SecurityUpgradeId) => void;
   onResearchRecipe: (productId: ProductId) => void;
+  onUpgradePrincipalBaker?: (
+    bakerId: PrincipalBakerId,
+    skill: 'speedLevel' | 'carryLevel' | 'charismaLevel',
+  ) => void;
+  onSetPrincipalBakerUniform?: (bakerId: PrincipalBakerId, style: BakerUniformStyleId) => void;
+  onInspectEmployee?: (employeeId: PrincipalBakerId) => void;
 }
 
 export const ManagementDock: React.FC<ManagementDockProps> = ({
@@ -110,6 +130,9 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
   onFireStaff,
   onBuySecurityUpgrade,
   onResearchRecipe,
+  onUpgradePrincipalBaker,
+  onSetPrincipalBakerUniform,
+  onInspectEmployee,
 }) => {
   const { lang, text } = useLanguage();
   const t = text.dock;
@@ -209,7 +232,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Flame className="h-3 w-3 shrink-0" />
+              <ArtisanOvenIcon strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
               <span>{t.tabBake}</span>
             </button>
             <button
@@ -221,7 +244,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Sparkles className="h-3 w-3 shrink-0" />
+              <Sparkles strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
               <span>{t.tabUpgrades}</span>
             </button>
             <button
@@ -233,7 +256,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
-              <TrendingUp className="h-3 w-3 shrink-0" />
+              <TrendingUp strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
               <span>{t.tabFinances}</span>
             </button>
             <button
@@ -245,7 +268,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Trophy className="h-3 w-3 shrink-0" />
+              <Trophy strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
               <span>{t.tabAchievements}</span>
               {snapshot.claimableAchievementCount > 0 && (
                 <span className="font-mono-tabular rounded bg-[#ffd24c] px-1 text-[9px] font-extrabold text-[#4a1e07]">
@@ -262,7 +285,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Users className="h-3 w-3 shrink-0" />
+              <Users strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
               <span>{t.tabStaff}</span>
             </button>
             <button
@@ -274,7 +297,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Coffee className="h-3 w-3 shrink-0" />
+              <Coffee strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
               <span>{t.tabRecipes}</span>
             </button>
           </div>
@@ -282,7 +305,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
           <div className="flex flex-wrap items-center gap-1">
             {/* Estado de hornos */}
             <div className="font-mono-tabular hidden items-center gap-1 text-[10.5px] text-[#ffe8c5] sm:flex">
-              <Flame className="h-3 w-3 text-[#ff9f43]" />
+              <ArtisanOvenIcon strokeWidth={2} className="h-3.5 w-3.5 text-[#ff9f43]" />
               <span>
                 {t.ovens}: {snapshot.activeBatches.length}/{snapshot.maxOvenSlots}
               </span>
@@ -310,7 +333,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
               className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-0.5 text-[10.5px] font-bold text-white shadow-2xs transition-colors hover:from-[#1ed08c] hover:to-[#058c65] whitespace-nowrap"
               title={t.adBoostTitle}
             >
-              <Play className="h-2.5 w-2.5" />
+              <Play strokeWidth={2} className="h-3 w-3 shrink-0" />
               <span>{t.adBoostBtn}</span>
             </button>
 
@@ -324,7 +347,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
               }
               className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#ffe066] to-[#f4a623] px-2 py-0.5 text-[10.5px] font-extrabold text-[#471e07] shadow-2xs transition-colors hover:from-[#ffe985] hover:to-[#fbb434] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
             >
-              <Wheat className="h-3 w-3" />
+              <FlourSackIcon strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
               <span>
                 {t.flourBtn} ({FLOUR_PACK_KG}kg · ${FLOUR_PACK_COST})
               </span>
@@ -342,7 +365,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     : 'Ver un anuncio recompensado para recibir +20kg de harina + Tickets'
                 }
               >
-                <Play className="h-2.5 w-2.5" />
+                <Play strokeWidth={2} className="h-3 w-3 shrink-0" />
                 <span>{lang === 'en' ? '+20kg Flour (Ad)' : '+20kg Harina (Anuncio)'}</span>
               </button>
             )}
@@ -355,7 +378,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
               title={t.hideTitle}
             >
               <span>{t.hide}</span>
-              <X className="h-3 w-3" />
+              <X strokeWidth={2} className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
@@ -363,7 +386,30 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
         {/* Cuerpo interno con scroll vertical limpio para evitar cortes en tarjetas */}
         <div className="bakery-scroll min-h-0 flex-1 overflow-y-auto p-1.5 sm:p-2">
           {activeTab === 'bake' && (
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 sm:gap-2 lg:grid-cols-4">
+            <div className="flex flex-col gap-1.5">
+              {snapshot.hasBakerStaff && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#10b981]/50 bg-[#ecfdf5] px-2.5 py-1.5 text-[11px] text-[#065f46]">
+                  <div className="flex items-center gap-1.5 font-extrabold">
+                    <ChefToqueIcon strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                    <span>
+                      {lang === 'en'
+                        ? `Oven Baker active · ${getBakerSecondsPerBread(snapshot.principalBakers.master_baker.speedLevel).toFixed(2)}s/loaf · Auto-baking unlocked recipes safely`
+                        : `Panadero de Hornos activo · ${getBakerSecondsPerBread(snapshot.principalBakers.master_baker.speedLevel).toFixed(2)}s/pan · Hornea automáticamente respetando vitrina y harina`}
+                    </span>
+                  </div>
+                  {onInspectEmployee && (
+                    <button
+                      type="button"
+                      onClick={() => onInspectEmployee('master_baker')}
+                      className="cursor-pointer rounded-md bg-[#047857] px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-[#065f46]"
+                    >
+                      {lang === 'en' ? 'Upgrade Baker' : 'Mejorar Panadero'}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 sm:gap-2 lg:grid-cols-4">
               {bakeProductIds.slice(pageStart, pageStart + ITEMS_PER_PAGE).map((pid) => {
                 const cfg = PRODUCTS_CATALOG[pid];
                 const pText = getProductText(pid, lang);
@@ -404,7 +450,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                       <div>
                         <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#4e2612]">
                           <span>{pText.name}</span>
-                          <Lock className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
+                          <Lock strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
                         </div>
                         <p className="mt-1 text-[11px] leading-snug">
                           {isTartaUpgradeNeeded
@@ -438,6 +484,9 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   (b) => b.productId === pid,
                 ).length;
                 const isFeatured = pid === snapshot.dailyFeaturedProductId;
+                const trayExtra = snapshot.hasBakerStaff
+                  ? getBakerTrayExtraBreads(snapshot.principalBakers.master_baker.carryLevel)
+                  : 0;
 
                 return (
                   <div
@@ -454,23 +503,45 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                       <div className="flex items-start justify-between gap-1.5">
                         <span className="flex min-w-0 flex-1 items-start gap-1 text-xs leading-tight font-bold text-[#361c10]">
                           {isFeatured ? (
-                            <Star className="mt-0.5 h-3.5 w-3.5 shrink-0 fill-[#f59e0b] text-[#b45309]" />
+                            <ArtisanStarIcon filled strokeWidth={2} className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#d97706]" />
                           ) : (
                             originCountry && (
-                              <Globe className="mt-0.5 h-3 w-3 shrink-0 text-[#0d9488]" />
+                              <CityGlobeIcon strokeWidth={2} className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0d9488]" />
                             )
                           )}
                           <span className="break-words">{pText.name}</span>
                         </span>
                         <div className="flex shrink-0 items-center gap-1">
+                          {(state.goldenStock ?? 0) > 0 && (
+                            <span
+                              className="font-mono-tabular inline-flex items-center gap-0.5 rounded bg-[#fef08a] px-1 py-0.2 text-[9px] font-extrabold text-[#92400e]"
+                              title={lang === 'en' ? 'Golden loaves (+50% value)' : 'Panes dorados (+50% valor)'}
+                            >
+                              <GoldenCrumbIcon strokeWidth={2} className="h-2.5 w-2.5 shrink-0 text-[#b45309]" />
+                              <span>{state.goldenStock}</span>
+                            </span>
+                          )}
                           {isFeatured && (
                             <span className="font-mono-tabular rounded bg-[#fde68a] px-1 py-0.2 text-[9px] font-extrabold text-[#92400e] ring-1 ring-[#eab308]/45">
                               +35%
                             </span>
                           )}
+                          {state.stock >= maxStock ? (
+                            <span className="rounded bg-[#dcfce7] px-1 py-0.2 text-[9px] font-extrabold text-[#15803d]">
+                              {lang === 'en' ? 'FULL' : 'LLENA'}
+                            </span>
+                          ) : state.stock <= 0 ? (
+                            <span className="rounded bg-[#fee2e2] px-1 py-0.2 text-[9px] font-extrabold text-[#b91c1c]">
+                              {lang === 'en' ? 'EMPTY' : 'VACÍA'}
+                            </span>
+                          ) : null}
                           <span
                             className={`font-mono-tabular text-xs font-bold ${
-                              state.stock === 0 ? 'text-[#dc2626]' : 'text-[#5b2d15]'
+                              state.stock <= 0
+                                ? 'text-[#dc2626]'
+                                : state.stock >= maxStock
+                                  ? 'text-[#15803d]'
+                                  : 'text-[#5b2d15]'
                             }`}
                           >
                             {state.stock}/{maxStock}
@@ -486,7 +557,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                             </span>
                           ) : (
                             <>
-                              {cfg.flourCost}kg · +{cfg.batchSize} {t.uds}
+                              {cfg.flourCost}kg · +{cfg.batchSize + trayExtra} {t.uds}
                               {originCountry ? ` · ${originCountry}` : ''}
                             </>
                           )}
@@ -528,18 +599,53 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => onStartBake(pid)}
-                        disabled={!canBake}
-                        className="flex-1 cursor-pointer rounded-lg bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-2 py-1 text-xs font-extrabold text-[#3f1a06] shadow-2xs transition-colors hover:from-[#ffe378] hover:via-[#fcbd36] hover:to-[#f29822] disabled:cursor-not-allowed disabled:opacity-45"
-                      >
-                        {t.bakeBtn} (+{cfg.batchSize})
-                      </button>
+                      {snapshot.hasBakerStaff ? (
+                        <div
+                          className={`flex flex-1 items-center justify-center rounded-lg border px-2 py-1 text-[11px] font-extrabold ${
+                            state.stock >= maxStock
+                              ? 'border-[#bbf7d0] bg-[#dcfce7] text-[#15803d]'
+                              : bakingCount > 0
+                                ? 'border-[#fde68a] bg-[#fef3c7] text-[#b45309]'
+                                : snapshot.flourKg < cfg.flourCost
+                                  ? 'border-[#fecaca] bg-[#fee2e2] text-[#b91c1c]'
+                                  : 'border-[#a7f3d0] bg-[#ecfdf5] text-[#047857]'
+                          }`}
+                        >
+                          {state.stock >= maxStock
+                            ? lang === 'en'
+                              ? 'Showcase Full'
+                              : 'Vitrina llena'
+                            : bakingCount > 0
+                              ? lang === 'en'
+                                ? `Baker baking (${bakingCount})`
+                                : `Panadero horneando (${bakingCount})`
+                              : snapshot.flourKg < cfg.flourCost
+                                ? lang === 'en'
+                                  ? 'Needs Flour'
+                                  : 'Falta harina'
+                                : lang === 'en'
+                                  ? 'Auto-Oven Active'
+                                  : 'Horno Automático'}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onStartBake(pid)}
+                          disabled={!canBake}
+                          className="flex-1 cursor-pointer rounded-lg bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-2 py-1 text-xs font-extrabold text-[#3f1a06] shadow-2xs transition-colors hover:from-[#ffe378] hover:via-[#fcbd36] hover:to-[#f29822] disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          {state.stock >= maxStock
+                            ? lang === 'en'
+                              ? 'Showcase Full'
+                              : 'Vitrina llena'
+                            : `${t.bakeBtn} (+${cfg.batchSize})`}
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
               })}
+              </div>
             </div>
           )}
 
@@ -641,7 +747,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
 
                 <div className="rounded-xl border border-[#ecc38b]/65 bg-[#fffcf5] p-2.5 shadow-2xs">
                   <div className="flex items-center gap-1 text-[11px] font-semibold text-[#7a4526]">
-                    <ShoppingBag className="h-3 w-3 text-[#ee5a4f]" />
+                    <ShoppingBag strokeWidth={2} className="h-3.5 w-3.5 text-[#ee5a4f]" />
                     <span>{t.prodAndSat}</span>
                   </div>
                   <div className="font-mono-tabular mt-0.5 text-base font-extrabold text-[#361c10]">
@@ -664,7 +770,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     onClick={() => onWatchAd('double_revenue')}
                     className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-3 py-1.5 text-xs font-bold text-white shadow-2xs transition-colors hover:from-[#1ed08c] hover:to-[#058c65]"
                   >
-                    <Play className="h-3.5 w-3.5" />
+                    <Play strokeWidth={2} className="h-3.5 w-3.5" />
                     <span>{t.adDoubleBtn}</span>
                   </button>
                   <button
@@ -672,7 +778,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     onClick={() => onWatchAd('free_tickets')}
                     className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#ffe066] to-[#f4a623] px-3 py-1.5 text-xs font-extrabold text-[#471e07] shadow-2xs transition-colors hover:from-[#ffe985] hover:to-[#fbb434]"
                   >
-                    <Play className="h-3.5 w-3.5" />
+                    <Play strokeWidth={2} className="h-3.5 w-3.5" />
                     <span>{t.adTicketsBtn}</span>
                   </button>
                   <button
@@ -680,7 +786,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     onClick={onOpenCoinShop}
                     className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#20c5b0] to-[#0d9488] px-3 py-1.5 text-xs font-bold text-white shadow-2xs transition-colors hover:from-[#2dd4bf] hover:to-[#0f766e]"
                   >
-                    <Coins className="h-3.5 w-3.5" />
+                    <BakeryCoinIcon strokeWidth={2} className="h-3.5 w-3.5" />
                     <span>{t.buyCoinsBtn}</span>
                   </button>
                 </div>
@@ -780,16 +886,236 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
 
           {activeTab === 'staff' && (() => {
             const staffSecurityLocked = snapshot.level < STAFF_SECURITY_UNLOCK_LEVEL;
+            const principalCards: Array<{
+              id: PrincipalBakerId;
+              hired: boolean;
+              hireRole: StaffRole;
+              hireCost: number;
+              nameEs: string;
+              nameEn: string;
+              roleEs: string;
+              roleEn: string;
+            }> = [
+              {
+                id: 'master_cashier',
+                hired: snapshot.hasCashierStaff,
+                hireRole: 'waiter',
+                hireCost: 120,
+                nameEs: 'Cajero / Recepcionista (3D)',
+                nameEn: 'Cashier / Receptionist (3D)',
+                roleEs: 'Cobra automáticamente en caja (1.50s → 0.40s) y entrega a mesas',
+                roleEn: 'Auto-serves register (1.50s → 0.40s) & delivers to tables',
+              },
+              {
+                id: 'master_baker',
+                hired: snapshot.hasBakerStaff,
+                hireRole: 'baker',
+                hireCost: 240,
+                nameEs: 'Panadero de Hornos (3D)',
+                nameEn: 'Oven Baker (3D)',
+                roleEs: 'Hornea automáticamente (1.50s → 0.40s/pan) y abastece vitrinas',
+                roleEn: 'Auto-bakes in idle ovens (1.50s → 0.40s/loaf) & restocks',
+              },
+            ];
             return (
             <div className="flex flex-col gap-2">
+              {/* CONTRATACIÓN INMEDIATA DESDE NIVEL 1 + MEJORAS INDIVIDUALES (TAMBIÉN TOCABLES EN 3D) */}
+              <div className="rounded-xl border border-[#f59e0b]/60 bg-[#fff9eb] p-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-extrabold text-[#4e2612]">
+                    {lang === 'es'
+                      ? 'Equipo Principal (Disponible desde Nivel 1 · Tócales en el mapa 3D)'
+                      : 'Core Staff (Hire from Level 1 · Tap directly in the 3D bakery)'}
+                  </span>
+                  <span className="rounded bg-[#fef3c7] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#92400e]">
+                    {lang === 'es' ? 'Progresión Nv. 1–10' : 'Lv. 1–10 Upgrades'}
+                  </span>
+                </div>
+                <div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {principalCards.map((card) => {
+                    const prof = snapshot.principalBakers[card.id];
+                    const isBakerCard = card.id === 'master_baker';
+                    const skills: Array<{
+                      key: 'speedLevel' | 'carryLevel' | 'charismaLevel';
+                      labelEs: string;
+                      labelEn: string;
+                      statStr: string;
+                    }> = isBakerCard
+                      ? [
+                          {
+                            key: 'speedLevel',
+                            labelEs: 'Vel. Horneo',
+                            labelEn: 'Bake Speed',
+                            statStr: `${getBakerSecondsPerBread(prof.speedLevel).toFixed(2)}s`,
+                          },
+                          {
+                            key: 'carryLevel',
+                            labelEs: 'Charola',
+                            labelEn: 'Tray Cap.',
+                            statStr: `+${getBakerTrayExtraBreads(prof.carryLevel)}`,
+                          },
+                          {
+                            key: 'charismaLevel',
+                            labelEs: 'Artesano',
+                            labelEn: 'Artisan',
+                            statStr: `${getBakerGoldenChancePct(prof.charismaLevel)}%`,
+                          },
+                        ]
+                      : [
+                          {
+                            key: 'speedLevel',
+                            labelEs: 'Vel. Cobro',
+                            labelEn: 'Checkout',
+                            statStr: `${getCashierServeSeconds(prof.speedLevel).toFixed(2)}s`,
+                          },
+                          {
+                            key: 'charismaLevel',
+                            labelEs: 'Propinas',
+                            labelEn: 'Tips',
+                            statStr: `+${getCashierTipBonusPct(prof.charismaLevel)}%`,
+                          },
+                          {
+                            key: 'carryLevel',
+                            labelEs: 'Fila',
+                            labelEn: 'Queue',
+                            statStr: `+${getCashierQueuePatienceBonusPct(prof.carryLevel)}%`,
+                          },
+                        ];
+
+                    return (
+                      <div
+                        key={card.id}
+                        className={`rounded-lg border p-2 ${
+                          card.hired
+                            ? 'border-[#10b981]/55 bg-[#fffcf5]'
+                            : 'border-[#e6be82]/70 bg-[#fff8eb]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-1.5">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 font-extrabold text-[#361c10]">
+                              {isBakerCard ? (
+                                <ChefToqueIcon strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
+                              ) : (
+                                <CashierBellIcon strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#0d9488]" />
+                              )}
+                              <span>{lang === 'es' ? card.nameEs : card.nameEn}</span>
+                            </div>
+                            <p className="text-[10px] text-[#784625]">
+                              {lang === 'es' ? card.roleEs : card.roleEn}
+                            </p>
+                          </div>
+                          {card.hired ? (
+                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#dcfce7] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#15803d]">
+                              <Check strokeWidth={2.25} className="h-3 w-3 shrink-0" />
+                              <span>{lang === 'es' ? 'En 3D' : 'Live 3D'}</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={snapshot.money < card.hireCost}
+                              onClick={() => onHireStaff(card.hireRole)}
+                              className="min-h-[36px] shrink-0 cursor-pointer rounded-lg bg-gradient-to-b from-[#10b981] to-[#047857] px-2.5 py-1 text-[10.5px] font-extrabold text-white shadow-xs hover:from-[#059669] hover:to-[#065f46] disabled:cursor-not-allowed disabled:opacity-45"
+                            >
+                              {lang === 'es'
+                                ? `Contratar ($${card.hireCost})`
+                                : `Hire ($${card.hireCost})`}
+                            </button>
+                          )}
+                        </div>
+
+                        {card.hired ? (
+                          <>
+                            <div className="mt-1.5 grid grid-cols-3 gap-1">
+                              {skills.map((sk) => {
+                                const lv = prof[sk.key];
+                                const cost = getPrincipalSkillUpgradeCost(lv);
+                                const maxed = cost === null || lv >= MAX_PRINCIPAL_SKILL_LEVEL;
+                                const canBuy = !maxed && snapshot.money >= (cost ?? 0);
+                                return (
+                                  <button
+                                    key={sk.key}
+                                    type="button"
+                                    disabled={maxed || !canBuy || !onUpgradePrincipalBaker}
+                                    onClick={() => onUpgradePrincipalBaker?.(card.id, sk.key)}
+                                    className="flex min-h-[38px] cursor-pointer flex-col items-center justify-center rounded-lg border border-[#e4b674] bg-[#fff4dd] px-1 py-1 text-center transition-colors hover:bg-[#ffe8bd] disabled:cursor-not-allowed disabled:opacity-50"
+                                  >
+                                    <span className="text-[9.5px] font-extrabold text-[#5a2813]">
+                                      {lang === 'es' ? sk.labelEs : sk.labelEn}
+                                    </span>
+                                    <span className="font-mono-tabular text-[9px] font-bold text-[#0f766e]">
+                                      Nv.{lv} · {sk.statStr}
+                                    </span>
+                                    <span className="font-mono-tabular text-[9.5px] font-black text-[#047857]">
+                                      {maxed ? (lang === 'es' ? 'MÁX' : 'MAX') : `$${cost}`}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1">
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="text-[9.5px] font-bold text-[#784625]">
+                                  {lang === 'es' ? 'Uniforme:' : 'Uniform:'}
+                                </span>
+                                {BAKER_UNIFORM_STYLES.map((st) => {
+                                  const active = prof.uniformStyle === st.id;
+                                  return (
+                                    <button
+                                      key={st.id}
+                                      type="button"
+                                      onClick={() => onSetPrincipalBakerUniform?.(card.id, st.id)}
+                                      title={lang === 'es' ? st.nameEs : st.nameEn}
+                                      className={`flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[9.5px] font-bold transition-colors ${
+                                        active
+                                          ? 'bg-[#5a2813] text-[#ffd24c]'
+                                          : 'bg-[#fff2dc] text-[#5a2813] hover:bg-[#ffe4b5]'
+                                      }`}
+                                    >
+                                      <span
+                                        className="h-2.5 w-2.5 rounded-full border border-black/25"
+                                        style={{ backgroundColor: st.swatchHex }}
+                                      />
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              {onInspectEmployee && (
+                                <button
+                                  type="button"
+                                  onClick={() => onInspectEmployee(card.id)}
+                                  className="cursor-pointer rounded-md border border-[#d97706]/50 bg-[#fef3c7] px-2 py-0.5 text-[9.5px] font-extrabold text-[#92400e] hover:bg-[#fde68a]"
+                                >
+                                  {lang === 'es' ? 'Abrir ficha 3D' : 'Open 3D card'}
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="mt-1.5 rounded-md border border-dashed border-[#e4b674]/70 bg-[#fffcf5] px-2 py-1 text-[10px] font-semibold text-[#784625]">
+                            {card.id === 'master_cashier'
+                              ? lang === 'es'
+                                ? 'Actualmente cobras manualmente en caja. Contrátalo para automatizar el cobro.'
+                                : 'Currently manual register checkout. Hire to automate checkout.'
+                              : lang === 'es'
+                                ? 'Actualmente horneas manualmente. Contrátalo para automatizar los hornos.'
+                                : 'Currently manual baking. Hire to automate ovens.'}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {staffSecurityLocked && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-[#7c3aed]/55 bg-[#faf5ff] px-3 py-2 text-xs text-[#5b21b6]">
                   <div className="flex items-center gap-1.5 font-extrabold">
                     <Lock className="h-3.5 w-3.5 shrink-0 text-[#7c3aed]" />
                     <span>
                       {lang === 'es'
-                        ? `Personal y Seguridad se desbloquean en Nivel ${STAFF_SECURITY_UNLOCK_LEVEL}`
-                        : `Staff & Security unlock at Level ${STAFF_SECURITY_UNLOCK_LEVEL}`}
+                        ? `El Velador Nocturno y la Seguridad Antirrobo se desbloquean en Nivel ${STAFF_SECURITY_UNLOCK_LEVEL}`
+                        : `Night Guard & Anti-Theft Security unlock at Level ${STAFF_SECURITY_UNLOCK_LEVEL}`}
                     </span>
                   </div>
                   <span className="font-mono-tabular rounded-md bg-[#ede9fe] px-2 py-0.5 text-[10.5px] font-extrabold text-[#6d28d9]">
@@ -799,59 +1125,26 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
               )}
 
               <div className={`rounded-xl border border-[#e0a863]/55 bg-[#fff8eb] p-2 text-xs ${staffSecurityLocked ? 'opacity-75' : ''}`}>
-                <div className="font-extrabold text-[#4e2612]">{t.staffTitle}</div>
-                <p className="mt-0.5 text-[10px] leading-snug text-[#784625]">
-                  {lang === 'es'
-                    ? 'Cada empleado trabaja de forma automática y visible en la panadería. Sin personal, los hornos y cobros se manejan manualmente.'
-                    : 'Each hired employee automates real visible work in the bakery. Without staff, ovens and customer service run manually.'}
-                </p>
-                <div className="mt-1.5 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
-                  <button
-                    type="button"
-                    disabled={staffSecurityLocked || snapshot.money < 240}
-                    onClick={() => onHireStaff('baker')}
-                    className="flex cursor-pointer flex-col items-start rounded-lg bg-gradient-to-b from-[#10b981] to-[#047857] px-2.5 py-1.5 text-left text-white shadow-xs hover:from-[#059669] hover:to-[#065f46] disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    <span className="text-[11px] font-extrabold">
-                      {staffSecurityLocked ? `Nv.${STAFF_SECURITY_UNLOCK_LEVEL} · ` : '+ '}
-                      {lang === 'es' ? 'Panadero / Hornero ($240)' : 'Baker / Oven Helper ($240)'}
-                    </span>
-                    <span className="mt-0.5 text-[9.5px] leading-tight text-white/90">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-extrabold text-[#4e2612]">
+                      {lang === 'es' ? 'Velador Nocturno y Nómina' : 'Night Guard & Payroll'}
+                    </div>
+                    <p className="mt-0.5 text-[10px] leading-snug text-[#784625]">
                       {lang === 'es'
-                        ? 'Hornea recetas en hornos libres y abastece vitrinas'
-                        : 'Bakes needed recipes in idle ovens & restocks displays'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={staffSecurityLocked || snapshot.money < 120}
-                    onClick={() => onHireStaff('waiter')}
-                    className="flex cursor-pointer flex-col items-start rounded-lg bg-gradient-to-b from-[#3b82f6] to-[#1d4ed8] px-2.5 py-1.5 text-left text-white shadow-xs hover:from-[#2563eb] hover:to-[#1e40af] disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    <span className="text-[11px] font-extrabold">
-                      {staffSecurityLocked ? `Nv.${STAFF_SECURITY_UNLOCK_LEVEL} · ` : '+ '}
-                      {lang === 'es' ? 'Cajero / Mesero ($120)' : 'Cashier / Server ($120)'}
-                    </span>
-                    <span className="mt-0.5 text-[9.5px] leading-tight text-white/90">
-                      {lang === 'es'
-                        ? 'Cobra en caja y lleva pedidos y bebidas a mesas'
-                        : 'Serves counter, delivers to seated tables & collects tips'}
-                    </span>
-                  </button>
+                        ? 'A partir del Nivel 3 patrulla la puerta (21:00–05:00) y detiene ladrones.'
+                        : 'Unlocked at Level 3: patrols the entrance (21:00–05:00) & stops thieves.'}
+                    </p>
+                  </div>
                   <button
                     type="button"
                     disabled={staffSecurityLocked || snapshot.money < 200}
                     onClick={() => onHireStaff('guard')}
-                    className="flex cursor-pointer flex-col items-start rounded-lg bg-gradient-to-b from-[#334155] to-[#0f172a] px-2.5 py-1.5 text-left text-white shadow-xs hover:from-[#475569] hover:to-[#1e293b] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="flex min-h-[36px] cursor-pointer flex-col items-start rounded-lg bg-gradient-to-b from-[#334155] to-[#0f172a] px-2.5 py-1.5 text-left text-white shadow-xs hover:from-[#475569] hover:to-[#1e293b] disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <span className="text-[11px] font-extrabold">
                       {staffSecurityLocked ? `Nv.${STAFF_SECURITY_UNLOCK_LEVEL} · ` : '+ '}
                       {lang === 'es' ? 'Velador Nocturno ($200)' : 'Night Guard ($200)'}
-                    </span>
-                    <span className="mt-0.5 text-[9.5px] leading-tight text-white/90">
-                      {lang === 'es'
-                        ? 'Patrulla la entrada (21:00–05:00) y detiene ladrones'
-                        : 'Patrols entrance (21:00–05:00) & stops thieves'}
                     </span>
                   </button>
                 </div>
@@ -863,12 +1156,12 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   const roleTag =
                     staff.role === 'baker'
                       ? lang === 'es'
-                        ? 'Panadero'
-                        : 'Baker'
+                        ? 'Panadero de Hornos'
+                        : 'Oven Baker'
                       : staff.role === 'waiter'
                         ? lang === 'es'
-                          ? 'Cajero/Mesero'
-                          : 'Cashier/Server'
+                          ? 'Cajero / Recepcionista'
+                          : 'Cashier / Receptionist'
                         : staff.role === 'guard'
                           ? lang === 'es'
                             ? 'Velador 21:00–05:00'
@@ -895,7 +1188,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                       <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
-                          disabled={staffSecurityLocked}
+                          disabled={staff.role === 'guard' && staffSecurityLocked}
                           onClick={() => onTrainStaff(staff.id)}
                           className="cursor-pointer rounded-md bg-[#e0f2fe] px-2 py-1 text-[10px] font-bold text-[#0369a1] hover:bg-[#bae6fd] disabled:cursor-not-allowed disabled:opacity-45"
                         >
@@ -913,14 +1206,10 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   );
                 })}
                 {snapshot.hiredStaff.length === 0 && (
-                  <div className="py-3 text-center text-xs font-semibold text-[#9a785c] sm:col-span-2">
-                    {staffSecurityLocked
-                      ? lang === 'es'
-                        ? `Alcanza el Nivel ${STAFF_SECURITY_UNLOCK_LEVEL} para contratar Panadero, Cajero/Mesero y Velador Nocturno.`
-                        : `Reach Level ${STAFF_SECURITY_UNLOCK_LEVEL} to hire Baker, Cashier/Server & Night Guard staff.`
-                      : lang === 'es'
-                        ? 'Sin personal contratado aún. Contrata un Panadero, Cajero/Mesero o Velador Nocturno para automatizar tu panadería.'
-                        : 'No staff hired yet. Hire a Baker, Cashier/Server, or Night Guard to automate your bakery.'}
+                  <div className="py-2 text-center text-xs font-semibold text-[#9a785c] sm:col-span-2">
+                    {lang === 'es'
+                      ? 'Sin personal contratado aún. Empieza contratando al Cajero ($120) o al Panadero de Hornos ($240) arriba.'
+                      : 'No staff hired yet. Hire your Cashier ($120) or Oven Baker ($240) above to begin automating.'}
                   </div>
                 )}
               </div>
@@ -1095,21 +1384,21 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                           >
                             {levelLocked ? (
                               <>
-                                <Lock className="h-3 w-3" />
+                                <Lock strokeWidth={2} className="h-3.5 w-3.5" />
                                 <span>
                                   {t.requiresLevel} {reqLevel}
                                 </span>
                               </>
                             ) : !hasReqMachine ? (
                               <>
-                                <Lock className="h-3 w-3" />
+                                <Lock strokeWidth={2} className="h-3.5 w-3.5" />
                                 <span>
                                   {lang === 'es' ? 'Compra máquina en Tienda' : 'Buy machine in Shop'}
                                 </span>
                               </>
                             ) : (
                               <>
-                                <Sparkles className="h-3 w-3" />
+                                <Sparkles strokeWidth={2} className="h-3.5 w-3.5" />
                                 <span>{t.researchBtn} (${cost})</span>
                               </>
                             )}
@@ -1137,7 +1426,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     onClick={onOpenDesign}
                     className="flex cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#20c5b0] to-[#0d9488] px-2.5 py-1 text-[11px] font-bold text-white shadow-2xs transition-colors hover:from-[#2dd4bf] hover:to-[#0f766e] whitespace-nowrap"
                   >
-                    <Paintbrush className="h-3 w-3" />
+                    <Paintbrush strokeWidth={2} className="h-3.5 w-3.5" />
                     <span>{t.designBtn}</span>
                   </button>
                 )}
@@ -1155,7 +1444,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                       className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-[#dfb580] bg-[#fff4de] text-[#6b4228] hover:bg-[#ffebca] disabled:cursor-not-allowed disabled:opacity-40"
                       aria-label="Previous page"
                     >
-                      <ChevronLeft className="h-3.5 w-3.5" />
+                      <ChevronLeft strokeWidth={2} className="h-3.5 w-3.5" />
                     </button>
                     <span className="font-mono-tabular px-0.5 text-[10px] font-extrabold text-[#5a2813]">
                       {safePage + 1}/{totalPages}
@@ -1167,7 +1456,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                       className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-[#dfb580] bg-[#fff4de] text-[#6b4228] hover:bg-[#ffebca] disabled:cursor-not-allowed disabled:opacity-40"
                       aria-label="Next page"
                     >
-                      <ChevronRight className="h-3.5 w-3.5" />
+                      <ChevronRight strokeWidth={2} className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 )}

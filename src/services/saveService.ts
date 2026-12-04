@@ -219,6 +219,28 @@ function normalizeSaveData(rawObj: unknown): BakerySaveData | null {
       flourBought: safeNumber(parsed.dailyBaseStats?.flourBought, economy.flourPacksBought),
       vipServed: safeNumber(parsed.dailyBaseStats?.vipServed, economy.vipServed),
     },
+    activeSkinId: parsed.activeSkinId ?? 'classic_brick',
+    unlockedSkins: Array.isArray(parsed.unlockedSkins)
+      ? parsed.unlockedSkins
+      : ['classic_brick'],
+    unlockedSecretRecipes: Array.isArray(parsed.unlockedSecretRecipes)
+      ? parsed.unlockedSecretRecipes
+      : [],
+    goldenCrumbs: Math.max(0, Math.floor(safeNumber(parsed.goldenCrumbs, 0))),
+    prestigeResetCount: Math.max(0, Math.floor(safeNumber(parsed.prestigeResetCount, 0))),
+    perfectBakesCount: Math.max(0, Math.floor(safeNumber(parsed.perfectBakesCount, 0))),
+    nightsSurvived: Math.max(
+      0,
+      Math.floor(safeNumber(parsed.nightsSurvived, Math.max(0, economy.dayNumber - 1))),
+    ),
+    lifetimeRevenueAllCycles: Math.max(
+      economy.totalRevenue,
+      safeNumber(parsed.lifetimeRevenueAllCycles, economy.totalRevenue),
+    ),
+    principalBakers: parsed.principalBakers,
+    serviceStreak: Math.max(0, Math.floor(safeNumber(parsed.serviceStreak, 0))),
+    perfectFreshCharges: Math.max(0, Math.floor(safeNumber(parsed.perfectFreshCharges, 0))),
+    perfectFreshProductId: parsed.perfectFreshProductId ?? null,
   };
 }
 

@@ -644,3 +644,144 @@ export function createHeadlightBeamTexture(): THREE.CanvasTexture {
   tex.needsUpdate = true;
   return tex;
 }
+
+/** Veta de madera nogal/roble tostado con bisel artesanal para marcos de ventanas y vitrinas */
+export function createWindowWoodFrameTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const baseGrad = ctx.createLinearGradient(0, 0, size, size);
+  baseGrad.addColorStop(0, '#6a381b');
+  baseGrad.addColorStop(0.5, '#542a12');
+  baseGrad.addColorStop(1, '#43200c');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Vetas cálidas sutiles y grano fino de ebanistería
+  for (let i = 0; i < 42; i++) {
+    const y = (i / 42) * size;
+    ctx.strokeStyle =
+      i % 2 === 0 ? 'rgba(34, 14, 5, 0.34)' : 'rgba(196, 132, 74, 0.22)';
+    ctx.lineWidth = 1 + (i % 2);
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(
+      size * 0.35,
+      y + Math.sin(i * 0.75) * 3.5,
+      size * 0.7,
+      y - Math.cos(i * 0.75) * 3.5,
+      size,
+      y,
+    );
+    ctx.stroke();
+  }
+
+  // Bisel perimetral cálido sutil para lectura nítida contra paredes y suelo
+  ctx.strokeStyle = 'rgba(255, 222, 168, 0.26)';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(4, 4, size - 8, size - 8);
+  ctx.strokeStyle = 'rgba(28, 11, 4, 0.42)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(9, 9, size - 18, size - 18);
+
+  return finalizeColorTexture(canvas, 1, 1, maxAnisotropy);
+}
+
+/** Textura sutil de reflejo diagonal y brillo de borde para cristales de ventanas y vitrinas */
+export function createWindowPaneTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Degradado sutil cielo-crema para sensación de vidrio pulido
+  const bg = ctx.createLinearGradient(0, 0, size, size);
+  bg.addColorStop(0, 'rgba(224, 246, 255, 0.34)');
+  bg.addColorStop(0.5, 'rgba(244, 251, 255, 0.10)');
+  bg.addColorStop(1, 'rgba(255, 240, 210, 0.24)');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  // Dos franjas diagonales nítidas de reflejo especular
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(26, 0);
+  ctx.lineTo(86, 0);
+  ctx.lineTo(0, 146);
+  ctx.lineTo(0, 74);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.46)';
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(118, 0);
+  ctx.lineTo(148, 0);
+  ctx.lineTo(0, 232);
+  ctx.lineTo(0, 188);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
+  ctx.fill();
+  ctx.restore();
+
+  // Catchlight fino en el borde interior del cristal
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, size - 8, size - 8);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Textura cálida interior para cristales de ventanas con profundidad luminosa al atardecer o lluvia */
+export function createWarmInteriorWindowTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createRadialGradient(
+    size * 0.5,
+    size * 0.48,
+    size * 0.08,
+    size * 0.5,
+    size * 0.5,
+    size * 0.68,
+  );
+  grad.addColorStop(0, '#fff7d6');
+  grad.addColorStop(0.55, '#ffd77a');
+  grad.addColorStop(1, '#d98324');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Silueta sutil de cortina / estante interior para dar profundidad arquitectónica
+  ctx.fillStyle = 'rgba(130, 62, 18, 0.22)';
+  ctx.fillRect(0, 0, size, 34);
+  ctx.fillRect(0, size * 0.62, size, 12);
+
+  // Brillo diagonal sutil de vidrio exterior
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.beginPath();
+  ctx.moveTo(22, 0);
+  ctx.lineTo(74, 0);
+  ctx.lineTo(0, 128);
+  ctx.lineTo(0, 64);
+  ctx.closePath();
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
+

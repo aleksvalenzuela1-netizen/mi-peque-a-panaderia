@@ -4,6 +4,18 @@
  * sistema de niveles/XP, misiones diarias/historia y recompensas AdMob para "Boulangerie Sol".
  */
 
+import {
+  BakerySkinId,
+  DynamicWeatherId,
+  GlobalExportOrder,
+  PerfectBakeOpportunity,
+  PrincipalBakerId,
+  PrincipalBakerProfile,
+  SecretRecipeId,
+  VipCriticOrder,
+  VipRewardChestPayload,
+} from '../data/expansionV11';
+
 export type GamePhase = 'title' | 'naming' | 'intro' | 'playing' | 'paused';
 export type SimSpeed = 0 | 1 | 2 | 3;
 export type DockTab = 'bake' | 'upgrades' | 'finances' | 'achievements' | 'staff' | 'recipes';
@@ -124,6 +136,7 @@ export const TABLE_CHAIR_MAX_QUANTITY = 10;
 export interface ProductState {
   id: ProductId;
   stock: number;
+  goldenStock?: number;
   price: number;
   unlocked: boolean;
   totalSold: number;
@@ -1613,6 +1626,20 @@ export interface BakerySaveData {
   securityUpgrades?: Partial<Record<SecurityUpgradeId, number>>;
   clockSeconds?: number;
   dayNumber?: number;
+  // Expansión v1.1: Skins, clima dinámico, recetas secretas, Migas de Oro y métricas de ranking
+  activeSkinId?: BakerySkinId;
+  unlockedSkins?: BakerySkinId[];
+  unlockedSecretRecipes?: SecretRecipeId[];
+  goldenCrumbs?: number;
+  prestigeResetCount?: number;
+  perfectBakesCount?: number;
+  nightsSurvived?: number;
+  lifetimeRevenueAllCycles?: number;
+  // Expansión v1.2: Panaderos principales, Racha de Servicio y Horneo Perfecto x3
+  principalBakers?: Record<PrincipalBakerId, PrincipalBakerProfile>;
+  serviceStreak?: number;
+  perfectFreshCharges?: number;
+  perfectFreshProductId?: ProductId | null;
 }
 
 export interface VipReviewPayload {
@@ -1785,6 +1812,32 @@ export interface BakerySnapshot {
   hasBakerStaff: boolean;
   hasCashierStaff: boolean;
   hasGuardStaff: boolean;
+  // Expansión v1.1
+  activeSkinId: BakerySkinId;
+  unlockedSkins: BakerySkinId[];
+  weatherId: DynamicWeatherId;
+  weatherRemainingSeconds: number;
+  weatherDurationSeconds: number;
+  unlockedSecretRecipes: SecretRecipeId[];
+  secretRecipeBonusPct: number;
+  goldenCrumbs: number;
+  goldenCrumbsBonusPct: number;
+  prestigeResetCount: number;
+  earnableGoldenCrumbs: number;
+  perfectBakesCount: number;
+  perfectBakeOpportunity: PerfectBakeOpportunity | null;
+  nightsSurvived: number;
+  lifetimeRevenueAllCycles: number;
+  // Expansión v1.2: Panaderos principales, Crítico VIP, Súper Panadería Central, Racha y x3
+  principalBakers: Record<PrincipalBakerId, PrincipalBakerProfile>;
+  activeVipCritic: VipCriticOrder | null;
+  pendingVipChest: VipRewardChestPayload | null;
+  superBakeryUnlocked: boolean;
+  activeExportOrder: GlobalExportOrder | null;
+  serviceStreak: number;
+  serviceStreakTipMult: number;
+  perfectFreshCharges: number;
+  perfectFreshProductId: ProductId | null;
 }
 
 export interface EndOfDaySummary {
