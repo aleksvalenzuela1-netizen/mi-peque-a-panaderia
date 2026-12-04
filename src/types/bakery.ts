@@ -1916,7 +1916,14 @@ export interface BakerySaveData {
   perfectFreshProductId?: ProductId | null;
   promoterSkinId?: PromoterSkinId;
   unlockedPromoterSkins?: PromoterSkinId[];
+  staffEnergy?: number;
+  staffLastDayInRed?: boolean;
+  extendedShiftEnabled?: boolean;
+  dayExtendedShiftPaid?: boolean;
+  dayExtendedShiftCost?: number;
 }
+
+export type StaffMoraleMood = 'optimal' | 'steady' | 'tired';
 
 export interface VipReviewPayload {
   nonce: number;
@@ -2179,6 +2186,16 @@ export interface BakerySnapshot {
     | 'guardTask'
     | 'guardOnDuty'
   >;
+  // Energía y Ánimo del Personal + Turno Extendido
+  staffEnergy: number;
+  staffMood: StaffMoraleMood;
+  staffSpeedMultiplier: number;
+  staffMoraleBoostSeconds: number;
+  staffLastDayInRed: boolean;
+  staffBreakCost: number;
+  extendedShiftEnabled: boolean;
+  extendedShiftActiveNow: boolean;
+  extendedShiftDailyCost: number;
 }
 
 export interface StaffWageBreakdownItem {
@@ -2207,6 +2224,8 @@ export interface EndOfDaySummary {
   thievesFoiled?: number;
   securityBonus?: number;
   nightSecured?: boolean;
+  extendedShiftCost?: number;
+  staffMoraleMood?: StaffMoraleMood;
 }
 
 export type StaffRole =

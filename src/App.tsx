@@ -1716,6 +1716,22 @@ function AppContent() {
     }
   }, [persistNow, syncHud]);
 
+  const handleBoostStaffMorale = useCallback(() => {
+    if (simRef.current.giveStaffCoffeeBreak()) {
+      soundEngine.playPerfectBake();
+      persistNow();
+    }
+    syncHud();
+  }, [persistNow, syncHud]);
+
+  const handleToggleExtendedShift = useCallback(() => {
+    if (simRef.current.toggleExtendedShift()) {
+      soundEngine.playUpgrade();
+      persistNow();
+    }
+    syncHud();
+  }, [persistNow, syncHud]);
+
   const handleSaveLayoutPreset = useCallback(
     (slotId: LayoutPresetSlotId) => {
       const ok = simRef.current.saveFurnitureLayoutPreset(slotId);
@@ -2885,6 +2901,8 @@ function AppContent() {
             onSetPrincipalBakerUniform={handleSetPrincipalBakerUniform}
             onPlaceStoredItem={handlePlaceStoredMovableObject}
             onOpenStorageShop={() => openShopOnTab('storage')}
+            onBoostStaffMorale={handleBoostStaffMorale}
+            onToggleExtendedShift={handleToggleExtendedShift}
             onInspectEmployee={(empId) => {
               setSelectedPlacedItemId(null);
               setSelectedPlacedAnchor(null);
@@ -4189,9 +4207,12 @@ function AppContent() {
             const rentVal = activeEndOfDaySummary.dailyRent ?? 0;
             const ingVal = activeEndOfDaySummary.ingredientCosts ?? 0;
             const wageVal = activeEndOfDaySummary.staffWages ?? 0;
+            const extShiftVal = activeEndOfDaySummary.extendedShiftCost ?? 0;
             const theftVal = activeEndOfDaySummary.theftLosses ?? 0;
             const wageBreakdown = activeEndOfDaySummary.staffWageBreakdown ?? [];
-            const totalExpenses = Number((ingVal + wageVal + rentVal + theftVal).toFixed(2));
+            const totalExpenses = Number(
+              (ingVal + wageVal + rentVal + extShiftVal + theftVal).toFixed(2),
+            );
 
             return (
               <div
@@ -4343,6 +4364,18 @@ function AppContent() {
                           -${rentVal.toFixed(2)}
                         </span>
                       </div>
+                      {extShiftVal > 0 && (
+                        <div className="flex justify-between text-[#374151]">
+                          <span>
+                            {lang === 'es'
+                              ? 'Turno extendido (20:00–02:00):'
+                              : 'Extended shift (20:00–02:00):'}
+                          </span>
+                          <span className="font-mono-tabular font-bold text-[#b91c1c]">
+                            -${extShiftVal.toFixed(2)}
+                          </span>
+                        </div>
+                      )}
                       {theftVal > 0 && (
                         <div className="flex justify-between text-[#374151]">
                           <span>{text.endOfDay.theftLosses}:</span>

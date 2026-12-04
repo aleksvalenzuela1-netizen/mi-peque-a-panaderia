@@ -112,6 +112,7 @@ import {
   SPECIALTY_PRODUCT_IDS,
   STAFF_HIRE_COSTS,
   STAFF_SECURITY_UNLOCK_LEVEL,
+  StaffMoraleMood,
   StaffRole,
   StaffVisualState,
   StaffWageBreakdownItem,
@@ -276,6 +277,14 @@ export class BakerySimulation {
   nightHadTheftLoss = false;
   lastDaySummary: EndOfDaySummary | null = null;
   lastDaySummaryNonce = 0;
+
+  // --- Energía/Ánimo del Personal y Turno Extendido ---
+  staffEnergy = 100;
+  staffMoraleBoostSeconds = 0;
+  staffLastDayInRed = false;
+  extendedShiftEnabled = false;
+  dayExtendedShiftPaid = false;
+  dayExtendedShiftCost = 0;
 
   // --- Entidades en pantalla ---
   customers: CustomerEntity[] = [];
@@ -1249,7 +1258,103 @@ export class BakerySimulation {
     mem.level++;
     mem.bonusPercent += 4;
     mem.upkeepCost = Math.round(mem.upkeepCost * 1.25);
-    this.setNotice(`¡${mem.name} ascendió a Nivel ${mem.level}!`);
+    this.staffEnergy = Math.min(100, this.staffEnergy + 16);
+    this.staffLastDayInRed = false;
+    this.setNotice(`¡${mem.name} ascendió a Nivel ${mem.level} y motivó al equipo!`);
+    return true;
+  }
+
+  getStaffMood(): StaffMoraleMood {
+    if (this.staffEnergy >= 78) return 'optimal';
+    if (this.staffEnergy >= 55) return 'steady';
+    return 'tired';
+  }
+
+  getStaffSpeedMultiplier(): number {
+    if (this.staffMoraleBoostSeconds > 0) return 1.1;
+    const mood = this.getStaffMood();
+    if (mood === 'optimal') return 1.0;
+    if (mood === 'steady') return 0.93;
+    return 0.85;
+  }
+
+  getStaffBreakCost(): number {
+    const activeCount = Math.max(
+      1,
+      this.hiredStaff.filter((s) => s.role !== 'guard').length +
+        (this.upgrades.bakerAssistant > 0 ? 1 : 0) +
+        (this.upgrades.cashierBot > 0 ? 1 : 0),
+    );
+    return 15 + activeCount * 5;
+  }
+
+  giveStaffCoffeeBreak(): boolean {
+    const cost = this.getStaffBreakCost();
+    if (this.money < cost) {
+      this.setNotice(`Requiere $${cost} para dar un respiro con café al personal`);
+      return false;
+    }
+    this.money = Math.max(0, Math.round((this.money - cost) * 100) / 100);
+    this.dayIngredientCosts += Math.round(cost * 0.5);
+    this.staffEnergy = 100;
+    this.staffLastDayInRed = false;
+    this.staffMoraleBoostSeconds = 90;
+    const regSpot = BAKERY_LAYOUT.registerPaySpot;
+    this.pendingEvents.push({
+      id: `staff_break_${Date.now()}`,
+      type: 'clean_sparkle',
+      x: regSpot.x,
+      y: 1.75,
+      z: regSpot.z - 0.4,
+      amount: 100,
+      label: '☕ ¡Ánimo 100% (+10% vel.)!',
+    });
+    this.setNotice('¡Respiro y café para el equipo! Energía al 100% y +10% de velocidad.');
+    return true;
+  }
+
+  getExtendedShiftDailyCost(): number {
+    const staffCount = Math.max(1, this.hiredStaff.filter((s) => s.role !== 'guard').length);
+    return 25 + this.level * 5 + staffCount * 4;
+  }
+
+  isExtendedShiftWindowActive(): boolean {
+    if (!this.extendedShiftEnabled) return false;
+    const hr = this.getInGameHour();
+    return hr >= 20 || hr < 2;
+  }
+
+  toggleExtendedShift(): boolean {
+    if (!this.extendedShiftEnabled) {
+      const cost = this.getExtendedShiftDailyCost();
+      if (!this.dayExtendedShiftPaid) {
+        if (this.money < cost) {
+          this.setNotice(`Requiere $${cost} para activar el Turno Extendido (20:00–02:00)`);
+          return false;
+        }
+        this.money = Math.max(0, Math.round((this.money - cost) * 100) / 100);
+        this.dayExtendedShiftPaid = true;
+        this.dayExtendedShiftCost += cost;
+        this.economy.totalOperatingCost =
+          Math.round((this.economy.totalOperatingCost + cost) * 100) / 100;
+      }
+      this.extendedShiftEnabled = true;
+      const regSpot = BAKERY_LAYOUT.registerPaySpot;
+      this.pendingEvents.push({
+        id: `ext_shift_${Date.now()}`,
+        type: 'upgrade',
+        x: regSpot.x,
+        y: 1.75,
+        z: regSpot.z,
+        label: '🌙 Turno Extendido 20:00–02:00',
+      });
+      this.setNotice(
+        `¡Turno Extendido (20:00–02:00) activo! Más clientes nocturnos y propinas extra (-$${cost}/día).`,
+      );
+      return true;
+    }
+    this.extendedShiftEnabled = false;
+    this.setNotice('Turno Extendido desactivado. Horario habitual restablecido.');
     return true;
   }
 
@@ -1476,6 +1581,31 @@ export class BakerySimulation {
     const timeScale = this.speed;
     if (timeScale === 0) return;
 
+    if (this.staffMoraleBoostSeconds > 0) {
+      this.staffMoraleBoostSeconds = Math.max(0, this.staffMoraleBoostSeconds - dt * timeScale);
+    }
+
+    const queueLoad = this.customers.filter(
+      (c) => c.state === 'queuing' || c.state === 'paying',
+    ).length;
+    if (this.cleanliness >= 75 && !this.staffLastDayInRed && queueLoad <= 3) {
+      this.staffEnergy = Math.min(100, this.staffEnergy + dt * timeScale * 1.45);
+    } else if (this.staffMoraleBoostSeconds <= 0) {
+      let drainRate = 0;
+      if (this.cleanliness < 45) drainRate += 1.05;
+      else if (this.cleanliness < 68) drainRate += 0.45;
+      if (queueLoad >= 5) drainRate += 0.75;
+      else if (queueLoad >= 4) drainRate += 0.35;
+      if (this.staffLastDayInRed) drainRate += 0.55;
+      if (this.isExtendedShiftWindowActive() && this.cleanliness < 80) drainRate += 0.25;
+      const minEnergyFloor = this.staffLastDayInRed || this.cleanliness < 40 ? 40 : 52;
+      if (drainRate > 0) {
+        this.staffEnergy = Math.max(minEnergyFloor, this.staffEnergy - drainRate * dt * timeScale);
+      }
+    }
+
+    const moraleMult = this.getStaffSpeedMultiplier();
+
     // 1) PANADERO DE HORNOS NPC: camina a hornos libres, hornea y lleva lotes a vitrinas
     if (this.staff.bakerActive) {
       const bakerMembers = this.hiredStaff.filter((s) => s.role === 'baker');
@@ -1486,7 +1616,7 @@ export class BakerySimulation {
           bakerMembers.reduce((sum, b) => sum + b.level * 0.096, 0) +
             this.upgrades.bakerAssistant * 0.096,
         );
-      const walkSpeed = 1.75 * bakerSpeedMult;
+      const walkSpeed = 1.75 * bakerSpeedMult * moraleMult;
 
       if (this.bakerWaitTimer > 0) {
         this.bakerWaitTimer = Math.max(0, this.bakerWaitTimer - dt * timeScale);
@@ -1597,7 +1727,7 @@ export class BakerySimulation {
           waiterMembers.reduce((sum, w) => sum + w.level * 0.096, 0) +
             this.upgrades.cashierBot * 0.096,
         );
-      const walkSpeed = 1.95 * waiterSpeedMult;
+      const walkSpeed = 1.95 * waiterSpeedMult * moraleMult;
       const cashierHome = this.getCashierStandSpot();
       const payingCustomer = this.customers.find((c) => c.state === 'paying');
 
@@ -1643,7 +1773,7 @@ export class BakerySimulation {
       const baristaMember = this.hiredStaff.find((s) => s.role === 'barista');
       const baristaLv = baristaMember?.level ?? 1;
       const baristaSpeedLv = this.principalBakers.master_barista?.speedLevel ?? 1;
-      const walkSpeed = 1.9 + (baristaLv - 1) * 0.16 + (baristaSpeedLv - 1) * 0.12;
+      const walkSpeed = (1.9 + (baristaLv - 1) * 0.16 + (baristaSpeedLv - 1) * 0.12) * moraleMult;
       const spot = this.getEspressoMachineStandSpot();
       const dx = spot.x - this.staff.baristaX;
       const dz = spot.z - this.staff.baristaZ;
@@ -1675,7 +1805,7 @@ export class BakerySimulation {
         if (brewable.length > 0 && this.hasEspressoMachinePlaced()) {
           this.staff.baristaTask = 'brewing';
           this.baristaBrewTimer += dt * timeScale;
-          const brewInterval = Math.max(1.2, getBaristaBrewSeconds(baristaSpeedLv) * 2.2);
+          const brewInterval = Math.max(1.0, (getBaristaBrewSeconds(baristaSpeedLv) * 2.2) / moraleMult);
           if (this.baristaBrewTimer >= brewInterval) {
             this.baristaBrewTimer = 0;
             const targetCoffeeId = brewable[0];
@@ -1701,7 +1831,7 @@ export class BakerySimulation {
     if (this.staff.serverActive) {
       const serverMember = this.hiredStaff.find((s) => s.role === 'server');
       const serverLv = serverMember?.level ?? 1;
-      const serverWalkSpeed = 1.9 + (serverLv - 1) * 0.2;
+      const serverWalkSpeed = (1.9 + (serverLv - 1) * 0.2) * moraleMult;
       const seatedNeedingDelivery = this.customers.find(
         (c) =>
           c.state === 'sitting' &&
@@ -1733,7 +1863,7 @@ export class BakerySimulation {
           );
           this.staff.serverTask = 'serving';
           this.serverWorkTimer += dt * timeScale;
-          const serveDelay = Math.max(0.5, 1.35 - (serverLv - 1) * 0.16);
+          const serveDelay = Math.max(0.45, (1.35 - (serverLv - 1) * 0.16) / moraleMult);
           if (this.serverWorkTimer >= serveDelay) {
             this.serveTableCustomer(seatedNeedingDelivery.id, true);
             this.serverWorkTimer = 0;
@@ -1767,7 +1897,7 @@ export class BakerySimulation {
     if (this.staff.cleanerActive) {
       const cleanerMember = this.hiredStaff.find((s) => s.role === 'cleaner');
       const cleanerLv = cleanerMember?.level ?? 1;
-      const cleanerSpeed = 1.65 + (cleanerLv - 1) * 0.18;
+      const cleanerSpeed = (1.65 + (cleanerLv - 1) * 0.18) * moraleMult;
       const patrolPoints: Array<{ x: number; z: number }> = [
         { x: -1.4, z: 2.3 },
         { x: 1.6, z: 2.4 },
@@ -1794,7 +1924,7 @@ export class BakerySimulation {
         } else {
           this.staff.cleanerTask = 'cleaning';
           this.cleanerSweepTimer += dt * timeScale;
-          const sweepDur = Math.max(0.75, 1.65 - (cleanerLv - 1) * 0.16);
+          const sweepDur = Math.max(0.65, (1.65 - (cleanerLv - 1) * 0.16) / moraleMult);
           if (this.cleanerSweepTimer >= sweepDur) {
             this.cleanerSweepTimer = 0;
             this.cleanerPatrolIdx = (this.cleanerPatrolIdx + 1) % patrolPoints.length;
@@ -1996,8 +2126,13 @@ export class BakerySimulation {
       this.hiredStaff.reduce((sum, s) => sum + s.upkeepCost, 0) * 100,
     ) / 100;
     const dailyRent = this.getDailyRentCost();
+    const unpaidExtendedShift =
+      this.extendedShiftEnabled && !this.dayExtendedShiftPaid
+        ? this.getExtendedShiftDailyCost()
+        : 0;
+    const extendedShiftCost = Math.round((this.dayExtendedShiftCost + unpaidExtendedShift) * 100) / 100;
     this.dayStaffWages = staffWages;
-    const totalEndDeductions = staffWages + dailyRent;
+    const totalEndDeductions = staffWages + dailyRent + unpaidExtendedShift;
     this.money = Math.max(0, Math.round((this.money - totalEndDeductions) * 100) / 100);
     this.economy.totalOperatingCost =
       Math.round((this.economy.totalOperatingCost + totalEndDeductions + this.dayIngredientCosts) * 100) /
@@ -2021,9 +2156,21 @@ export class BakerySimulation {
           ingredientCosts -
           staffWages -
           dailyRent -
+          extendedShiftCost -
           this.dayTheftLosses) *
           100,
       ) / 100;
+
+    if (netProfit < 0 || this.cleanliness < 50) {
+      this.staffLastDayInRed = netProfit < 0;
+      this.staffEnergy = Math.max(44, Math.round(this.staffEnergy - (netProfit < 0 ? 18 : 12)));
+    } else {
+      this.staffLastDayInRed = false;
+      if (this.cleanliness >= 72) {
+        this.staffEnergy = Math.min(100, Math.round(this.staffEnergy + 20));
+      }
+    }
+
     const dailyMissionsCompleted = this.dailyMissions.filter(
       (m) => m.claimed || m.progress >= m.target,
     ).length;
@@ -2045,6 +2192,8 @@ export class BakerySimulation {
       thievesFoiled: this.dayThievesFoiled,
       securityBonus,
       nightSecured: !this.nightHadTheftLoss && this.dayTheftLosses <= 0,
+      extendedShiftCost,
+      staffMoraleMood: this.getStaffMood(),
     };
     this.lastDaySummaryNonce++;
 
@@ -2060,6 +2209,8 @@ export class BakerySimulation {
     this.dayTipsEarned = 0;
     this.dayThievesFoiled = 0;
     this.daySecurityBonus = 0;
+    this.dayExtendedShiftPaid = false;
+    this.dayExtendedShiftCost = 0;
 
     this.initDailyMissionsForDay(this.dayNumber);
     this.updateDailyFeaturedProduct();
@@ -2681,6 +2832,7 @@ export class BakerySimulation {
       return { cleanedAmount: 0, xpEarned: 0 };
     }
     this.cleanliness = 100;
+    this.staffEnergy = Math.min(100, this.staffEnergy + 18);
     const xpEarned = missing >= 35 ? 4 : 2;
     this.addXp(xpEarned);
     if (missing >= 40) {
@@ -2942,7 +3094,7 @@ export class BakerySimulation {
     let duration = cfg.baseBakeTime;
     if (this.hasBakerStaff()) {
       const secPerBread = getBakerSecondsPerBread(this.principalBakers.master_baker.speedLevel);
-      duration = secPerBread * Math.max(1, cfg.batchSize);
+      duration = (secPerBread * Math.max(1, cfg.batchSize)) / this.getStaffSpeedMultiplier();
     } else {
       if (this.upgrades.ovenSpeed > 0) {
         duration *= Math.max(0.68, 1 - this.upgrades.ovenSpeed * 0.056);
@@ -3386,8 +3538,12 @@ export class BakerySimulation {
     const effectiveTipPct = Math.round(
       (baseTipPct > 0 ? baseTipPct : this.serviceStreak >= 2 ? 10 : 0) * streakMult,
     );
+    const lateShiftBonusTip = this.isExtendedShiftWindowActive()
+      ? Math.round((1.5 + this.level * 0.35) * 100) / 100
+      : 0;
     const bonusTip =
-      effectiveTipPct > 0 ? Math.round(salePrice * (effectiveTipPct / 100) * 100) / 100 : 0;
+      (effectiveTipPct > 0 ? Math.round(salePrice * (effectiveTipPct / 100) * 100) / 100 : 0) +
+      lateShiftBonusTip;
     const totalEarned = Math.round((salePrice + bonusTip + salonComboTip) * 100) / 100;
 
     if (totalEarned > 0) {
@@ -3543,20 +3699,26 @@ export class BakerySimulation {
     const pricingTrafficMult = this.getAveragePricingDemandMultiplier();
     const promoterMember = this.hiredStaff.find((s) => s.role === 'promoter');
     const promoterSkinCfg = PROMOTER_SKINS_CATALOG.find((s) => s.id === this.promoterSkinId);
+    const moraleMult = this.getStaffSpeedMultiplier();
     const promoterTrafficMult = promoterMember
       ? 1 +
-        0.18 +
-        Math.max(0, promoterMember.level - 1) * 0.05 +
-        (promoterSkinCfg?.trafficBonusPct ?? 0) / 100
+        (0.18 +
+          Math.max(0, promoterMember.level - 1) * 0.05 +
+          (promoterSkinCfg?.trafficBonusPct ?? 0) / 100) *
+          moraleMult
       : 1;
-    const trafficMult =
-      (timeOfDay === 'morning'
+    const extendedShiftActive = this.isExtendedShiftWindowActive();
+    const baseTimeTraffic = extendedShiftActive
+      ? 1.12
+      : timeOfDay === 'morning'
         ? 1.0
         : timeOfDay === 'afternoon'
           ? 0.8
           : timeOfDay === 'night'
             ? 0.45
-            : 0.25) *
+            : 0.25;
+    const trafficMult =
+      baseTimeTraffic *
       (1 + this.getPlacedItemStatBonusPct('traffic') / 100) *
       weatherTrafficMult *
       rushTrafficMult *
@@ -3572,7 +3734,7 @@ export class BakerySimulation {
     // Cobro automático SOLO cuando hay Cajero / Recepcionista contratado (1.50s Nv.1 -> 0.40s Nv.10 a 1x)
     const hasCashier = this.hasCashierStaff();
     const autoServeDuration = hasCashier
-      ? getCashierServeSeconds(this.principalBakers.master_cashier.speedLevel)
+      ? getCashierServeSeconds(this.principalBakers.master_cashier.speedLevel) / moraleMult
       : 0;
 
     // Actualizar cada cliente
@@ -4277,7 +4439,12 @@ export class BakerySimulation {
   }
 
   getOperatingCostPerCycle(): number {
-    return 15 + this.expansionLevel * 5 + this.hiredStaff.length * 3;
+    return (
+      15 +
+      this.expansionLevel * 5 +
+      this.hiredStaff.length * 3 +
+      (this.extendedShiftEnabled ? Math.round(this.getExtendedShiftDailyCost() / 4) : 0)
+    );
   }
 
   private updateDailyFeaturedProduct(): void {
@@ -4661,6 +4828,8 @@ export class BakerySimulation {
     this.economy.totalUpgradeSpend += cost;
     this.economy.upgradesBought++;
     profile[skill] = Math.min(MAX_PRINCIPAL_SKILL_LEVEL, currentLv + 1);
+    this.staffEnergy = Math.min(100, this.staffEnergy + 15);
+    this.staffLastDayInRed = false;
 
     const roleLabel =
       bakerId === 'master_baker'
@@ -4668,7 +4837,7 @@ export class BakerySimulation {
         : bakerId === 'master_barista'
           ? 'Barista de Cafetería'
           : 'Cajero / Recepcionista';
-    this.setNotice(`¡${roleLabel} mejorado a Nv. ${profile[skill]}!`);
+    this.setNotice(`¡${roleLabel} mejorado a Nv. ${profile[skill]} y ánimo del equipo impulsado!`);
     return true;
   }
 
@@ -4894,6 +5063,12 @@ export class BakerySimulation {
     this.dayThievesFoiled = 0;
     this.daySecurityBonus = 0;
     this.nightHadTheftLoss = false;
+    this.staffEnergy = 100;
+    this.staffMoraleBoostSeconds = 0;
+    this.staffLastDayInRed = false;
+    this.extendedShiftEnabled = false;
+    this.dayExtendedShiftPaid = false;
+    this.dayExtendedShiftCost = 0;
     this.economy.totalRevenue = 0;
 
     this.initDefaultPlacements();
@@ -5017,6 +5192,11 @@ export class BakerySimulation {
       perfectFreshProductId: this.perfectFreshProductId,
       promoterSkinId: this.promoterSkinId,
       unlockedPromoterSkins: Array.from(this.unlockedPromoterSkins),
+      staffEnergy: Math.round(this.staffEnergy),
+      staffLastDayInRed: this.staffLastDayInRed,
+      extendedShiftEnabled: this.extendedShiftEnabled,
+      dayExtendedShiftPaid: this.dayExtendedShiftPaid,
+      dayExtendedShiftCost: this.dayExtendedShiftCost,
     };
   }
 
@@ -5237,6 +5417,21 @@ export class BakerySimulation {
         ...data.unlockedPromoterSkins,
       ]);
       this.unlockedPromoterSkins.add(this.promoterSkinId);
+    }
+    if (typeof data.staffEnergy === 'number' && Number.isFinite(data.staffEnergy)) {
+      this.staffEnergy = Math.max(35, Math.min(100, Math.round(data.staffEnergy)));
+    }
+    if (typeof data.staffLastDayInRed === 'boolean') {
+      this.staffLastDayInRed = data.staffLastDayInRed;
+    }
+    if (typeof data.extendedShiftEnabled === 'boolean') {
+      this.extendedShiftEnabled = data.extendedShiftEnabled;
+    }
+    if (typeof data.dayExtendedShiftPaid === 'boolean') {
+      this.dayExtendedShiftPaid = data.dayExtendedShiftPaid;
+    }
+    if (typeof data.dayExtendedShiftCost === 'number' && Number.isFinite(data.dayExtendedShiftCost)) {
+      this.dayExtendedShiftCost = Math.max(0, data.dayExtendedShiftCost);
     }
 
     if (data.placedObjects && Object.keys(data.placedObjects).length > 0) {
@@ -5561,6 +5756,15 @@ export class BakerySimulation {
         guardTask: this.staff.guardTask,
         guardOnDuty: this.staff.guardOnDuty,
       },
+      staffEnergy: Math.round(Math.max(0, Math.min(100, this.staffEnergy))),
+      staffMood: this.getStaffMood(),
+      staffSpeedMultiplier: this.getStaffSpeedMultiplier(),
+      staffMoraleBoostSeconds: Math.max(0, Math.ceil(this.staffMoraleBoostSeconds)),
+      staffLastDayInRed: this.staffLastDayInRed,
+      staffBreakCost: this.getStaffBreakCost(),
+      extendedShiftEnabled: this.extendedShiftEnabled,
+      extendedShiftActiveNow: this.isExtendedShiftWindowActive(),
+      extendedShiftDailyCost: this.getExtendedShiftDailyCost(),
     };
   }
 }

@@ -128,6 +128,8 @@ interface ManagementDockProps {
   onSelectOrBuyPromoterSkin?: (skinId: PromoterSkinId) => void;
   onPlaceStoredItem?: (objectId: MovableObjectId) => void;
   onOpenStorageShop?: () => void;
+  onBoostStaffMorale?: () => void;
+  onToggleExtendedShift?: () => void;
 }
 
 export const ManagementDock: React.FC<ManagementDockProps> = ({
@@ -160,6 +162,8 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
   onSelectOrBuyPromoterSkin,
   onPlaceStoredItem,
   onOpenStorageShop,
+  onBoostStaffMorale,
+  onToggleExtendedShift,
 }) => {
   const { lang, text } = useLanguage();
   const t = text.dock;
@@ -999,6 +1003,65 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 </div>
               </div>
 
+              {/* Extensión de Turno / Horario Extra (20:00 - 02:00) */}
+              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[#6366f1]/45 bg-gradient-to-r from-[#eef2ff] via-[#fffdf7] to-[#fef3c7] px-2.5 py-1.5">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-extrabold text-[#312e81]">
+                      {lang === 'es'
+                        ? '🌙 Extensión de Turno / Horario Extra (20:00 – 02:00)'
+                        : '🌙 Extended Shift / Extra Hours (20:00 – 02:00)'}
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-0.25 text-[9px] font-extrabold ${
+                        snapshot.extendedShiftActiveNow
+                          ? 'bg-[#4f46e5] text-white'
+                          : snapshot.extendedShiftEnabled
+                            ? 'bg-[#dcfce7] text-[#15803d]'
+                            : 'bg-[#e2e8f0] text-[#475569]'
+                      }`}
+                    >
+                      {snapshot.extendedShiftActiveNow
+                        ? lang === 'es'
+                          ? 'EN CURSO AHORA · Flujo Nocturno Alto'
+                          : 'ACTIVE NOW · High Night Traffic'
+                        : snapshot.extendedShiftEnabled
+                          ? lang === 'es'
+                            ? 'Programado hoy (20:00–02:00)'
+                            : 'Scheduled today (20:00–02:00)'
+                          : lang === 'es'
+                            ? 'Horario Estándar'
+                            : 'Standard Hours'}
+                    </span>
+                  </div>
+                  <p className="text-[9.5px] text-[#4338ca]">
+                    {lang === 'es'
+                      ? `Mantiene alta llegada de clientes de 20:00 a 02:00 y otorga propina nocturna extra (+$${(1.5 + snapshot.level * 0.35).toFixed(2)}/venta). Costo operativo extra: $${snapshot.extendedShiftDailyCost}/día.`
+                      : `Keeps strong customer traffic from 20:00 to 02:00 and grants extra night tips (+$${(1.5 + snapshot.level * 0.35).toFixed(2)}/sale). Extra operating cost: $${snapshot.extendedShiftDailyCost}/day.`}
+                  </p>
+                </div>
+                {onToggleExtendedShift && (
+                  <button
+                    type="button"
+                    disabled={!snapshot.extendedShiftEnabled && snapshot.money < snapshot.extendedShiftDailyCost}
+                    onClick={onToggleExtendedShift}
+                    className={`shrink-0 cursor-pointer rounded-md px-2.5 py-1 text-[10px] font-extrabold shadow-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                      snapshot.extendedShiftEnabled
+                        ? 'border border-[#dc2626]/40 bg-[#fee2e2] text-[#b91c1c] hover:bg-[#fecaca]'
+                        : 'bg-gradient-to-b from-[#4f46e5] to-[#3730a3] text-white hover:from-[#6366f1] hover:to-[#4338ca]'
+                    }`}
+                  >
+                    {snapshot.extendedShiftEnabled
+                      ? lang === 'es'
+                        ? 'Desactivar Turno Extra'
+                        : 'Disable Extra Shift'
+                      : lang === 'es'
+                        ? `Activar Turno Extra ($${snapshot.extendedShiftDailyCost})`
+                        : `Activate Extra Shift ($${snapshot.extendedShiftDailyCost})`}
+                  </button>
+                )}
+              </div>
+
               {/* Espacios para anuncios recompensados AdMob */}
               <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[#f59e0b]/45 bg-[#fff8dc] px-2 py-1">
                 <span className="text-[11px] font-bold text-[#78350f]">
@@ -1208,8 +1271,201 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
             const cleanerCurPts = cleanerCurLv * 3;
             const cleanerNextPts = cleanerCurLv < 5 ? (cleanerCurLv + 1) * 3 : null;
 
+            const staffEnergyPct = Math.round(snapshot.staffEnergy ?? 100);
+            const staffSpeedPct = Math.round((snapshot.staffSpeedMultiplier ?? 1) * 100);
+            const boostSec = snapshot.staffMoraleBoostSeconds ?? 0;
+            const queueLoadCount = (snapshot.queueLength ?? 0) + (snapshot.waitingCounterCount ?? 0);
+            const moodLabelEs =
+              boostSec > 0
+                ? `☕ ¡Inspirados! (${staffSpeedPct}% vel. · ${boostSec}s)`
+                : snapshot.staffMood === 'optimal'
+                  ? `😊 Ritmo Óptimo (${staffSpeedPct}% vel.)`
+                  : snapshot.staffMood === 'steady'
+                    ? `🙂 Ritmo Estable (${staffSpeedPct}% vel.)`
+                    : `😓 Cansados (${staffSpeedPct}% vel.)`;
+            const moodLabelEn =
+              boostSec > 0
+                ? `☕ Energized! (${staffSpeedPct}% spd · ${boostSec}s)`
+                : snapshot.staffMood === 'optimal'
+                  ? `😊 Optimal Pace (${staffSpeedPct}% spd)`
+                  : snapshot.staffMood === 'steady'
+                    ? `🙂 Steady Pace (${staffSpeedPct}% spd)`
+                    : `😓 Tired (${staffSpeedPct}% spd)`;
+            const moodBadgeClass =
+              boostSec > 0 || snapshot.staffMood === 'optimal'
+                ? 'bg-[#dcfce7] text-[#15803d]'
+                : snapshot.staffMood === 'steady'
+                  ? 'bg-[#fef3c7] text-[#b45309]'
+                  : 'bg-[#fee2e2] text-[#b91c1c]';
+
             return (
             <div className="flex flex-col gap-1.5">
+              {/* PANEL DE ENERGÍA Y ÁNIMO DEL PERSONAL + EXTENSIÓN DE TURNO / HORARIO EXTRA */}
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {/* 1. Energía y Ánimo del Personal Contratado */}
+                <div className="rounded-lg border border-[#10b981]/55 bg-gradient-to-r from-[#f0fdf4] via-[#fffdf7] to-[#fef3c7] p-1.5 text-[10.5px]">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <div className="flex items-center gap-1 font-extrabold text-[#065f46]">
+                      <Coffee className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                      <span>
+                        {lang === 'es'
+                          ? 'Energía y Ánimo del Personal'
+                          : 'Hired Staff Energy & Morale'}
+                      </span>
+                    </div>
+                    <span className={`font-mono-tabular rounded px-1.5 py-0.25 text-[9px] font-extrabold ${moodBadgeClass}`}>
+                      {lang === 'es' ? moodLabelEs : moodLabelEn}
+                    </span>
+                  </div>
+
+                  {/* Barra de Energía 0-100% */}
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#e2e8f0]">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          staffEnergyPct >= 78
+                            ? 'bg-gradient-to-r from-[#10b981] to-[#059669]'
+                            : staffEnergyPct >= 55
+                              ? 'bg-gradient-to-r from-[#f59e0b] to-[#d97706]'
+                              : 'bg-gradient-to-r from-[#ef4444] to-[#dc2626]'
+                        }`}
+                        style={{ width: `${staffEnergyPct}%` }}
+                      />
+                    </div>
+                    <span className="font-mono-tabular text-[9.5px] font-black text-[#361c10]">
+                      {staffEnergyPct}%
+                    </span>
+                  </div>
+
+                  {/* Factores activos: Limpieza, Cierre Diario, Filas */}
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-1">
+                    <div className="flex flex-wrap items-center gap-1 text-[8.5px] font-bold">
+                      <span
+                        className={`rounded px-1 py-0.2 ${
+                          cleanPct >= 75
+                            ? 'bg-[#dcfce7] text-[#15803d]'
+                            : 'bg-[#fee2e2] text-[#b91c1c]'
+                        }`}
+                      >
+                        {lang === 'es' ? `Limpieza ${cleanPct}%` : `Clean ${cleanPct}%`}
+                      </span>
+                      <span
+                        className={`rounded px-1 py-0.2 ${
+                          !snapshot.staffLastDayInRed
+                            ? 'bg-[#dcfce7] text-[#15803d]'
+                            : 'bg-[#fee2e2] text-[#b91c1c]'
+                        }`}
+                      >
+                        {snapshot.staffLastDayInRed
+                          ? lang === 'es'
+                            ? 'Último cierre: Números rojos'
+                            : 'Last close: In the red'
+                          : lang === 'es'
+                            ? 'Cierre positivo'
+                            : 'Positive close'}
+                      </span>
+                      <span
+                        className={`rounded px-1 py-0.2 ${
+                          queueLoadCount <= 3
+                            ? 'bg-[#e0f2fe] text-[#0369a1]'
+                            : 'bg-[#fef3c7] text-[#b45309]'
+                        }`}
+                      >
+                        {lang === 'es' ? `Fila: ${queueLoadCount}` : `Queue: ${queueLoadCount}`}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      {onCleanBakery && cleanPct < 88 && (
+                        <button
+                          type="button"
+                          onClick={onCleanBakery}
+                          className="cursor-pointer rounded border border-[#10b981]/50 bg-white px-1.5 py-0.5 text-[8.5px] font-extrabold text-[#047857] hover:bg-[#ecfdf5]"
+                        >
+                          {lang === 'es' ? '✨ Limpiar' : '✨ Clean'}
+                        </button>
+                      )}
+                      {onBoostStaffMorale && (
+                        <button
+                          type="button"
+                          disabled={snapshot.money < snapshot.staffBreakCost}
+                          onClick={onBoostStaffMorale}
+                          className="cursor-pointer rounded-md bg-gradient-to-b from-[#f59e0b] to-[#d97706] px-2 py-0.5 text-[9px] font-extrabold text-white shadow-2xs hover:from-[#fbbf24] hover:to-[#b45309] disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          {lang === 'es'
+                            ? `☕ Dar Respiro / Café ($${snapshot.staffBreakCost})`
+                            : `☕ Coffee Break ($${snapshot.staffBreakCost})`}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. Extensión de Turno / Horario de Atención (20:00 – 02:00) */}
+                <div className="flex flex-col justify-between rounded-lg border border-[#6366f1]/50 bg-gradient-to-r from-[#eef2ff] via-[#fffdf7] to-[#fef3c7] p-1.5 text-[10.5px]">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="font-extrabold text-[#312e81]">
+                      {lang === 'es'
+                        ? '🌙 Extensión de Turno (20:00 – 02:00)'
+                        : '🌙 Extended Shift (20:00 – 02:00)'}
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-0.25 text-[8.5px] font-extrabold ${
+                        snapshot.extendedShiftActiveNow
+                          ? 'bg-[#4f46e5] text-white'
+                          : snapshot.extendedShiftEnabled
+                            ? 'bg-[#dcfce7] text-[#15803d]'
+                            : 'bg-[#e2e8f0] text-[#475569]'
+                      }`}
+                    >
+                      {snapshot.extendedShiftActiveNow
+                        ? lang === 'es'
+                          ? 'Activo ahora · +Clientes'
+                          : 'Active now · +Guests'
+                        : snapshot.extendedShiftEnabled
+                          ? lang === 'es'
+                            ? 'Programado 20:00–02:00'
+                            : 'Scheduled 20:00–02:00'
+                          : lang === 'es'
+                            ? 'Horario Normal'
+                            : 'Standard Hours'}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[9px] leading-snug text-[#4338ca]">
+                    {lang === 'es'
+                      ? `Atiende clientes en horario nocturno extendido con flujo alto y propina extra (+$${(1.5 + snapshot.level * 0.35).toFixed(2)}/venta). Costo operativo: $${snapshot.extendedShiftDailyCost}/día.`
+                      : `Serve late-night guests with strong demand and extra night tips (+$${(1.5 + snapshot.level * 0.35).toFixed(2)}/sale). Extra cost: $${snapshot.extendedShiftDailyCost}/day.`}
+                  </p>
+                  <div className="mt-1 flex items-center justify-between gap-1">
+                    <span className="font-mono-tabular text-[8.5px] font-bold text-[#3730a3]">
+                      {lang === 'es'
+                        ? `Hora actual: ${snapshot.clockTimeStr}`
+                        : `Current time: ${snapshot.clockTimeStr}`}
+                    </span>
+                    {onToggleExtendedShift && (
+                      <button
+                        type="button"
+                        disabled={!snapshot.extendedShiftEnabled && snapshot.money < snapshot.extendedShiftDailyCost}
+                        onClick={onToggleExtendedShift}
+                        className={`cursor-pointer rounded-md px-2 py-0.5 text-[9px] font-extrabold shadow-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                          snapshot.extendedShiftEnabled
+                            ? 'border border-[#dc2626]/40 bg-[#fee2e2] text-[#b91c1c] hover:bg-[#fecaca]'
+                            : 'bg-gradient-to-b from-[#4f46e5] to-[#3730a3] text-white hover:from-[#6366f1] hover:to-[#4338ca]'
+                        }`}
+                      >
+                        {snapshot.extendedShiftEnabled
+                          ? lang === 'es'
+                            ? 'Desactivar Turno Extra'
+                            : 'Disable Extra Shift'
+                          : lang === 'es'
+                            ? `Activar Turno ($${snapshot.extendedShiftDailyCost})`
+                            : `Activate Shift ($${snapshot.extendedShiftDailyCost})`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               {/* CONTRATACIÓN DE CAJERO, PANADERO Y BARISTA DE CAFETERÍA + MEJORAS POR PUNTOS */}
               <div className="rounded-lg border border-[#f59e0b]/60 bg-[#fff9eb] p-1.5 text-[11px]">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -1350,6 +1606,11 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                                       : lang === 'es'
                                         ? 'En caja'
                                         : 'At register'}
+                              </span>
+                              <span className={`font-mono-tabular rounded px-1 py-0.15 text-[8px] font-extrabold ${moodBadgeClass}`}>
+                                {lang === 'es'
+                                  ? `Ánimo ${staffEnergyPct}% (${staffSpeedPct}%)`
+                                  : `Energy ${staffEnergyPct}% (${staffSpeedPct}%)`}
                               </span>
                             </div>
                           ) : (
@@ -1550,8 +1811,8 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         <>
                           <span className="rounded bg-[#e0f2fe] px-1 py-0.2 text-[8.5px] font-bold text-[#0369a1]">
                             {lang === 'es'
-                              ? `Nv.${serverMember.level}/5 · Activo`
-                              : `Lv.${serverMember.level}/5 · Active`}
+                              ? `Nv.${serverMember.level}/5 · Ánimo ${staffEnergyPct}% (${staffSpeedPct}%)`
+                              : `Lv.${serverMember.level}/5 · Energy ${staffEnergyPct}% (${staffSpeedPct}%)`}
                           </span>
                           <div className="flex items-center gap-1">
                             <button
@@ -1647,11 +1908,11 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                           <span className="rounded bg-[#dcfce7] px-1 py-0.2 text-[8.5px] font-bold text-[#15803d]">
                             {snapshot.staffVisualState.cleanerTask === 'cleaning'
                               ? lang === 'es'
-                                ? 'Barriendo local'
-                                : 'Sweeping'
+                                ? `Barriendo · ${staffEnergyPct}%`
+                                : `Sweeping · ${staffEnergyPct}%`
                               : lang === 'es'
-                                ? `Nv.${cleanerMember.level}/5 · Patrulla`
-                                : `Lv.${cleanerMember.level}/5 · Patrol`}
+                                ? `Nv.${cleanerMember.level}/5 · Ánimo ${staffEnergyPct}%`
+                                : `Lv.${cleanerMember.level}/5 · Energy ${staffEnergyPct}%`}
                           </span>
                           <div className="flex items-center gap-1">
                             <button
@@ -1748,8 +2009,8 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         <>
                           <span className="rounded bg-[#fef3c7] px-1 py-0.2 text-[8.5px] font-bold text-[#92400e]">
                             {lang === 'es'
-                              ? `Nv.${promoterMember.level}/5 · Activo`
-                              : `Lv.${promoterMember.level}/5 · Active`}
+                              ? `Nv.${promoterMember.level}/5 · Ánimo ${staffEnergyPct}% (${staffSpeedPct}%)`
+                              : `Lv.${promoterMember.level}/5 · Energy ${staffEnergyPct}% (${staffSpeedPct}%)`}
                           </span>
                           <div className="flex items-center gap-1">
                             <button
