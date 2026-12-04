@@ -611,7 +611,8 @@ export type ShopItemId =
   | 'machCocoaRoaster'
   | 'machCupcakeDepositor'
   | 'machSteamRotaryOven'
-  | 'machColdBlastChiller';
+  | 'machColdBlastChiller'
+  | 'machVendingSnacks';
 
 export type PlacementKind = 'floor' | 'tabletop';
 
@@ -1130,6 +1131,7 @@ export function getShopItemLevelCap(id: ShopItemId, level: number): number {
  * - "Utensilios" (2 a 5 unidades según el objeto de trabajo)
  */
 const MACHINE_MAX_QUANTITIES: Partial<Record<ShopItemId, number>> = {
+  machVendingSnacks: 2,
   machArtisanOven: ARTISAN_OVEN_MAX_QUANTITY, // 4 (progresivo por nivel)
   machArtisanDisplay: ARTISAN_DISPLAY_MAX_QUANTITY, // 4 (progresivo por nivel)
   objGlassPastryCase: 3,
@@ -1459,6 +1461,7 @@ export const DEFAULT_SHOP_ITEM_PLACEMENTS: Record<ShopItemId, PlacedItemTransfor
   machCupcakeDepositor: { gx: 2, gz: -1, rotSteps: 0 },
   machSteamRotaryOven: { gx: -1, gz: -4, rotSteps: 0 },
   machColdBlastChiller: { gx: 3, gz: -4, rotSteps: 0 },
+  machVendingSnacks: { gx: -2, gz: -3, rotSteps: 0 },
 };
 
 export const BASE_SHOP_ITEM_IDS: ShopItemId[] = Object.keys(
@@ -2299,6 +2302,10 @@ export interface EndOfDaySummary {
   staffWages: number;
   staffWageBreakdown: StaffWageBreakdownItem[];
   dailyRent: number;
+  electricCost?: number;
+  waterCost?: number;
+  permitsCost?: number;
+  totalOperatingExpenses?: number;
   theftLosses: number;
   ingredientCosts: number;
   netProfit: number;
@@ -3530,6 +3537,19 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
   },
 
   // Maquinaria industrial y equipo 3D (ordenados por impacto productivo y nivel, precios únicos)
+  {
+    id: 'machVendingSnacks',
+    category: 'machine',
+    name: 'Máquina Expendedora de Snacks',
+    description:
+      'Máquina refrigerada 3D de refrescos, papitas y galletas: vende automáticamente snacks, genera ingresos extra y otorga +0.4s de paciencia a los clientes en fila (máx. 2 unidades).',
+    costMoney: 940,
+    requiredLevel: 2,
+    has3DModel: true,
+    maxQuantity: 2,
+    bonusBadgeEs: '🥤 Snacks & Refrescos · +0.4s Paciencia',
+    bonusBadgeEn: '🥤 Drinks & Snacks · +0.4s Patience',
+  },
   {
     id: 'machArtisanOven',
     category: 'machine',

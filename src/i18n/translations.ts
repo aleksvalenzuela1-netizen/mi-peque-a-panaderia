@@ -419,6 +419,10 @@ export const SHOP_ITEMS_TRANSLATIONS: Record<
       name: 'Abatidor de Frío Industrial',
       description: 'Conservación ultrarrápida 3D: +1 capacidad por vitrina y +5% valor de venta.',
     },
+    machVendingSnacks: {
+      name: 'Máquina Expendedora de Snacks',
+      description: 'Máquina refrigerada 3D de refrescos, papitas y galletas: vende automáticamente snacks, genera ingresos extra y otorga +0.4s de paciencia a los clientes en fila (máx. 2 unidades).',
+    },
     objWroughtIronChair: {
       name: 'Silla de Forja Artesanal',
       description: 'Asiento 3D de hierro forjado para interior o patio: +0.5s paciencia y +2% propinas.',
@@ -708,6 +712,10 @@ export const SHOP_ITEMS_TRANSLATIONS: Record<
     machColdBlastChiller: {
       name: 'Industrial Blast Chiller',
       description: '3D rapid chiller cabinet: +1 display capacity per bread and +5% sale value.',
+    },
+    machVendingSnacks: {
+      name: 'Snacks Vending Machine',
+      description: '3D refrigerated vending machine for cold drinks & snacks: automatically sells items for extra income and grants +0.4s queue patience (max 2 units).',
     },
     objWroughtIronChair: {
       name: 'Wrought-Iron Bistro Chair',

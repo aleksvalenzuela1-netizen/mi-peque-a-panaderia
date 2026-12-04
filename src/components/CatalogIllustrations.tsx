@@ -32,6 +32,35 @@ export const ShopItemIllustration: React.FC<ShopIllustrationProps> = ({
 }) => {
   const id = String(itemId);
 
+  if (id === 'machVendingSnacks') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#EFF6FF" />
+        {/* Cuerpo de la máquina expendedora */}
+        <rect x="13" y="6" width="22" height="36" rx="3" fill="#1E3A8A" stroke="#172554" strokeWidth="1.4" />
+        {/* Ventana de cristal */}
+        <rect x="16" y="9" width="16" height="20" rx="1.5" fill="#BFDBFE" stroke="#3B82F6" strokeWidth="1.2" />
+        {/* Baldas de snacks y bebidas */}
+        <line x1="16" y1="14" x2="32" y2="14" stroke="#1E3A8A" strokeWidth="1" />
+        <line x1="16" y1="19" x2="32" y2="19" stroke="#1E3A8A" strokeWidth="1" />
+        <line x1="16" y1="24" x2="32" y2="24" stroke="#1E3A8A" strokeWidth="1" />
+        {/* Snacks coloridos en la vitrina */}
+        <circle cx="20" cy="11.5" r="1.6" fill="#EF4444" />
+        <circle cx="24" cy="11.5" r="1.6" fill="#F59E0B" />
+        <circle cx="28" cy="11.5" r="1.6" fill="#10B981" />
+        <rect x="19" y="16" width="3" height="3" fill="#EC4899" />
+        <rect x="24" y="16" width="3" height="3" fill="#8B5CF6" />
+        <rect x="21" y="21" width="4" height="3" fill="#F97316" />
+        {/* Panel inferior de botones y ranura de entrega */}
+        <rect x="16" y="31" width="16" height="4" rx="1" fill="#3B82F6" />
+        <circle cx="19" cy="33" r="1" fill="#FBBF24" />
+        <circle cx="24" cy="33" r="1" fill="#10B981" />
+        <circle cx="29" cy="33" r="1" fill="#EF4444" />
+        <rect x="19" y="37" width="10" height="3" rx="0.8" fill="#0F172A" />
+      </svg>
+    );
+  }
+
   // 1) MESAS Y ASIENTOS
   if (id === 'objCafeTable' || id.startsWith('station_table_')) {
     return (

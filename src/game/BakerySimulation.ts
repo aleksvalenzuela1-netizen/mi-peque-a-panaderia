@@ -2128,14 +2128,40 @@ export class BakerySimulation {
     const staffWages = Math.round(
       this.hiredStaff.reduce((sum, s) => sum + s.upkeepCost, 0) * 100,
     ) / 100;
-    const dailyRent = this.getDailyRentCost();
+
+    // Desglose detallado de gastos operativos realistas
+    const cityIdx = Math.max(
+      0,
+      WORLD_CITIES.findIndex((c) => c.code === this.currentCountryCode),
+    );
+    const cityMult = 1 + cityIdx * 0.14;
+
+    // 1. Renta del local (escala con la ampliación del salón interior)
+    const dailyRent = Math.round((20 + this.level * 10 + this.expansionLevel * 14) * cityMult);
+
+    // 2. Luz / Electricidad (escala según cantidad de máquinas eléctricas instaladas)
+    const placedMachineCount = Array.from(this.placedObjects.keys()).filter((id) => {
+      const base = getBaseMovableId(id);
+      return base.startsWith('mach') || base.startsWith('machine') || base === 'machVendingSnacks';
+    }).length;
+    const electricCost = Math.round((12 + placedMachineCount * 6 + (this.hasEspressoMachinePlaced() ? 5 : 0)) * cityMult);
+
+    // 3. Agua (escala según producción, bebidas y limpieza)
+    const activeProductionCount = this.activeBatches.length + (this.hasBaristaStaff() ? 2 : 0);
+    const waterCost = Math.round((8 + activeProductionCount * 4 + (100 - this.cleanliness) * 0.08) * cityMult);
+
+    // 4. Permisos operativos y sanitarios (proporcional al tamaño/etapa del negocio)
+    const permitsCost = Math.round((10 + this.expansionLevel * 5 + this.level * 3) * cityMult);
+
+    const totalOperatingExpenses = staffWages + dailyRent + electricCost + waterCost + permitsCost;
+
     const unpaidExtendedShift =
       this.extendedShiftEnabled && !this.dayExtendedShiftPaid
         ? this.getExtendedShiftDailyCost()
         : 0;
     const extendedShiftCost = Math.round((this.dayExtendedShiftCost + unpaidExtendedShift) * 100) / 100;
     this.dayStaffWages = staffWages;
-    const totalEndDeductions = staffWages + dailyRent + unpaidExtendedShift;
+    const totalEndDeductions = totalOperatingExpenses + unpaidExtendedShift;
     this.money = Math.max(0, Math.round((this.money - totalEndDeductions) * 100) / 100);
     this.economy.totalOperatingCost =
       Math.round(
@@ -2186,6 +2212,10 @@ export class BakerySimulation {
       staffWages,
       staffWageBreakdown,
       dailyRent,
+      electricCost,
+      waterCost,
+      permitsCost,
+      totalOperatingExpenses,
       theftLosses: this.dayTheftLosses,
       ingredientCosts,
       netProfit,

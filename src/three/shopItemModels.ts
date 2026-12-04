@@ -779,6 +779,22 @@ export function createExtraShopItemModels(
     );
   });
 
+  const machVendingSnacks = registerItem('machVendingSnacks', (g) => {
+    g.add(
+      part(box(0.72, 1.74, 0.64), mats.steelMat, 0, 0.87, 0, true),
+      part(box(0.64, 1.34, 0.08), mats.glassMat, 0, 0.88, 0.32),
+      part(box(0.22, 0.16, 0.06), mats.darkSteelMat, 0.18, 0.28, 0.34),
+      part(box(0.04, 0.04, 0.02), neonGlowMat, 0.24, 0.32, 0.37),
+      part(box(0.56, 0.12, 0.06), mats.darkSteelMat, 0, 1.58, 0.34),
+      part(cyl(0.06, 0.06, 0.14, 8), juiceOrangeMat, -0.16, 0.92, 0.22),
+      part(cyl(0.06, 0.06, 0.14, 8), juiceBerryMat, 0.0, 0.92, 0.22),
+      part(sph(0.06, 8, 6), crustGoldMat, 0.16, 0.92, 0.22),
+      part(cyl(0.06, 0.06, 0.14, 8), juiceOrangeMat, -0.16, 0.52, 0.22),
+      part(cyl(0.06, 0.06, 0.14, 8), juiceBerryMat, 0.0, 0.52, 0.22),
+      part(sph(0.06, 8, 6), crustGoldMat, 0.16, 0.52, 0.22),
+    );
+  });
+
   // =========================================================================
   // 4) NUEVOS MUEBLES FUNCIONALES Y DECORACIONES CON BONIFICACIONES
   // =========================================================================
@@ -1024,6 +1040,7 @@ export function createExtraShopItemModels(
     machCupcakeDepositor,
     machSteamRotaryOven,
     machColdBlastChiller,
+    machVendingSnacks,
     objWroughtIronChair,
     objVelvetBarStool,
     objRusticWoodenTable,
