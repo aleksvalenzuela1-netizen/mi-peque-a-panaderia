@@ -29,13 +29,13 @@ interface IntroVideoScene {
 const INTRO_SCENES: IntroVideoScene[] = [
   {
     id: 'opening_bakery',
-    src: '/assets/aistudio/intro_miga_mia.mp4_60f68d4d.mp4',
+    src: './assets/aistudio/intro_miga_mia.mp4_60f68d4d.mp4',
     titleEs: 'Escena 1 de 2 · Gran Apertura',
     titleEn: 'Scene 1 of 2 · Grand Opening',
   },
   {
     id: 'night_thief_tease',
-    src: '/assets/aistudio/escena2_miga_mia.mp4_28979601.mp4',
+    src: './assets/aistudio/escena2_miga_mia.mp4_28979601.mp4',
     titleEs: 'Escena 2 de 2 · Sombra en la Noche',
     titleEn: 'Scene 2 of 2 · Shadow in the Night',
     hasDualBuiltInCaptions: true,

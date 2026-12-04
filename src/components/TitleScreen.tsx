@@ -88,7 +88,7 @@ interface TitleScreenProps {
 }
 
 const TITLE_COVER_IMAGE_URL =
-  '/assets/aistudio/Gemini_Generated_Image_lnvg39lnvg39lnvg_ba0a5a37.jpg';
+  './assets/aistudio/Gemini_Generated_Image_lnvg39lnvg39lnvg_ba0a5a37.jpg';
 
 const SOCIAL_PROVIDER_LABELS: Record<SocialProviderId, string> = {
   google: 'Google',

@@ -8,9 +8,9 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Miga Mía" />
-    <link rel="manifest" href="/manifest.json" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <title>Miga Mía — Simulador de Panadería 3D</title>
     <meta name="description" content="Juego tycoon de gestión de panadería artesanal en 3D con vista isométrica, flujo autónomo de clientes, hornos, vitrinas y mejoras de automatización." />
     <meta property="og:title" content="Miga Mía — Simulador de Panadería 3D" />
@@ -23,8 +23,10 @@
     <script>
       (function () {
         if (typeof window === 'undefined') return;
-        var proto = typeof Window !== 'undefined' && Window.prototype ? Window.prototype : window;
-        var orig = proto && typeof proto.postMessage === 'function' ? proto.postMessage : window.postMessage;
+        var proto = typeof Window !== 'undefined' && Window.prototype ? Window.prototype : null;
+        var origWin = typeof window.postMessage === 'function' ? window.postMessage : null;
+        var origProto = proto && typeof proto.postMessage === 'function' ? proto.postMessage : null;
+        var orig = origWin || origProto;
         if (typeof orig !== 'function') return;
 
         function isValidTargetOrigin(origin) {
@@ -40,52 +42,92 @@
           }
         }
 
-        function safePostMessage(message, targetOriginOrOptions) {
-          var args = Array.prototype.slice.call(arguments);
-          if (typeof targetOriginOrOptions === 'string') {
-            if (!isValidTargetOrigin(targetOriginOrOptions)) {
+        function sanitizeArgs(rawArgs) {
+          var args = Array.prototype.slice.call(rawArgs);
+          var second = args[1];
+          if (typeof second === 'string') {
+            if (!isValidTargetOrigin(second)) {
               args[1] = '*';
             }
           } else if (
-            targetOriginOrOptions &&
-            typeof targetOriginOrOptions === 'object' &&
-            typeof targetOriginOrOptions.targetOrigin === 'string' &&
-            !isValidTargetOrigin(targetOriginOrOptions.targetOrigin)
+            second &&
+            typeof second === 'object' &&
+            typeof second.targetOrigin === 'string' &&
+            !isValidTargetOrigin(second.targetOrigin)
           ) {
-            args[1] = Object.assign({}, targetOriginOrOptions, { targetOrigin: '*' });
+            args[1] = Object.assign({}, second, { targetOrigin: '*' });
           }
-          try {
-            return orig.apply(this, args);
-          } catch (err) {
-            if (err && err.name === 'SyntaxError') {
-              try {
-                if (targetOriginOrOptions && typeof targetOriginOrOptions === 'object') {
-                  args[1] = Object.assign({}, targetOriginOrOptions, { targetOrigin: '*' });
-                } else {
-                  args[1] = '*';
-                }
-                return orig.apply(this, args);
-              } catch (e2) {
-                return undefined;
-              }
-            }
-            throw err;
-          }
+          return args;
         }
 
+        function makeSafePostMessage(nativeFn) {
+          return function safePostMessage() {
+            var args = sanitizeArgs(arguments);
+            var second = arguments[1];
+            try {
+              return nativeFn.apply(this, args);
+            } catch (err) {
+              if (err && err.name === 'SyntaxError') {
+                try {
+                  if (second && typeof second === 'object') {
+                    args[1] = Object.assign({}, second, { targetOrigin: '*' });
+                  } else {
+                    args[1] = '*';
+                  }
+                  return nativeFn.apply(this, args);
+                } catch (e2) {
+                  return undefined;
+                }
+              }
+              throw err;
+            }
+          };
+        }
+
+        // Patch BOTH Window.prototype.postMessage AND own window.postMessage (Blink defines it on window)
+        if (proto && origProto) {
+          try {
+            Object.defineProperty(proto, 'postMessage', {
+              configurable: true,
+              writable: true,
+              value: makeSafePostMessage(origProto),
+            });
+          } catch (e) {
+            // Ignore read-only prototype
+          }
+        }
         try {
-          Object.defineProperty(proto, 'postMessage', {
+          var safeWinFn = makeSafePostMessage(orig);
+          Object.defineProperty(window, 'postMessage', {
             configurable: true,
             writable: true,
-            value: safePostMessage,
+            value: safeWinFn,
           });
         } catch (e) {
           try {
-            window.postMessage = safePostMessage;
+            window.postMessage = makeSafePostMessage(orig);
           } catch (e2) {
             // Ignore read-only window environments
           }
         }
+
+        // Prevent external preview/data:text/html iframe postMessage SyntaxErrors from disrupting mount or SDK listeners
+        window.addEventListener(
+          'error',
+          function (event) {
+            var msg = (event && event.message) || '';
+            if (
+              msg.indexOf('postMessage') !== -1 &&
+              (msg.indexOf('Invalid target origin') !== -1 || msg.indexOf('about:srcdoc') !== -1)
+            ) {
+              event.preventDefault();
+              if (typeof event.stopImmediatePropagation === 'function') {
+                event.stopImmediatePropagation();
+              }
+            }
+          },
+          true
+        );
       })();
     </script>
     <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js" async></script>
