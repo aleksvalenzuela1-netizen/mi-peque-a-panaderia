@@ -8,7 +8,6 @@
 import React, { useEffect, useMemo } from 'react';
 import {
   CheckCircle2,
-  GitCommitHorizontal,
   Megaphone,
   RefreshCw,
   Sparkles,
@@ -64,17 +63,15 @@ function formatBuildDate(iso: string, isEs: boolean): string {
   try {
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) {
-      return isEs ? 'Despliegue actual' : 'Current deployment';
+      return isEs ? 'Actualización reciente' : 'Latest update';
     }
     return new Intl.DateTimeFormat(isEs ? 'es-MX' : 'en-US', {
       day: 'numeric',
       month: 'short',
       year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
     }).format(date);
   } catch {
-    return isEs ? 'Despliegue actual' : 'Current deployment';
+    return isEs ? 'Actualización reciente' : 'Latest update';
   }
 }
 
@@ -135,27 +132,21 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
             : undefined
         }
       >
-        {/* Cabecera cálida con identificador del despliegue actual y botón de cierre */}
+        {/* Cabecera cálida con fecha de actualización y botón de cierre */}
         <div className="flex shrink-0 items-start justify-between gap-2 border-b border-[#e5c290] bg-gradient-to-r from-[#4b210e] via-[#612c13] to-[#4b210e] px-3.5 py-2.5 text-[#fff9ef]">
           <div className="flex min-w-0 items-center gap-2">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#f4ba54]/60 bg-[#f59e0b]/20 text-[#fde047]">
               <Megaphone className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <h2
-                  id="whats-new-title"
-                  className="truncate text-sm font-extrabold tracking-tight text-[#fff9ef] sm:text-base"
-                >
-                  {isEs ? release.headlineEs : release.headlineEn}
-                </h2>
-                <span className="font-mono-tabular inline-flex items-center gap-0.5 rounded-md border border-[#fde047]/55 bg-[#78350f] px-1.5 py-0.5 text-[10px] font-extrabold text-[#fef08a]">
-                  <GitCommitHorizontal className="h-3 w-3 shrink-0" />
-                  <span>{release.shortTag}</span>
-                </span>
-              </div>
+              <h2
+                id="whats-new-title"
+                className="truncate text-sm font-extrabold tracking-tight text-[#fff9ef] sm:text-base"
+              >
+                {isEs ? release.headlineEs : release.headlineEn}
+              </h2>
               <p className="text-[10.5px] font-medium text-[#f6d9b3]">
-                {isEs ? `Despliegue actual · ${formattedDate}` : `Current deploy · ${formattedDate}`}
+                {isEs ? `Actualización reciente · ${formattedDate}` : `Latest update · ${formattedDate}`}
               </p>
             </div>
           </div>
@@ -171,7 +162,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
           </button>
         </div>
 
-        {/* Únicamente la actualización del despliegue actual (sin historial anterior) */}
+        {/* Únicamente el resumen amigable de la actualización actual (sin historial anterior) */}
         <div className="bakery-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3.5 py-3">
           <div className="flex items-start gap-2.5 rounded-xl border border-[#e8cfa5] bg-white/90 px-3 py-2.5 shadow-[0_1px_2px_rgba(92,47,16,0.06)]">
             <div
@@ -215,8 +206,8 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
         <div className="flex shrink-0 flex-col gap-1.5 border-t border-[#e5c290] bg-[#fff5e2] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-center text-[10px] font-semibold text-[#7a4b2a] sm:text-left">
             {isEs
-              ? 'No volverá a mostrarse hasta el próximo despliegue.'
-              : 'Will not show again until the next deployment.'}
+              ? 'Solo volverá a aparecer cuando llegue una nueva actualización.'
+              : 'Only shown again when a new update arrives.'}
           </span>
           <button
             type="button"

@@ -2,8 +2,8 @@
  * @file changelog.ts
  * @description Control 100% automático de novedades por despliegue en Vercel.
  * Lee el COMMIT_SHA, COMMIT_MESSAGE y timestamp inyectados por Vite en tiempo de compilación,
- * elimina prefijos de Conventional Commits y traduce/adapta automáticamente mensajes en inglés
- * a un español natural y amigable para los jugadores de la panadería.
+ * clasifica internamente los cambios del commit y genera un resumen breve, claro y amigable
+ * en español mexicano e inglés natural, sin exponer rutas, archivos, variables ni texto técnico.
  */
 
 export const LAST_SEEN_BUILD_STORAGE_KEY = 'migamia_last_seen_build';
@@ -28,8 +28,21 @@ export const CURRENT_GAME_VERSION = RAW_BUILD_ID;
 
 export type ChangeBadgeKind = 'feature' | 'fix' | 'update';
 
+export type PlayerChangeCategory =
+  | 'ui_visual'
+  | 'modals_buttons'
+  | 'audio'
+  | 'text_i18n'
+  | 'save_cloud'
+  | 'bakery_gameplay'
+  | 'customers_staff'
+  | 'decor_furniture'
+  | 'performance'
+  | 'general_fix';
+
 export interface BuildChangeLine {
   id: string;
+  category: PlayerChangeCategory;
   text: string;
   textEs: string;
   textEn: string;
@@ -39,9 +52,10 @@ export interface FormattedCommitUpdate {
   badgeKind: ChangeBadgeKind;
   badgeLabelEs: string;
   badgeLabelEn: string;
-  summary: string | null;
-  summaryEs: string | null;
-  summaryEn: string | null;
+  categories: PlayerChangeCategory[];
+  summary: string;
+  summaryEs: string;
+  summaryEn: string;
   details: BuildChangeLine[];
 }
 
@@ -60,581 +74,204 @@ export interface GameChangelogRelease {
   changes: BuildChangeLine[];
 }
 
+interface CategoryRule {
+  id: PlayerChangeCategory;
+  pattern: RegExp;
+  textEs: string;
+  textEn: string;
+}
+
 const CONVENTIONAL_PREFIX_RE =
-  /^(feat|fix|chore|refactor|style|perf|docs|build|ci|test|revert)(?:\([^)]*\))?!?\s*:\s*/i;
+  /^(feat|fix|chore|refactor|style|perf|docs|build|ci|test|revert)(?:\(([^)]*)\))?!?\s*:\s*/i;
+
+const COMMIT_TRAILER_RE = /^(?:co-authored-by|signed-off-by|reviewed-by|acked-by):/i;
 
 function wordPattern(expr: string): RegExp {
-  return new RegExp(`(?<![\\p{L}\\p{N}_])(?:${expr})(?![\\p{L}\\p{N}_])`, 'giu');
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${expr})(?![\\p{L}\\p{N}])`, 'iu');
 }
 
-const SPANISH_HINT_RE =
-  /[áéíóúñ¡¿]|(?<![\p{L}\p{N}_])(agrega|agregar|agregó|añade|añadir|corrige|corregir|corrigió|mejora|mejorar|mejoró|actualiza|actualizar|actualizó|elimina|eliminar|oculta|ocultar|muestra|mostrar|guarda|guardar|guardado|panadería|panaderia|progreso|novedades|ventana|botón|boton|horno|hornos|clientes|almacén|almacen|mesas|terraza|ajustes|interfaz|despliegue|compilación|compilacion|nube|cuenta|cuentas|dispositivos|celular|computadora|para|según|segun|sin|cuando|después|despues|antes|entre|desde|hasta)(?![\p{L}\p{N}_])/giu;
+const INFER_FIX_RE = wordPattern(
+  'fix|fixed|fixing|bug|bugs|bugfix|hotfix|error|errors|crash|crashes|broken|issue|issues|corrige|corregir|corrigi[oó]|correcci[oó]n|arregla|arreglar|arregl[oó]|soluciona|solucion[oó]|resuelve|resolvi[oó]|fallo|fallos|prevent|evita|evitar',
+);
 
-const ENGLISH_HINT_RE =
-  /(?<![\p{L}\p{N}_])(add|added|adding|fix|fixed|fixing|update|updated|updating|improve|improved|improving|remove|removed|removing|hide|hidden|hiding|show|showing|enable|enabled|disable|disabled|prevent|ensure|support|optimize|optimized|polish|refactor|clean|migrate|integrate|implement|wire|allow|format|translate|sync|synced|syncing|synchronization|cloud|save|saved|saving|saves|backup|backups|progress|account|accounts|login|logout|sign|google|firebase|firestore|level|levels|money|cash|oven|ovens|bakery|customer|customers|inventory|storage|warehouse|upgrade|upgrades|item|items|table|tables|chair|chairs|terrace|vending|delivery|mobile|desktop|laptop|device|devices|screen|modal|button|buttons|badge|icon|icons|hud|ui|ux|bug|bugs|issue|issues|error|errors|crash|performance|layout|responsive|offline|online|internet|connection|deploy|deployment|build|commit|changelog|release|version|with|without|from|across|between|when|while|after|before|until|only|into|the|and|for)(?![\p{L}\p{N}_])/giu;
+const INFER_UPDATE_PREFIX_RE = /^(?:update|updated|updating|actualiza|actualizar|actualiz[oó]|ajust|mejor|clean|refactor|style|perf|chore|merge)\b/i;
 
-/**
- * Frases completas y términos compuestos frecuentes en el juego y desarrollo.
- * Se aplican antes que el diccionario palabra por palabra (de mayor a menor especificidad).
- */
-const PHRASE_DICTIONARY_ES: ReadonlyArray<readonly [RegExp, string]> = [
-  [wordPattern('whatsnewmodal(?:\\.tsx)?'), 'la ventana de novedades'],
-  [wordPattern('titlescreen(?:\\.tsx)?'), 'la pantalla de portada'],
-  [wordPattern('saveservice(?:\\.ts)?'), 'el sistema de guardado'],
-  [wordPattern('authservice(?:\\.ts)?'), 'el sistema de cuentas'],
-  [wordPattern('cloudsyncservice(?:\\.ts)?'), 'la sincronización en la nube'],
-  [wordPattern('admanager(?:\\.ts)?'), 'el sistema de anuncios'],
-  [wordPattern('automatic\\s+cloud\\s+synchronization'), 'sincronización automática en la nube'],
-  [wordPattern('automatic\\s+cloud\\s+sync'), 'sincronización automática en la nube'],
-  [wordPattern('cloud\\s+synchronization'), 'sincronización en la nube'],
-  [wordPattern('cloud\\s+sync(?:ing)?'), 'sincronización en la nube'],
-  [wordPattern('cloud\\s+saves?'), 'guardado en la nube'],
-  [wordPattern('cloud\\s+saving'), 'guardado en la nube'],
-  [wordPattern('cross[\\s-]+device\\s+sync(?:hronization)?'), 'sincronización entre dispositivos'],
-  [wordPattern('cross[\\s-]+device'), 'entre dispositivos'],
-  [wordPattern('across\\s+(?:all\\s+)?devices'), 'en todos tus dispositivos'],
-  [wordPattern('between\\s+mobile\\s+and\\s+desktop'), 'entre celular y computadora'],
-  [wordPattern('between\\s+desktop\\s+and\\s+mobile'), 'entre computadora y celular'],
-  [wordPattern('on\\s+mobile\\s+and\\s+desktop'), 'en celular y computadora'],
-  [wordPattern('mobile\\s+and\\s+desktop'), 'celular y computadora'],
-  [wordPattern('between\\s+devices'), 'entre dispositivos'],
-  [wordPattern('active\\s+internet\\s+connection'), 'conexión activa a internet'],
-  [wordPattern('internet\\s+connection'), 'conexión a internet'],
-  [wordPattern('sign\\s+in\\s+with\\s+google'), 'inicio de sesión con Google'],
-  [wordPattern('google\\s+sign[\\s-]+in'), 'inicio de sesión con Google'],
-  [wordPattern('google\\s+login'), 'inicio de sesión con Google'],
-  [wordPattern('external\\s+login(?:\\s+ui)?'), 'inicio de sesión externo'],
-  [wordPattern('first\\s+sign[\\s-]+in'), 'primer inicio de sesión'],
-  [wordPattern('first\\s+login'), 'primer inicio de sesión'],
-  [wordPattern('sign[\\s-]+in'), 'inicio de sesión'],
-  [wordPattern('sign[\\s-]+out'), 'cierre de sesión'],
-  [wordPattern('log[\\s-]+in'), 'inicio de sesión'],
-  [wordPattern('log[\\s-]+out'), 'cierre de sesión'],
-  [wordPattern('user\\s+authentication'), 'acceso a tu cuenta'],
-  [wordPattern('authentication'), 'acceso a tu cuenta'],
-  [wordPattern('backup\\s+codes?'), 'códigos de respaldo'],
-  [wordPattern('portable\\s+backup'), 'respaldo portátil'],
-  [wordPattern('save\\s+progress'), 'guardado del progreso'],
-  [wordPattern('saved\\s+progress'), 'progreso guardado'],
-  [wordPattern('save[\\s-]+game'), 'guardado de partida'],
-  [wordPattern('save\\s+data'), 'datos de la partida'],
-  [wordPattern('save\\s+system'), 'sistema de guardado'],
-  [wordPattern('local\\s+progress'), 'progreso local'],
-  [wordPattern('game\\s+progress'), 'progreso de la partida'],
-  [wordPattern('player\\s+progress'), 'progreso del jugador'],
-  [wordPattern('auto[\\s-]?save'), 'guardado automático'],
-  [wordPattern('automatic\\s+changelog'), 'novedades automáticas'],
-  [wordPattern('what\'?s\\s+new(?:\\s+modal)?'), 'ventana de novedades'],
-  [wordPattern('release\\s+notes?'), 'notas de actualización'],
-  [wordPattern('changelog(?:\\s+modal)?'), 'ventana de novedades'],
-  [wordPattern('hud\\s+scale\\s+settings'), 'ajustes de tamaño de la interfaz'],
-  [wordPattern('ui\\s+scale\\s+settings'), 'ajustes de tamaño de la interfaz'],
-  [wordPattern('hud\\s+scale'), 'tamaño de la interfaz'],
-  [wordPattern('ui\\s+scale'), 'tamaño de la interfaz'],
-  [wordPattern('compact\\s+hud'), 'interfaz compacta'],
-  [wordPattern('oven\\s+speed\\s+bug'), 'error en la velocidad del horno'],
-  [wordPattern('oven\\s+speed'), 'velocidad del horno'],
-  [wordPattern('bakery\\s+performance'), 'rendimiento de la panadería'],
-  [wordPattern('game\\s+performance'), 'rendimiento del juego'],
-  [wordPattern('performance\\s+improvements?'), 'mejoras de rendimiento'],
-  [wordPattern('performance\\s+optimizations?'), 'optimización de rendimiento'],
-  [wordPattern('level\\s+upgrades?'), 'mejoras de nivel'],
-  [wordPattern('bakery\\s+upgrades?'), 'mejoras de la panadería'],
-  [wordPattern('bug\\s*fix(?:es)?'), 'corrección de errores'],
-  [wordPattern('ui\\s+polish'), 'mejoras visuales en la interfaz'],
-  [wordPattern('ui\\s+improvements?'), 'mejoras en la interfaz'],
-  [wordPattern('ux\\s+improvements?'), 'mejoras en la experiencia de juego'],
-  [wordPattern('mobile\\s+layout'), 'diseño en celular'],
-  [wordPattern('mobile\\s+view'), 'vista en celular'],
-  [wordPattern('desktop\\s+view'), 'vista en computadora'],
-  [wordPattern('offline\\s+earnings?'), 'ganancias mientras no juegas'],
-  [wordPattern('offline\\s+mode'), 'modo sin conexión'],
-  [wordPattern('daily\\s+operating\\s+expenses?'), 'gastos diarios de operación'],
-  [wordPattern('daily\\s+expenses?'), 'gastos diarios'],
-  [wordPattern('operating\\s+costs?'), 'costos de operación'],
-  [wordPattern('vending\\s+machine'), 'máquina expendedora'],
-  [wordPattern('oak\\s+bistro\\s+tables?'), 'mesas bistró de roble'],
-  [wordPattern('bistro\\s+tables?'), 'mesas bistró'],
-  [wordPattern('store\\s+all\\s+in\\s+storage'), 'guardar todo en el almacén'],
-  [wordPattern('storage\\s+count'), 'conteo del almacén'],
-  [wordPattern('equipment\\s+count'), 'conteo de equipo'],
-  [wordPattern('unlocked\\s+items?'), 'artículos desbloqueados'],
-  [wordPattern('placed\\s+items?'), 'artículos colocados'],
-  [wordPattern('stored\\s+items?'), 'artículos en el almacén'],
-  [wordPattern('display\\s+capacity'), 'capacidad de la vitrina'],
-  [wordPattern('delivery\\s+orders?'), 'pedidos a domicilio'],
-  [wordPattern('rush\\s+hour'), 'hora pico'],
-  [wordPattern('daily\\s+streak'), 'racha diaria'],
-  [wordPattern('daily\\s+rewards?'), 'recompensas diarias'],
-  [wordPattern('closed\\s+state'), 'estado cerrado'],
-  [wordPattern('when\\s+closed'), 'cuando la panadería está cerrada'],
-  [wordPattern('blank\\s+canvas\\s+crash'), 'cierre inesperado con pantalla en blanco'],
-  [wordPattern('blank\\s+canvas'), 'pantalla en blanco'],
-  [wordPattern('blank\\s+screen'), 'pantalla en blanco'],
-  [wordPattern('black\\s+screen'), 'pantalla en negro'],
-  [wordPattern('frame\\s*rate'), 'fluidez gráfica'],
-  [wordPattern('memory\\s+leak'), 'consumo de memoria'],
-  [wordPattern('error\\s+handling'), 'estabilidad ante errores'],
-  [wordPattern('error\\s+boundary'), 'protección contra fallos'],
-  [wordPattern('runtime\\s+error'), 'error en ejecución'],
-  [wordPattern('syntax\\s+error'), 'error interno'],
-  [wordPattern('security\\s+rules?'), 'seguridad de los datos'],
-  [wordPattern('firestore\\s+rules?'), 'seguridad de los datos'],
-  [wordPattern('commit\\s+messages?'), 'mensajes de novedades'],
-  [wordPattern('on\\s+vercel\\s+deploy(?:ment)?s?'), 'en cada nueva actualización'],
-  [wordPattern('vercel\\s+deploy(?:ment)?s?'), 'cada nueva actualización'],
-  [wordPattern('auto[\\s-]?deploy(?:ment)?'), 'actualización automática'],
-  [wordPattern('postmessage'), 'comunicación interna'],
-  [wordPattern('local\\s*storage'), 'memoria del navegador'],
-  [wordPattern('instead\\s+of'), 'en lugar de'],
-  [wordPattern('so\\s+that'), 'para que'],
-  [wordPattern('make\\s+sure'), 'asegura que'],
-  [wordPattern('set\\s+up'), 'configuración de'],
-  [wordPattern('clean\\s+up'), 'limpieza de'],
-  [wordPattern('initial\\s+commit'), 'primera versión publicada de la panadería'],
-  [wordPattern('merge\\s+pull\\s+request'), 'integración de cambios'],
-  [wordPattern('merge\\s+branch'), 'integración de cambios'],
-];
+const INFER_FEATURE_RE = wordPattern(
+  'feat|feature|add|added|adding|implement|implemented|create|created|agrega|agregar|agreg[oó]|a[nñ]ade|a[nñ]adir|nueva\\s+funci[oó]n|nuevo\\s+bot[oó]n|implementa|implement[oó]',
+);
 
 /**
- * Verbos de acción iniciales típicos de commits en inglés -> encabezado natural en español.
+ * Reglas de clasificación interna.
+ * Se evalúan sobre una versión normalizada del commit (solo para detectar qué área cambió)
+ * y SIEMPRE producen frases limpias y directas para el jugador en español mexicano e inglés.
  */
-const LEADING_VERB_ES: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^(?:add|added|adding)\s+/i, 'Se agregó '],
-  [/^(?:fix|fixed|fixing|resolve|resolved)\s+/i, 'Se corrigió '],
-  [/^(?:update|updated|updating)\s+/i, 'Se actualizó '],
-  [/^(?:improve|improved|improving|enhance|enhanced)\s+/i, 'Se mejoró '],
-  [/^(?:remove|removed|removing|delete|deleted)\s+/i, 'Se eliminó '],
-  [/^(?:hide|hid|hidden|hiding)\s+/i, 'Se ocultó '],
-  [/^(?:show|showed|shown|showing|display)\s+/i, 'Se muestra '],
-  [/^(?:enable|enabled|enabling)\s+/i, 'Se activó '],
-  [/^(?:disable|disabled|disabling)\s+/i, 'Se desactivó '],
-  [/^(?:optimize|optimized|optimizing)\s+/i, 'Se optimizó '],
-  [/^(?:polish|polished|polishing)\s+/i, 'Se pulió '],
-  [/^(?:refactor|refactored|refactoring)\s+/i, 'Se optimizó internamente '],
-  [/^(?:migrate|migrated|migrating)\s+/i, 'Se migró '],
-  [/^(?:integrate|integrated|integrating|wire|wired|connect|connected)\s+/i, 'Se integró '],
-  [/^(?:implement|implemented|implementing|create|created|build|built)\s+/i, 'Se implementó '],
-  [/^(?:prevent|prevented|preventing|block|blocked)\s+/i, 'Se evitó '],
-  [/^(?:ensure|ensured|guarantee)\s+/i, 'Se aseguró '],
-  [/^(?:allow|allowed|allowing|support|supported)\s+/i, 'Ahora se permite '],
-  [/^(?:adjust|adjusted|tweak|tweaked|configure|configured)\s+/i, 'Se ajustó '],
-  [/^(?:sync|synced|syncing|synchronize|synchronized)\s+/i, 'Se sincronizó '],
-  [/^(?:save|saved|saving|store|stored|persist|persisted)\s+/i, 'Se guarda '],
-  [/^(?:load|loaded|loading|restore|restored)\s+/i, 'Se carga '],
-  [/^(?:format|formatted|formatting)\s+/i, 'Se dio formato a '],
-  [/^(?:translate|translated|translating)\s+/i, 'Se tradujo '],
-  [/^(?:protect|protected|preserve|preserved)\s+/i, 'Se protegió '],
-  [/^(?:replace|replaced)\s+/i, 'Se reemplazó '],
-  [/^(?:move|moved)\s+/i, 'Se movió '],
-  [/^(?:use|used|using)\s+/i, 'Ahora se usa '],
-  [/^(?:keep|kept)\s+/i, 'Se mantiene '],
+const CATEGORY_RULES: ReadonlyArray<CategoryRule> = [
+  {
+    id: 'modals_buttons',
+    pattern: wordPattern(
+      'modal|modals|popup|dialog|di[aá]logo|ventana|ventanas|button|buttons|bot[oó]n|botones|menu|men[uú]|panel|drawer|tab|tabs|pesta[nñ]a|pesta[nñ]as|whatsnew\\p{L}*|whats\\s+new|novedades|changelog|resumen|end\\s+of\\s+day|entendido|tooltip|badge|insignia|pause|pausa|settings|ajustes|configuraci[oó]n|guide|gu[ií]a|tutorial|backdrop|dismiss|close\\s+button|cerrar',
+    ),
+    textEs: 'Se mejoró cómo funcionan ciertos botones y ventanas.',
+    textEn: 'Improved how certain buttons and windows work.',
+  },
+  {
+    id: 'ui_visual',
+    pattern: wordPattern(
+      'ui|ux|hud|css|style|styles|estilo|estilos|tailwind|design|dise[nñ]o|apariencia|visual|visuales|layout|responsive|adaptable|theme|tema|color|colores|font|fuente|icon|icons|icono|iconos|animation|animations|animaci[oó]n|animaciones|camera|c[aá]mara|graphics|gr[aá]ficos|shadow|shadows|sombra|sombras|particle|particles|part[ií]cula|part[ií]culas|lighting|iluminaci[oó]n|3d|scene|escena|canvas|title\\s+screen|portada|compact|scale|escala|pantalla|pantallas|screen|screens|mobile\\s+view|desktop\\s+view',
+    ),
+    textEs: 'Se ajustó el diseño y la apariencia de las pantallas.',
+    textEn: 'Adjusted the design and appearance of screens.',
+  },
+  {
+    id: 'audio',
+    pattern: wordPattern(
+      'audio|sound|sounds|sonido|sonidos|sfx|music|m[uú]sica|mute|silencio|volume|volumen|chime|bell|campana|ambient|ambiente|track|synth|mp3|wav|ogg|efecto\\s+de\\s+audio|efectos\\s+de\\s+audio',
+    ),
+    textEs: 'Se hicieron cambios en los sonidos y efectos de audio.',
+    textEn: 'Updated sounds and audio effects.',
+  },
+  {
+    id: 'text_i18n',
+    pattern: wordPattern(
+      'i18n|translation|translations|traducci[oó]n|traducciones|traducir|idioma|idiomas|language|languages|lang|locale|spanish|espa[nñ]ol|english|ingl[eé]s|text|texts|texto|textos|copy|label|labels|etiqueta|etiquetas|wording|typo|ortograf[ií]a|redacci[oó]n',
+    ),
+    textEs: 'Se mejoraron los textos en pantalla.',
+    textEn: 'Improved on-screen text and language details.',
+  },
+  {
+    id: 'save_cloud',
+    pattern: wordPattern(
+      'save|saves|saved|saving|guardar|guardado|cloud|nube|sync|synced|syncing|synchronization|sincroniz\\p{L}*|firebase|firestore|auth|authentication|account|accounts|cuenta|cuentas|login|logout|sign\\s+in|sign\\s+out|google|backup|backups|respaldo|respaldos|local\\s+storage|profile|perfil|cross\\s+device|dispositivos|offline\\s+sync|internet\\s+connection',
+    ),
+    textEs: 'Se mejoró el guardado de tu progreso y la sincronización de tu cuenta.',
+    textEn: 'Improved progress saving and account sync.',
+  },
+  {
+    id: 'bakery_gameplay',
+    pattern: wordPattern(
+      'bakery|panader[ií]a|oven|ovens|horno|hornos|bake|hornear|bread|breads|pan|panes|pastry|pastries|reposter[ií]a|recipe|recipes|receta|recetas|flour|harina|money|cash|dinero|caja|price|prices|precio|precios|expense|expenses|gasto|gastos|profit|ganancia|balance|level|levels|nivel|niveles|upgrade|upgrades|inventory|inventario|almac[eé]n|warehouse|vending|expendedora|delivery|domicilio|mission|missions|misi[oó]n|misiones|reward|rewards|recompensa|recompensas|streak|racha|duel|duelo|rush\\s+hour|hora\\s+pico|closed\\s+state|economy|econom[ií]a|shop|tienda|order|orders|pedido|pedidos|gameplay|partida',
+    ),
+    textEs: 'Se ajustaron detalles de la panadería, las ventas y el progreso diario.',
+    textEn: 'Tuned bakery gameplay, sales, and daily progression.',
+  },
+  {
+    id: 'customers_staff',
+    pattern: wordPattern(
+      'customer|customers|cliente|clientes|npc|npcs|staff|personal|employee|employees|empleado|empleados|baker|bakers|panadero|panaderos|cashier|cajero|thief|ladr[oó]n|review|reviews|rese[nñ]a|rese[nñ]as|rating|calificaci[oó]n|queue|fila',
+    ),
+    textEs: 'Se mejoró cómo actúan los clientes y el personal de tu panadería.',
+    textEn: 'Improved customer and staff behavior in your bakery.',
+  },
+  {
+    id: 'decor_furniture',
+    pattern: wordPattern(
+      'furniture|mobiliario|table|tables|mesa|mesas|chair|chairs|silla|sillas|stool|stools|taburete|taburetes|counter|counters|mostrador|mostradores|vitrina|bench|banca|banco|terrace|terraza|terrazas|grass|pasto|railing|railings|barandal|barandales|sidewalk|banqueta|decor|decoraci[oó]n|bistro|bistr[oó]|catalog|cat[aá]logo|oak',
+    ),
+    textEs: 'Se ajustó el mobiliario y la decoración de tu panadería.',
+    textEn: 'Updated furniture and decoration in your bakery.',
+  },
+  {
+    id: 'performance',
+    pattern: wordPattern(
+      'perf|performance|rendimiento|fps|fluidez|smooth|smoother|lag|slow|lento|optimize|optimized|optimizaci[oó]n|optimizar|memory|memoria|speed|velocidad|carga\\s+r[aá]pida|fast|faster',
+    ),
+    textEs: 'Se mejoró la velocidad y fluidez del juego.',
+    textEn: 'Improved game speed and smoothness.',
+  },
+  {
+    id: 'general_fix',
+    pattern: wordPattern(
+      'crash|crashes|cierre\\s+inesperado|blank\\s+canvas|blank\\s+screen|black\\s+screen|pantalla\\s+en\\s+blanco|pantalla\\s+en\\s+negro|stability|estabilidad|crazygames|postmessage|iframe|sdk|pwa|freeze|congel\\p{L}*|stuck|compatibility|compatibilidad',
+    ),
+    textEs: 'Se corrigieron detalles para mejorar el funcionamiento del juego.',
+    textEn: 'Fixed details to keep the game running smoothly.',
+  },
 ];
+
+const FALLBACK_SUMMARY: Record<ChangeBadgeKind, { es: string; en: string }> = {
+  feature: {
+    es: 'Se agregaron novedades y mejoras para tu panadería.',
+    en: 'Added new updates and improvements for your bakery.',
+  },
+  fix: {
+    es: 'Se corrigieron detalles para mejorar el funcionamiento del juego.',
+    en: 'Fixed details to keep the game running smoothly.',
+  },
+  update: {
+    es: 'Se corrigieron detalles para mejorar el funcionamiento del juego.',
+    en: 'Made general adjustments to improve how the game runs.',
+  },
+};
+
+const MULTI_CHANGE_INTRO: Record<ChangeBadgeKind, { es: string; en: string }> = {
+  feature: {
+    es: 'Llegaron novedades a tu panadería en esta actualización:',
+    en: 'Fresh additions arrived for your bakery in this update:',
+  },
+  fix: {
+    es: 'Hicimos varios ajustes y correcciones en el juego:',
+    en: 'We made a few fixes and adjustments to the game:',
+  },
+  update: {
+    es: 'En esta actualización hicimos varios ajustes en tu panadería:',
+    en: 'We made a few improvements to your bakery in this update:',
+  },
+};
+
+const MAX_DISPLAYED_CATEGORIES = 4;
 
 /**
- * Términos técnicos que nunca deben quedar en inglés literal aunque el mensaje ya venga en español.
+ * Normaliza el texto técnico del commit únicamente para clasificación interna:
+ * preserva identificadores compuestos conocidos (postMessage, WhatsNewModal),
+ * separa camelCase/PascalCase y convierte rutas, guiones y extensiones en palabras simples.
  */
-const TECHNICAL_TERMS_ALWAYS_ES: ReadonlyArray<readonly [RegExp, string]> = [
-  [wordPattern('cloud\\s+sync(?:hronization)?'), 'sincronización en la nube'],
-  [wordPattern('cloud\\s+saves?'), 'guardado en la nube'],
-  [wordPattern('cloud'), 'nube'],
-  [wordPattern('synchronization'), 'sincronización'],
-  [wordPattern('sync(?:ing)?'), 'sincronización'],
-  [wordPattern('synced'), 'sincronizado'],
-  [wordPattern('saves'), 'guardados'],
-  [wordPattern('save'), 'guardado'],
-  [wordPattern('backups'), 'respaldos'],
-  [wordPattern('backup'), 'respaldo'],
-  [wordPattern('ui|ux|hud'), 'interfaz'],
-  [wordPattern('bugs'), 'errores'],
-  [wordPattern('bug'), 'error'],
-  [wordPattern('performance'), 'rendimiento'],
-  [wordPattern('responsive'), 'adaptable'],
-  [wordPattern('layout'), 'diseño'],
-  [wordPattern('modal'), 'ventana'],
-  [wordPattern('popup'), 'ventana emergente'],
-  [wordPattern('tooltip'), 'aviso'],
-  [wordPattern('offline'), 'sin conexión'],
-  [wordPattern('online'), 'en línea'],
-  [wordPattern('mobile'), 'celular'],
-  [wordPattern('desktop'), 'computadora'],
-  [wordPattern('login'), 'inicio de sesión'],
-  [wordPattern('logout'), 'cierre de sesión'],
-  [wordPattern('changelog'), 'novedades'],
-  [wordPattern('deploy(?:ment)?s?'), 'actualización'],
-  [wordPattern('builds?'), 'compilación'],
-  [wordPattern('commits?'), 'cambios'],
-  [wordPattern('crash(?:es)?'), 'cierre inesperado'],
-  [wordPattern('fallback'), 'respaldo'],
-  [wordPattern('storage|warehouse'), 'almacén'],
-  [wordPattern('ovens'), 'hornos'],
-  [wordPattern('oven'), 'horno'],
-  [wordPattern('levels'), 'niveles'],
-  [wordPattern('level'), 'nivel'],
-  [wordPattern('inventory'), 'inventario'],
-  [wordPattern('upgrades'), 'mejoras'],
-  [wordPattern('upgrade'), 'mejora'],
-  [wordPattern('settings'), 'ajustes'],
-  [wordPattern('features'), 'funciones'],
-  [wordPattern('feature'), 'función'],
-  [wordPattern('fix(?:es)?'), 'corrección'],
-  [wordPattern('refactor'), 'optimización interna'],
-  [wordPattern('firestore|firebase'), 'la nube'],
-  [wordPattern('vercel'), 'el servidor'],
-  [wordPattern('vite'), 'el sistema de compilación'],
-  [wordPattern('iframe'), 'marco del juego'],
-  [wordPattern('sdk'), 'integración del juego'],
-  [wordPattern('database'), 'base de datos'],
-  [wordPattern('backend'), 'servidor'],
-  [wordPattern('frontend'), 'interfaz'],
-  [wordPattern('timestamp'), 'fecha de guardado'],
-  [wordPattern('sha'), 'identificador'],
-  [wordPattern('fps'), 'fluidez'],
-  [wordPattern('lag'), 'lentitud'],
-  [wordPattern('delivery'), 'entregas a domicilio'],
-  [wordPattern('feedback'), 'respuesta visual'],
-  [wordPattern('preview'), 'vista previa'],
-  [wordPattern('canvas'), 'escena 3D'],
-];
-
-/**
- * Diccionario de vocabulario general del juego, verbos intermedios y conectores para textos en inglés.
- */
-const WORD_DICTIONARY_ES: ReadonlyArray<readonly [RegExp, string]> = [
-  // Verbos intermedios frecuentes tras "and / to / for"
-  [wordPattern('improve|enhance'), 'mejorar'],
-  [wordPattern('improved|enhanced'), 'mejorado'],
-  [wordPattern('add'), 'agregar'],
-  [wordPattern('added'), 'agregado'],
-  [wordPattern('update'), 'actualizar'],
-  [wordPattern('updated'), 'actualizado'],
-  [wordPattern('remove|delete'), 'eliminar'],
-  [wordPattern('removed|deleted'), 'eliminado'],
-  [wordPattern('hide'), 'ocultar'],
-  [wordPattern('hidden'), 'oculto'],
-  [wordPattern('show|display'), 'mostrar'],
-  [wordPattern('enable'), 'activar'],
-  [wordPattern('enabled'), 'activado'],
-  [wordPattern('disable'), 'desactivar'],
-  [wordPattern('disabled'), 'desactivado'],
-  [wordPattern('optimize'), 'optimizar'],
-  [wordPattern('optimized'), 'optimizado'],
-  [wordPattern('prevent|block'), 'evitar'],
-  [wordPattern('ensure'), 'asegurar'],
-  [wordPattern('allow'), 'permitir'],
-  [wordPattern('preserve|protect'), 'proteger'],
-  [wordPattern('restore'), 'restaurar'],
-  [wordPattern('load'), 'cargar'],
-  [wordPattern('store|persist'), 'guardar'],
-  [wordPattern('adjust|configure'), 'ajustar'],
-  [wordPattern('polish'), 'pulir'],
-  [wordPattern('translate'), 'traducir'],
-  [wordPattern('format'), 'formatear'],
-  [wordPattern('handle'), 'gestionar'],
-  [wordPattern('keep'), 'mantener'],
-  [wordPattern('use'), 'usar'],
-  // Vocabulario del juego y UI
-  [wordPattern('bakery'), 'panadería'],
-  [wordPattern('bakeries'), 'panaderías'],
-  [wordPattern('bread'), 'pan'],
-  [wordPattern('breads'), 'panes'],
-  [wordPattern('pastry'), 'repostería'],
-  [wordPattern('pastries'), 'piezas de repostería'],
-  [wordPattern('flour'), 'harina'],
-  [wordPattern('recipe'), 'receta'],
-  [wordPattern('recipes'), 'recetas'],
-  [wordPattern('customer'), 'cliente'],
-  [wordPattern('customers'), 'clientes'],
-  [wordPattern('staff'), 'personal'],
-  [wordPattern('employee'), 'empleado'],
-  [wordPattern('employees'), 'empleados'],
-  [wordPattern('baker'), 'panadero'],
-  [wordPattern('bakers'), 'panaderos'],
-  [wordPattern('cashier'), 'cajero'],
-  [wordPattern('money|cash'), 'dinero'],
-  [wordPattern('coins'), 'monedas'],
-  [wordPattern('tickets'), 'boletos'],
-  [wordPattern('equipment'), 'equipo'],
-  [wordPattern('item'), 'artículo'],
-  [wordPattern('items'), 'artículos'],
-  [wordPattern('furniture'), 'mobiliario'],
-  [wordPattern('table'), 'mesa'],
-  [wordPattern('tables'), 'mesas'],
-  [wordPattern('chair'), 'silla'],
-  [wordPattern('chairs'), 'sillas'],
-  [wordPattern('stool'), 'taburete'],
-  [wordPattern('stools'), 'taburetes'],
-  [wordPattern('counter'), 'mostrador'],
-  [wordPattern('counters'), 'mostradores'],
-  [wordPattern('bench'), 'banco'],
-  [wordPattern('terrace'), 'terraza'],
-  [wordPattern('terraces'), 'terrazas'],
-  [wordPattern('grass'), 'pasto'],
-  [wordPattern('railing'), 'barandal'],
-  [wordPattern('railings'), 'barandales'],
-  [wordPattern('sidewalk'), 'banqueta'],
-  [wordPattern('camera'), 'cámara'],
-  [wordPattern('shop'), 'tienda'],
-  [wordPattern('city'), 'ciudad'],
-  [wordPattern('cities'), 'ciudades'],
-  [wordPattern('world'), 'mundo'],
-  [wordPattern('mission'), 'misión'],
-  [wordPattern('missions'), 'misiones'],
-  [wordPattern('reward'), 'recompensa'],
-  [wordPattern('rewards'), 'recompensas'],
-  [wordPattern('duel'), 'duelo'],
-  [wordPattern('review'), 'reseña'],
-  [wordPattern('reviews'), 'reseñas'],
-  [wordPattern('rating'), 'calificación'],
-  [wordPattern('popularity'), 'popularidad'],
-  [wordPattern('cleanliness'), 'limpieza'],
-  [wordPattern('thief'), 'ladrón'],
-  [wordPattern('speed'), 'velocidad'],
-  [wordPattern('capacity'), 'capacidad'],
-  [wordPattern('price'), 'precio'],
-  [wordPattern('prices'), 'precios'],
-  [wordPattern('sound'), 'sonido'],
-  [wordPattern('sounds'), 'sonidos'],
-  [wordPattern('music'), 'música'],
-  [wordPattern('graphics'), 'gráficos'],
-  [wordPattern('shadows'), 'sombras'],
-  [wordPattern('particles'), 'partículas'],
-  [wordPattern('guide'), 'guía'],
-  [wordPattern('pause'), 'pausa'],
-  [wordPattern('title'), 'portada'],
-  [wordPattern('menu'), 'menú'],
-  [wordPattern('account'), 'cuenta'],
-  [wordPattern('accounts'), 'cuentas'],
-  [wordPattern('profile'), 'perfil'],
-  [wordPattern('guest'), 'invitado'],
-  [wordPattern('progress'), 'progreso'],
-  [wordPattern('device'), 'dispositivo'],
-  [wordPattern('devices'), 'dispositivos'],
-  [wordPattern('phone'), 'celular'],
-  [wordPattern('laptop'), 'computadora'],
-  [wordPattern('browser'), 'navegador'],
-  [wordPattern('screen'), 'pantalla'],
-  [wordPattern('screens'), 'pantallas'],
-  [wordPattern('button'), 'botón'],
-  [wordPattern('buttons'), 'botones'],
-  [wordPattern('tab'), 'pestaña'],
-  [wordPattern('tabs'), 'pestañas'],
-  [wordPattern('badge'), 'insignia'],
-  [wordPattern('label'), 'etiqueta'],
-  [wordPattern('icon'), 'icono'],
-  [wordPattern('icons'), 'iconos'],
-  [wordPattern('interface'), 'interfaz'],
-  [wordPattern('issue'), 'problema'],
-  [wordPattern('issues'), 'problemas'],
-  [wordPattern('errors'), 'errores'],
-  [wordPattern('automatic'), 'automática'],
-  [wordPattern('automatically'), 'automáticamente'],
-  [wordPattern('manual'), 'manual'],
-  [wordPattern('manually'), 'manualmente'],
-  [wordPattern('message'), 'mensaje'],
-  [wordPattern('messages'), 'mensajes'],
-  [wordPattern('text'), 'texto'],
-  [wordPattern('updates'), 'actualizaciones'],
-  [wordPattern('change'), 'cambio'],
-  [wordPattern('changes'), 'cambios'],
-  [wordPattern('improvement'), 'mejora'],
-  [wordPattern('improvements'), 'mejoras'],
-  [wordPattern('version'), 'versión'],
-  [wordPattern('versions'), 'versiones'],
-  [wordPattern('data'), 'datos'],
-  [wordPattern('state'), 'estado'],
-  [wordPattern('limit'), 'límite'],
-  [wordPattern('count'), 'conteo'],
-  [wordPattern('list'), 'lista'],
-  [wordPattern('history'), 'historial'],
-  [wordPattern('support'), 'soporte'],
-  [wordPattern('gameplay'), 'partida'],
-  [wordPattern('game'), 'juego'],
-  [wordPattern('player'), 'jugador'],
-  [wordPattern('players'), 'jugadores'],
-  [wordPattern('user'), 'usuario'],
-  [wordPattern('users'), 'usuarios'],
-  [wordPattern('new'), 'nuevo'],
-  [wordPattern('old|previous'), 'anterior'],
-  [wordPattern('current'), 'actual'],
-  [wordPattern('latest'), 'más reciente'],
-  [wordPattern('existing'), 'existente'],
-  [wordPattern('fresh'), 'nuevo'],
-  [wordPattern('clean'), 'limpio'],
-  [wordPattern('smooth'), 'fluido'],
-  [wordPattern('smoother'), 'más fluido'],
-  [wordPattern('fast'), 'rápido'],
-  [wordPattern('faster'), 'más rápido'],
-  [wordPattern('better'), 'mejor'],
-  [wordPattern('missing'), 'faltante'],
-  [wordPattern('broken'), 'dañado'],
-  [wordPattern('invalid'), 'inválido'],
-  [wordPattern('duplicate'), 'duplicado'],
-  [wordPattern('empty'), 'vacío'],
-  [wordPattern('open'), 'abierta'],
-  [wordPattern('closed'), 'cerrada'],
-  [wordPattern('properly|cleanly|correctly'), 'correctamente'],
-  [wordPattern('safely'), 'de forma segura'],
-  [wordPattern('directly'), 'directamente'],
-  [wordPattern('always'), 'siempre'],
-  [wordPattern('never'), 'nunca'],
-  [wordPattern('now'), 'ahora'],
-  [wordPattern('also'), 'también'],
-  [wordPattern('only'), 'solo'],
-  [wordPattern('all'), 'todos'],
-  [wordPattern('each|every'), 'cada'],
-  [wordPattern('more'), 'más'],
-  [wordPattern('less'), 'menos'],
-  [wordPattern('without'), 'sin'],
-  [wordPattern('with'), 'con'],
-  [wordPattern('between'), 'entre'],
-  [wordPattern('across'), 'en'],
-  [wordPattern('from'), 'desde'],
-  [wordPattern('for'), 'para'],
-  [wordPattern('when'), 'cuando'],
-  [wordPattern('while'), 'mientras'],
-  [wordPattern('after'), 'después de'],
-  [wordPattern('before'), 'antes de'],
-  [wordPattern('during'), 'durante'],
-  [wordPattern('until'), 'hasta'],
-  [wordPattern('into|in|on|at'), 'en'],
-  [wordPattern('of'), 'de'],
-  [wordPattern('by'), 'por'],
-  [wordPattern('about'), 'sobre'],
-  [wordPattern('to'), 'a'],
-  [wordPattern('and'), 'y'],
-  [wordPattern('or'), 'o'],
-  [wordPattern('your'), 'tu'],
-  [wordPattern('the'), 'el'],
-  [wordPattern('an|a'), 'un'],
-  [wordPattern('not'), 'no'],
-  [wordPattern('files?'), 'archivos'],
-  [wordPattern('code(?:base)?'), 'sistema'],
-  [wordPattern('script'), 'proceso interno'],
-  [wordPattern('config(?:uration)?'), 'configuración'],
-  [wordPattern('env(?:ironment)?'), 'entorno'],
-  [wordPattern('variables?'), 'ajustes'],
-];
-
-function capitalizeFirstLetter(input: string): string {
-  if (!input) return '';
-  return input.replace(/^[¡¿"'(\[]*\p{L}/u, (seg) => {
-    const lastIdx = seg.length - 1;
-    return seg.slice(0, lastIdx) + seg.charAt(lastIdx).toLocaleUpperCase();
-  });
-}
-
-function isLikelyEnglishText(text: string): boolean {
-  if (!text) return false;
-  const englishMatches = text.match(ENGLISH_HINT_RE) ?? [];
-  const spanishMatches = text.match(SPANISH_HINT_RE) ?? [];
-  if (englishMatches.length === 0) return false;
-  if (spanishMatches.length === 0) return true;
-  return englishMatches.length > spanishMatches.length;
-}
-
-function polishSpanishGrammar(text: string): string {
-  let out = text
-    // Quitar extensiones o nombres técnicos de archivo crudos que puedan venir en el commit
-    .replace(/(?<![\p{L}\p{N}_])[\w-]+\.(?:tsx|ts|jsx|js|json|css|html|mjs|rules)(?![\p{L}\p{N}_])/giu, '')
-    // Contracciones naturales del español
-    .replace(wordPattern('de\\s+el'), 'del')
-    .replace(wordPattern('a\\s+el'), 'al')
-    // Concordancia básica de género con sustantivos frecuentes
-    .replace(
-      /(?<![\p{L}\p{N}_])el\s+(panadería|interfaz|nube|ventana|pantalla|actualización|sincronización|mejora|corrección|cuenta|tienda|mesa|silla|terraza|banqueta|cámara|máquina|lista|función|conexión|experiencia|velocidad|capacidad|música|guía|portada|pausa|calificación|popularidad|limpieza|racha|versión|compilación|configuración|protección|estabilidad|optimización|integración|seguridad|base de datos|memoria|vista|etiqueta|insignia|pestaña)(?![\p{L}\p{N}_])/giu,
-      'la $1',
-    )
-    .replace(
-      /(?<![\p{L}\p{N}_])un\s+(panadería|interfaz|nube|ventana|pantalla|actualización|sincronización|mejora|corrección|cuenta|tienda|mesa|silla|terraza|banqueta|cámara|máquina|lista|función|conexión|experiencia|velocidad|capacidad|música|guía|portada|pausa|calificación|popularidad|limpieza|racha|versión|compilación|configuración|protección|estabilidad|optimización|integración|seguridad|vista|etiqueta|insignia|pestaña|nueva)(?![\p{L}\p{N}_])/giu,
-      'una $1',
-    )
-    .replace(
-      /(?<![\p{L}\p{N}_])el\s+(clientes|hornos|panes|empleados|panaderos|dispositivos|errores|cambios|ajustes|artículos|niveles|guardados|respaldos|sonidos|gráficos|botones|iconos|mensajes|datos|problemas|jugadores|usuarios|precios|boletos|pedidos|gastos|costos|taburetes|mostradores|barandales)(?![\p{L}\p{N}_])/giu,
-      'los $1',
-    )
-    .replace(
-      /(?<![\p{L}\p{N}_])el\s+(mejoras|mesas|sillas|terrazas|novedades|pantallas|pestañas|funciones|actualizaciones|versiones|recompensas|misiones|recetas|reseñas|monedas|cuentas|ciudades|sombras|partículas|entregas)(?![\p{L}\p{N}_])/giu,
-      'las $1',
-    )
-    .replace(
-      /(?<![\p{L}\p{N}_])nuevo\s+(función|actualización|mejora|ventana|pantalla|receta|terraza|mesa|interfaz|sincronización|versión|compilación)(?![\p{L}\p{N}_])/giu,
-      'nueva $1',
-    )
-    .replace(
-      /(?<![\p{L}\p{N}_])automática\s+(guardado|respaldo|progreso|horno|ajuste|cambio)(?![\p{L}\p{N}_])/giu,
-      'automático $1',
-    )
-    .replace(/(?<![\p{L}\p{N}_])Se\s+agregó\s+el\s+sincronización(?![\p{L}\p{N}_])/giu, 'Se agregó la sincronización')
-    .replace(/(?<![\p{L}\p{N}_])Se\s+corrigió\s+el\s+error(?![\p{L}\p{N}_])/giu, 'Se corrigió un error')
-    .replace(/(?<![\p{L}\p{N}_])(de|en|la|el|los|las|un|una|y|para|con)\s+\1(?![\p{L}\p{N}_])/giu, '$1')
-    .replace(/\s+([.,;:!?])/g, '$1')
-    .replace(/\(\s*\)/g, '')
+function normalizeCommitForClassification(text: string): string {
+  return text
+    .replace(/postMessage/gi, ' postmessage ')
+    .replace(/whatsNewModal/gi, ' whatsnewmodal ')
+    .replace(/whatsNew/gi, ' whatsnew ')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/[/\\._\-:;()[\]{}'"`]+/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim();
-
-  out = out.replace(/^[,;:\-–—\s]+/, '').trim();
-  return capitalizeFirstLetter(out);
+    .trim()
+    .toLowerCase();
 }
 
-/**
- * Traduce y adapta automáticamente un mensaje técnico o en inglés a un español natural
- * y amigable para los jugadores de Miga Mía, evitando que queden palabras técnicas en inglés.
- */
-export function translateCommitLineToSpanish(cleanText: string): string {
-  if (!cleanText) return '';
-
-  let result = cleanText;
-  const englishDetected = isLikelyEnglishText(result);
-
-  if (englishDetected) {
-    // 1. Verbo inicial del commit en inglés
-    for (const [pattern, replacement] of LEADING_VERB_ES) {
-      if (pattern.test(result)) {
-        result = result.replace(pattern, replacement);
-        break;
-      }
-    }
-
-    // 2. Frases completas y expresiones compuestas
-    for (const [pattern, replacement] of PHRASE_DICTIONARY_ES) {
-      result = result.replace(pattern, replacement);
-    }
-
-    // 3. Vocabulario técnico y del juego (sin romper letras acentuadas ya insertadas)
-    for (const [pattern, replacement] of TECHNICAL_TERMS_ALWAYS_ES) {
-      result = result.replace(pattern, replacement);
-    }
-    for (const [pattern, replacement] of WORD_DICTIONARY_ES) {
-      result = result.replace(pattern, replacement);
-    }
-  } else {
-    // Si ya viene en español (o mezclado), traducir frases compuestas y términos técnicos en inglés
-    for (const [pattern, replacement] of PHRASE_DICTIONARY_ES) {
-      result = result.replace(pattern, replacement);
-    }
-    for (const [pattern, replacement] of TECHNICAL_TERMS_ALWAYS_ES) {
-      result = result.replace(pattern, replacement);
-    }
-  }
-
-  return polishSpanishGrammar(result);
-}
-
-function resolveBadgeMetadata(rawType: string | null): {
+function resolveBadgeMetadata(
+  rawType: string | null,
+  normalizedSignal: string,
+): {
   badgeKind: ChangeBadgeKind;
   badgeLabelEs: string;
   badgeLabelEn: string;
 } {
-  const normalized = (rawType ?? '').toLowerCase();
-  if (normalized === 'feat') {
+  const normalizedType = (rawType ?? '').toLowerCase();
+
+  let badgeKind: ChangeBadgeKind = 'update';
+  if (normalizedType === 'feat') {
+    badgeKind = 'feature';
+  } else if (normalizedType === 'fix') {
+    badgeKind = 'fix';
+  } else if (!normalizedType && normalizedSignal) {
+    if (INFER_FIX_RE.test(normalizedSignal)) {
+      badgeKind = 'fix';
+    } else if (
+      !INFER_UPDATE_PREFIX_RE.test(normalizedSignal) &&
+      INFER_FEATURE_RE.test(normalizedSignal)
+    ) {
+      badgeKind = 'feature';
+    }
+  }
+
+  if (badgeKind === 'feature') {
     return {
       badgeKind: 'feature',
       badgeLabelEs: 'Nueva función',
       badgeLabelEn: 'New feature',
     };
   }
-  if (normalized === 'fix') {
+  if (badgeKind === 'fix') {
     return {
       badgeKind: 'fix',
       badgeLabelEs: 'Mejora y corrección',
@@ -648,91 +285,112 @@ function resolveBadgeMetadata(rawType: string | null): {
   };
 }
 
-function cleanAndCapitalizeCommitLine(rawLine: string): {
-  detectedType: string | null;
-  text: string;
-} {
-  let working = rawLine
-    .trim()
-    .replace(/^[-*•·]\s+/, '')
-    .replace(/^\d+[.)]\s+/, '')
-    .trim();
-
-  let detectedType: string | null = null;
-  const match = CONVENTIONAL_PREFIX_RE.exec(working);
-  if (match) {
-    detectedType = match[1].toLowerCase();
-    working = working.slice(match[0].length);
-  }
-
-  working = working
-    .replace(/_+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  return {
-    detectedType,
-    text: capitalizeFirstLetter(working),
-  };
-}
-
 /**
- * Formatea un mensaje de commit técnico para mostrarlo de forma amigable al jugador:
- * - Elimina prefijos de Conventional Commits (con o sin alcance).
- * - Limpia guiones bajos y espacios extra, y capitaliza la primera letra.
- * - Detecta texto en inglés y lo traduce/adapta automáticamente a español natural para el jugador.
- * - Devuelve la etiqueta amigable según el tipo de cambio sin exponer palabras técnicas.
+ * Clasifica un mensaje de commit y devuelve un resumen breve, claro y 100% libre de
+ * texto técnico, nombres de archivo, rutas o palabras mezcladas en inglés/español.
  */
 export function formatCommitMessage(rawMessage: string): FormattedCommitUpdate {
-  if (!rawMessage || !rawMessage.trim()) {
+  const trimmed = (rawMessage ?? '').trim();
+  if (!trimmed) {
+    const badge = resolveBadgeMetadata(null, '');
     return {
-      ...resolveBadgeMetadata(null),
-      summary: null,
-      summaryEs: null,
-      summaryEn: null,
+      ...badge,
+      categories: ['general_fix'],
+      summary: FALLBACK_SUMMARY.update.es,
+      summaryEs: FALLBACK_SUMMARY.update.es,
+      summaryEn: FALLBACK_SUMMARY.update.en,
       details: [],
     };
   }
 
-  const lines = rawMessage
+  const lines = trimmed
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !/^co-authored-by:/i.test(line));
+    .filter((line) => line.length > 0 && !COMMIT_TRAILER_RE.test(line));
 
   if (lines.length === 0) {
+    const badge = resolveBadgeMetadata(null, '');
     return {
-      ...resolveBadgeMetadata(null),
-      summary: null,
-      summaryEs: null,
-      summaryEn: null,
+      ...badge,
+      categories: ['general_fix'],
+      summary: FALLBACK_SUMMARY.update.es,
+      summaryEs: FALLBACK_SUMMARY.update.es,
+      summaryEn: FALLBACK_SUMMARY.update.en,
       details: [],
     };
   }
 
-  const firstLine = cleanAndCapitalizeCommitLine(lines[0]);
-  const badge = resolveBadgeMetadata(firstLine.detectedType);
-  const summaryEn = firstLine.text || null;
-  const summaryEs = summaryEn ? translateCommitLineToSpanish(summaryEn) || summaryEn : null;
+  let detectedType: string | null = null;
+  let detectedScope = '';
+  const cleanedLines = lines.map((line, index) => {
+    const match = CONVENTIONAL_PREFIX_RE.exec(line);
+    if (match) {
+      if (index === 0) {
+        detectedType = match[1].toLowerCase();
+        detectedScope = (match[2] ?? '').trim();
+      }
+      return `${match[2] ?? ''} ${line.slice(match[0].length)}`.trim();
+    }
+    return line;
+  });
 
-  const details = lines
-    .slice(1)
-    .map((line) => cleanAndCapitalizeCommitLine(line).text)
-    .filter((text) => text.length > 0)
-    .map((textEn, index) => {
-      const textEs = translateCommitLineToSpanish(textEn) || textEn;
-      return {
-        id: `build-change-${index}`,
-        text: textEs,
-        textEs,
-        textEn,
-      };
-    });
+  const combinedForInference = normalizeCommitForClassification(
+    [detectedScope, ...cleanedLines].filter(Boolean).join(' '),
+  );
+  const badge = resolveBadgeMetadata(detectedType, combinedForInference);
+
+  const matchedRules = CATEGORY_RULES.filter((rule) =>
+    rule.pattern.test(combinedForInference),
+  );
+
+  // Si hubo categorías específicas (audio, pantallas, textos, etc.) además de general_fix,
+  // priorizamos los cambios concretos y evitamos duplicar con el comodín genérico cuando ya hay 3+.
+  const filteredRules =
+    matchedRules.length > 1 && matchedRules.some((r) => r.id !== 'general_fix')
+      ? matchedRules.filter((r) => r.id !== 'general_fix')
+      : matchedRules;
+
+  const selectedRules = filteredRules.slice(0, MAX_DISPLAYED_CATEGORIES);
+
+  if (selectedRules.length === 0) {
+    const fallback = FALLBACK_SUMMARY[badge.badgeKind];
+    return {
+      ...badge,
+      categories: ['general_fix'],
+      summary: fallback.es,
+      summaryEs: fallback.es,
+      summaryEn: fallback.en,
+      details: [],
+    };
+  }
+
+  if (selectedRules.length === 1) {
+    const single = selectedRules[0];
+    return {
+      ...badge,
+      categories: [single.id],
+      summary: single.textEs,
+      summaryEs: single.textEs,
+      summaryEn: single.textEn,
+      details: [],
+    };
+  }
+
+  const intro = MULTI_CHANGE_INTRO[badge.badgeKind];
+  const details: BuildChangeLine[] = selectedRules.map((rule, index) => ({
+    id: `build-change-${index}-${rule.id}`,
+    category: rule.id,
+    text: rule.textEs,
+    textEs: rule.textEs,
+    textEn: rule.textEn,
+  }));
 
   return {
     ...badge,
-    summary: summaryEs,
-    summaryEs,
-    summaryEn,
+    categories: selectedRules.map((rule) => rule.id),
+    summary: intro.es,
+    summaryEs: intro.es,
+    summaryEn: intro.en,
     details,
   };
 }
@@ -757,11 +415,7 @@ export const LATEST_GAME_CHANGELOG: GameChangelogRelease = {
   badgeLabelEn: parsedCommit.badgeLabelEn,
   headlineEs: 'Novedades en Miga Mía',
   headlineEn: "What's New in Miga Mía",
-  summaryEs:
-    parsedCommit.summaryEs ??
-    'Se ha publicado una nueva actualización de Miga Mía con mejoras recientes y ajustes de estabilidad.',
-  summaryEn:
-    parsedCommit.summaryEn ??
-    'A new update of Miga Mía has been deployed with recent improvements and stability fixes.',
+  summaryEs: parsedCommit.summaryEs,
+  summaryEn: parsedCommit.summaryEn,
   changes: parsedCommit.details,
 };
