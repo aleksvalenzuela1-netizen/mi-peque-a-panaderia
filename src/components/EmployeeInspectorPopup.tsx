@@ -2,25 +2,22 @@ import React from 'react';
 import { ArrowUpCircle, X } from 'lucide-react';
 import {
   BakeryCoinIcon,
-  CashierBellIcon,
-  ChefToqueIcon,
   GoldenCrumbIcon,
 } from './BakeryIcons';
 import {
   BAKER_UNIFORM_STYLES,
   BakerUniformStyleId,
-  getBakerGoldenChancePct,
   getBakerSecondsPerBread,
-  getBakerTrayExtraBreads,
-  getCashierQueuePatienceBonusPct,
+  getBaristaBrewSeconds,
   getCashierServeSeconds,
-  getCashierTipBonusPct,
+  getPrincipalSkillPointsInfo,
   getPrincipalSkillUpgradeCost,
   MAX_PRINCIPAL_SKILL_LEVEL,
   PrincipalBakerId,
 } from '../data/expansionV11';
 import { useLanguage } from '../i18n/LanguageContext';
 import { BakerySnapshot } from '../types/bakery';
+import { StaffRoleIllustration } from './CatalogIllustrations';
 
 interface EmployeeInspectorPopupProps {
   employeeId: PrincipalBakerId;
@@ -47,17 +44,28 @@ export const EmployeeInspectorPopup: React.FC<EmployeeInspectorPopupProps> = ({
   if (!profile) return null;
 
   const isBaker = employeeId === 'master_baker';
+  const isBarista = employeeId === 'master_barista';
   const title = isBaker
     ? lang === 'en'
       ? 'Oven Baker (3D)'
       : 'Panadero de Hornos (3D)'
-    : lang === 'en'
-      ? 'Cashier / Receptionist (3D)'
-      : 'Cajero / Recepcionista (3D)';
+    : isBarista
+      ? lang === 'en'
+        ? 'Coffee Barista (3D)'
+        : 'Barista de Cafetería (3D)'
+      : lang === 'en'
+        ? 'Cashier / Receptionist (3D)'
+        : 'Cajero / Recepcionista (3D)';
+
+  const spPts = getPrincipalSkillPointsInfo(employeeId, 'speedLevel', profile.speedLevel);
+  const crPts = getPrincipalSkillPointsInfo(employeeId, 'carryLevel', profile.carryLevel);
+  const chPts = getPrincipalSkillPointsInfo(employeeId, 'charismaLevel', profile.charismaLevel);
 
   const liveSummary = isBaker
-    ? `${getBakerSecondsPerBread(profile.speedLevel).toFixed(2)}s/${lang === 'en' ? 'loaf' : 'pan'} · +${getBakerTrayExtraBreads(profile.carryLevel)} ${lang === 'en' ? 'tray' : 'charola'} · ${getBakerGoldenChancePct(profile.charismaLevel)}% ${lang === 'en' ? 'gold' : 'oro'}`
-    : `${getCashierServeSeconds(profile.speedLevel).toFixed(2)}s/${lang === 'en' ? 'guest' : 'cliente'} · +${getCashierTipBonusPct(profile.charismaLevel)}% ${lang === 'en' ? 'tips' : 'propinas'} · +${getCashierQueuePatienceBonusPct(profile.carryLevel)}% ${lang === 'en' ? 'queue' : 'fila'}`;
+    ? `${getBakerSecondsPerBread(profile.speedLevel).toFixed(2)}s/${lang === 'en' ? 'loaf' : 'pan'} · +${crPts.currentPts} pts ${lang === 'en' ? 'Capacity' : 'Capacidad'} · +${chPts.currentPts} pts ${lang === 'en' ? 'Quality' : 'Calidad'}`
+    : isBarista
+      ? `${getBaristaBrewSeconds(profile.speedLevel).toFixed(2)}s/${lang === 'en' ? 'coffee' : 'café'} · +${crPts.currentPts} pts Ticket · +${chPts.currentPts} pts ${lang === 'en' ? 'Tips' : 'Propinas'}`
+      : `${getCashierServeSeconds(profile.speedLevel).toFixed(2)}s/${lang === 'en' ? 'guest' : 'cliente'} · +${chPts.currentPts} pts ${lang === 'en' ? 'Tips' : 'Propinas'} · +${crPts.currentPts} pts ${lang === 'en' ? 'Patience' : 'Paciencia'}`;
 
   const skillRows: Array<{
     key: 'speedLevel' | 'carryLevel' | 'charismaLevel';
@@ -65,91 +73,116 @@ export const EmployeeInspectorPopup: React.FC<EmployeeInspectorPopupProps> = ({
     labelEn: string;
     descEs: string;
     descEn: string;
-    effectValue: string;
   }> = isBaker
     ? [
         {
           key: 'speedLevel',
           labelEs: 'Velocidad de Horneado',
           labelEn: 'Baking Speed',
-          descEs: '1.50s → 0.62s por pan (escala con 2x/3x)',
-          descEn: '1.50s → 0.62s per loaf (scales with 2x/3x)',
-          effectValue: `${getBakerSecondsPerBread(profile.speedLevel).toFixed(2)}s`,
+          descEs: 'Hornea cada tanda más rápido (1.50s → 0.62s/pan)',
+          descEn: 'Bakes each batch faster (1.50s → 0.62s/loaf)',
         },
         {
           key: 'carryLevel',
           labelEs: 'Capacidad de Charola',
           labelEn: 'Tray Capacity',
-          descEs: '+1 (Nv.2–5) o +2 (Nv.6+) panes extra por tanda',
-          descEn: '+1 (Lv.2–5) or +2 (Lv.6+) extra loaves/batch',
-          effectValue: `+${getBakerTrayExtraBreads(profile.carryLevel)}`,
+          descEs: 'Suma panes extra por tanda horneada',
+          descEn: 'Adds extra loaves per baked batch',
         },
         {
           key: 'charismaLevel',
           labelEs: 'Maestro Artesano',
           labelEn: 'Master Artisan',
-          descEs: 'Probabilidad de Pan Dorado (+50% valor)',
-          descEn: 'Golden Bread chance (+50% sale value)',
-          effectValue: `${getBakerGoldenChancePct(profile.charismaLevel)}%`,
+          descEs: 'Aumenta puntos de Pan Dorado (+50% valor)',
+          descEn: 'Increases Golden Bread points (+50% value)',
         },
       ]
-    : [
-        {
-          key: 'speedLevel',
-          labelEs: 'Velocidad de Cobro',
-          labelEn: 'Checkout Speed',
-          descEs: '1.50s → 0.62s por cliente (escala con 2x/3x)',
-          descEn: '1.50s → 0.62s per guest (scales with 2x/3x)',
-          effectValue: `${getCashierServeSeconds(profile.speedLevel).toFixed(2)}s`,
-        },
-        {
-          key: 'charismaLevel',
-          labelEs: 'Carisma / Propinas',
-          labelEn: 'Charisma / Tips',
-          descEs: 'Aumenta la propina extra en cada cobro',
-          descEn: 'Increases extra tip % per checkout',
-          effectValue: `+${getCashierTipBonusPct(profile.charismaLevel)}%`,
-        },
-        {
-          key: 'carryLevel',
-          labelEs: 'Eficiencia de Fila',
-          labelEn: 'Queue Efficiency',
-          descEs: 'Aumenta paciencia de clientes esperando',
-          descEn: 'Boosts waiting customer patience',
-          effectValue: `+${getCashierQueuePatienceBonusPct(profile.carryLevel)}%`,
-        },
-      ];
+    : isBarista
+      ? [
+          {
+            key: 'speedLevel',
+            labelEs: 'Extracción Espresso',
+            labelEn: 'Espresso Extraction',
+            descEs: 'Prepara café más rápido en la estación',
+            descEn: 'Brews specialty coffee faster at the station',
+          },
+          {
+            key: 'carryLevel',
+            labelEs: 'Ticket de Cafetería',
+            labelEn: 'Coffee Ticket Boost',
+            descEs: 'Aumenta el valor de venta de cada café servido',
+            descEn: 'Increases sale value of every coffee served',
+          },
+          {
+            key: 'charismaLevel',
+            labelEs: 'Arte Latte y Propinas',
+            labelEn: 'Latte Art & Tips',
+            descEs: 'Suma puntos de satisfacción y propinas de café',
+            descEn: 'Adds satisfaction points and coffee tips',
+          },
+        ]
+      : [
+          {
+            key: 'speedLevel',
+            labelEs: 'Velocidad de Cobro',
+            labelEn: 'Checkout Speed',
+            descEs: 'Cobra más rápido en caja (1.50s → 0.62s/cliente)',
+            descEn: 'Faster checkout at register (1.50s → 0.62s/guest)',
+          },
+          {
+            key: 'charismaLevel',
+            labelEs: 'Carisma y Propinas',
+            labelEn: 'Charisma & Tips',
+            descEs: 'Aumenta los puntos de propina en cada cobro',
+            descEn: 'Increases tip points on every checkout',
+          },
+          {
+            key: 'carryLevel',
+            labelEs: 'Paciencia en Fila',
+            labelEn: 'Queue Patience',
+            descEs: 'Aumenta la paciencia de clientes esperando',
+            descEn: 'Boosts waiting customer patience points',
+          },
+        ];
 
   const totalLevel = profile.speedLevel + profile.carryLevel + profile.charismaLevel;
   const maxTotalLevel = MAX_PRINCIPAL_SKILL_LEVEL * 3;
   const taskLabel = isBaker
     ? snapshot.staffVisualState.bakerTask === 'baking'
       ? lang === 'en'
-        ? 'Baking in oven'
+        ? 'Baking'
         : 'Horneando'
       : snapshot.staffVisualState.bakerTask === 'restocking'
         ? lang === 'en'
-          ? 'Restocking display'
+          ? 'Restocking'
           : 'Abasteciendo'
-        : snapshot.staffVisualState.bakerTask === 'sitting'
+        : lang === 'en'
+          ? 'Standby'
+          : 'En espera'
+    : isBarista
+      ? snapshot.staffVisualState.baristaTask === 'brewing'
+        ? lang === 'en'
+          ? 'Brewing coffee'
+          : 'Preparando café'
+        : snapshot.staffVisualState.baristaTask === 'serving'
           ? lang === 'en'
-            ? 'Resting'
-            : 'Descansando'
+            ? 'Serving coffee'
+            : 'Sirviendo café'
           : lang === 'en'
-            ? 'Standby'
-            : 'En espera'
-    : snapshot.staffVisualState.cashierTask === 'counter'
-      ? lang === 'en'
-        ? 'At register'
-        : 'Cobrando'
-      : lang === 'en'
-        ? 'Standby'
-        : 'En espera';
+            ? 'At coffee bar'
+            : 'En cafetería'
+      : snapshot.staffVisualState.cashierTask === 'counter'
+        ? lang === 'en'
+          ? 'At register'
+          : 'Cobrando'
+        : lang === 'en'
+          ? 'Standby'
+          : 'En espera';
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 760;
-  const cardW = Math.min(296, vw - 20);
-  const cardH = Math.min(285, Math.max(180, vh - 114));
+  const cardW = Math.min(304, vw - 20);
+  const cardH = Math.min(290, Math.max(180, vh - 114));
 
   let left = Math.round((vw - cardW) / 2);
   let top = Math.round(vh - cardH - 64);
@@ -168,14 +201,10 @@ export const EmployeeInspectorPopup: React.FC<EmployeeInspectorPopupProps> = ({
       className="bakery-scroll pointer-events-auto fixed z-30 max-h-[calc(100dvh-96px)] overflow-y-auto rounded-2xl border-2 border-[#f4ba54] bg-[#4a200e] p-2.5 text-[#fff9ef] shadow-[0_12px_30px_rgba(24,8,2,0.58)]"
       style={{ left, top, width: cardW }}
     >
-      <div className="flex items-start justify-between gap-1.5">
+      <div className="flex items-start justify-between gap-2">
+        <StaffRoleIllustration role={employeeId} className="h-10 w-10 shrink-0 rounded-xl" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold text-[#ffd54f]">
-            {isBaker ? (
-              <ChefToqueIcon strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#fbbf24]" />
-            ) : (
-              <CashierBellIcon strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#60a5fa]" />
-            )}
             <span className="truncate">{title}</span>
             <span className="font-mono-tabular shrink-0 rounded bg-[#78350f] px-1 py-0.25 text-[9px] font-extrabold text-[#fef08a]">
               {lang === 'en' ? 'Lv.' : 'Nv.'} {totalLevel}/{maxTotalLevel}
@@ -199,20 +228,21 @@ export const EmployeeInspectorPopup: React.FC<EmployeeInspectorPopupProps> = ({
         </button>
       </div>
 
-      {/* 3 Mejoras individuales con monedas (Nv. 1..10) */}
+      {/* 3 Mejoras individuales con monedas y sistema claro de puntos (Nv. 1..10) */}
       <div className="mt-2 space-y-1.5">
         {skillRows.map((row) => {
           const lv = profile[row.key];
           const cost = getPrincipalSkillUpgradeCost(lv);
           const maxed = cost === null || lv >= MAX_PRINCIPAL_SKILL_LEVEL;
           const canBuy = !maxed && snapshot.money >= (cost ?? 0);
+          const ptsInfo = getPrincipalSkillPointsInfo(employeeId, row.key, lv);
           return (
             <div
               key={row.key}
               className="flex items-center justify-between gap-2 rounded-xl border border-[#f4ba54]/30 bg-[#361608]/80 px-2 py-1"
             >
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span className="truncate text-[10.5px] font-extrabold text-[#fef3c7]">
                     {lang === 'en' ? row.labelEn : row.labelEs}
                   </span>
@@ -220,11 +250,17 @@ export const EmployeeInspectorPopup: React.FC<EmployeeInspectorPopupProps> = ({
                     {lang === 'en' ? 'Lv' : 'Nv'}.{lv}/{MAX_PRINCIPAL_SKILL_LEVEL}
                   </span>
                   <span className="font-mono-tabular shrink-0 text-[9.5px] font-extrabold text-[#6ee7b7]">
-                    {row.effectValue}
+                    +{ptsInfo.currentPts} {lang === 'en' ? ptsInfo.unitEn : ptsInfo.unitEs}
                   </span>
                 </div>
                 <div className="truncate text-[9px] text-[#f6d9b3]/85">
-                  {lang === 'en' ? row.descEn : row.descEs}
+                  {ptsInfo.nextPts !== null
+                    ? lang === 'en'
+                      ? `Current: +${ptsInfo.currentPts} pts → Next: +${ptsInfo.nextPts} pts (+${ptsInfo.deltaPts} pts)`
+                      : `Actual: +${ptsInfo.currentPts} pts → Sig.: +${ptsInfo.nextPts} pts (+${ptsInfo.deltaPts} pts)`
+                    : lang === 'en'
+                      ? row.descEn
+                      : row.descEs}
                 </div>
               </div>
               <button
@@ -245,7 +281,9 @@ export const EmployeeInspectorPopup: React.FC<EmployeeInspectorPopupProps> = ({
                   <>
                     <ArrowUpCircle strokeWidth={2} className="h-3 w-3 shrink-0" />
                     <BakeryCoinIcon strokeWidth={2} className="h-3 w-3 shrink-0" />
-                    <span className="font-mono-tabular">${cost}</span>
+                    <span className="font-mono-tabular">
+                      ${cost} (+{ptsInfo.deltaPts} pts)
+                    </span>
                   </>
                 )}
               </button>

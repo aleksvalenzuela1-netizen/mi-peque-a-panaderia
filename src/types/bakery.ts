@@ -391,6 +391,8 @@ export interface PromoterSkinConfig {
   cost: number;
   trafficBonusPct: number;
   tipBonusPct: number;
+  trafficPts: number;
+  tipPts: number;
   accentHex: string;
 }
 
@@ -399,44 +401,52 @@ export const PROMOTER_SKINS_CATALOG: PromoterSkinConfig[] = [
     id: 'classic_flyer',
     nameEs: 'Promotor Clásico',
     nameEn: 'Classic Flyer',
-    descEs: 'Uniforme de calle con letrero de ofertas del día.',
-    descEn: 'Street uniform with daily specials sandwich board.',
+    descEs: 'Uniforme de calle con letrero de ofertas del día (+2 pts Popularidad · +2 pts Propinas).',
+    descEn: 'Street uniform with daily specials sandwich board (+2 Popularity pts · +2 Tips pts).',
     cost: 0,
-    trafficBonusPct: 0,
-    tipBonusPct: 0,
+    trafficBonusPct: 4,
+    tipBonusPct: 3,
+    trafficPts: 2,
+    tipPts: 2,
     accentHex: '#d97706',
   },
   {
     id: 'coffee_mascot',
     nameEs: 'Botarga Taza Café',
     nameEn: 'Coffee Cup Mascot',
-    descEs: 'Disfraz gigante de café humeante (+6% flujo · +4% propinas).',
-    descEn: 'Giant steaming coffee mascot suit (+6% traffic · +4% tips).',
+    descEs: 'Disfraz gigante de café humeante (+4 pts Popularidad · +3 pts Propinas).',
+    descEn: 'Giant steaming coffee mascot suit (+4 Popularity pts · +3 Tips pts).',
     cost: 280,
     trafficBonusPct: 6,
     tipBonusPct: 4,
+    trafficPts: 4,
+    tipPts: 3,
     accentHex: '#78350f',
   },
   {
     id: 'bread_mascot',
     nameEs: 'Botarga Bollo Dorado',
     nameEn: 'Golden Bread Mascot',
-    descEs: 'Botarga de bollo recién horneado (+10% flujo · +6% propinas).',
-    descEn: 'Fresh golden bread mascot suit (+10% traffic · +6% tips).',
+    descEs: 'Botarga de bollo recién horneado (+6 pts Popularidad · +4 pts Propinas).',
+    descEn: 'Fresh golden bread mascot suit (+6 Popularity pts · +4 Tips pts).',
     cost: 420,
     trafficBonusPct: 10,
     tipBonusPct: 6,
+    trafficPts: 6,
+    tipPts: 4,
     accentHex: '#f59e0b',
   },
   {
     id: 'seasonal_uniform',
     nameEs: 'Uniforme de Temporada',
     nameEn: 'Seasonal Parade Suit',
-    descEs: 'Traje festivo con banderines (+15% flujo · +10% propinas).',
-    descEn: 'Festive parade costume with banners (+15% traffic · +10% tips).',
+    descEs: 'Traje festivo con banderines (+8 pts Popularidad · +6 pts Propinas).',
+    descEn: 'Festive parade costume with banners (+8 Popularity pts · +6 Tips pts).',
     cost: 620,
     trafficBonusPct: 15,
     tipBonusPct: 10,
+    trafficPts: 8,
+    tipPts: 6,
     accentHex: '#e11d48',
   },
 ];
@@ -444,9 +454,11 @@ export const PROMOTER_SKINS_CATALOG: PromoterSkinConfig[] = [
 export const STAFF_HIRE_COSTS = {
   waiter: 120,
   baker: 240,
+  barista: 210,
   server: 185,
   cleaner: 160,
-  promoter: 850,
+  promoter: 680,
+  operator: 300,
   guard: 200,
 } as const;
 
@@ -465,6 +477,12 @@ export interface StaffVisualState {
   cashierBobPhase: number;
   cashierWalkPhase: number;
   cashierTask: 'idle' | 'counter' | 'delivering';
+  baristaActive: boolean;
+  baristaX: number;
+  baristaZ: number;
+  baristaRotY: number;
+  baristaTask: 'idle' | 'brewing' | 'serving';
+  baristaWalkPhase: number;
   serverActive: boolean;
   serverX: number;
   serverZ: number;
@@ -1433,7 +1451,8 @@ export function getMovableItemUpgradeCost(id: MovableObjectId, currentLevel: num
 
 export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
   statKind: MovableItemStatKind;
-  unitKind: 'percent' | 'point';
+  unitKind: 'point';
+  ptsPerLevel: number;
   perLevelEs: string;
   perLevelEn: string;
   shortStatEs: string;
@@ -1457,11 +1476,12 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
   ) {
     return {
       statKind: 'bake_speed',
-      unitKind: 'percent',
-      perLevelEs: '+0.8% Velocidad de horneado por nivel (hasta Niv. 25 · +20%)',
-      perLevelEn: '+0.8% Baking speed per level (up to Lv 25 · +20%)',
-      shortStatEs: 'Velocidad de horneado',
-      shortStatEn: 'Baking speed',
+      unitKind: 'point',
+      ptsPerLevel: 2,
+      perLevelEs: '+2 pts Velocidad por nivel (hasta Niv. 25 · +50 pts)',
+      perLevelEn: '+2 Speed pts per level (up to Lv 25 · +50 pts)',
+      shortStatEs: 'pts Velocidad',
+      shortStatEn: 'Speed pts',
     };
   }
   if (
@@ -1480,11 +1500,12 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
   ) {
     return {
       statKind: 'capacity',
-      unitKind: 'percent',
-      perLevelEs: '+0.8% Capacidad de vitrina/almacén por nivel (hasta Niv. 25 · +20%)',
-      perLevelEn: '+0.8% Display/storage capacity per level (up to Lv 25 · +20%)',
-      shortStatEs: 'Capacidad de stock',
-      shortStatEn: 'Stock capacity',
+      unitKind: 'point',
+      ptsPerLevel: 3,
+      perLevelEs: '+3 pts Capacidad por nivel (hasta Niv. 25 · +75 pts)',
+      perLevelEn: '+3 Capacity pts per level (up to Lv 25 · +75 pts)',
+      shortStatEs: 'pts Capacidad',
+      shortStatEn: 'Capacity pts',
     };
   }
   if (
@@ -1508,11 +1529,12 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
   ) {
     return {
       statKind: 'patience',
-      unitKind: 'percent',
-      perLevelEs: '+0.8% Paciencia de clientes por nivel (hasta Niv. 25 · +20%)',
-      perLevelEn: '+0.8% Customer patience per level (up to Lv 25 · +20%)',
-      shortStatEs: 'Paciencia clientes',
-      shortStatEn: 'Customer patience',
+      unitKind: 'point',
+      ptsPerLevel: 2,
+      perLevelEs: '+2 pts Paciencia por nivel (hasta Niv. 25 · +50 pts)',
+      perLevelEn: '+2 Patience pts per level (up to Lv 25 · +50 pts)',
+      shortStatEs: 'pts Paciencia',
+      shortStatEn: 'Patience pts',
     };
   }
   if (
@@ -1532,11 +1554,12 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
   ) {
     return {
       statKind: 'tips',
-      unitKind: 'percent',
-      perLevelEs: '+0.8% Propinas por nivel (hasta Niv. 25 · +20%)',
-      perLevelEn: '+0.8% Customer tips per level (up to Lv 25 · +20%)',
-      shortStatEs: 'Propinas',
-      shortStatEn: 'Customer tips',
+      unitKind: 'point',
+      ptsPerLevel: 3,
+      perLevelEs: '+3 pts Propinas/Carisma por nivel (hasta Niv. 25 · +75 pts)',
+      perLevelEn: '+3 Tips/Charisma pts per level (up to Lv 25 · +75 pts)',
+      shortStatEs: 'pts Propinas/Carisma',
+      shortStatEn: 'Tips/Charisma pts',
     };
   }
   if (
@@ -1561,20 +1584,50 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
   ) {
     return {
       statKind: 'traffic',
-      unitKind: 'percent',
-      perLevelEs: '+0.8% Flujo de clientes por nivel (hasta Niv. 25 · +20%)',
-      perLevelEn: '+0.8% Customer traffic per level (up to Lv 25 · +20%)',
-      shortStatEs: 'Flujo de clientes',
-      shortStatEn: 'Foot traffic',
+      unitKind: 'point',
+      ptsPerLevel: 4,
+      perLevelEs: '+4 pts Confort/Popularidad por nivel (hasta Niv. 25 · +100 pts)',
+      perLevelEn: '+4 Comfort/Popularity pts per level (up to Lv 25 · +100 pts)',
+      shortStatEs: 'pts Confort/Popularidad',
+      shortStatEn: 'Comfort/Popularity pts',
     };
   }
   return {
     statKind: 'sale_value',
-    unitKind: 'percent',
-    perLevelEs: '+0.8% Valor de venta por nivel (hasta Niv. 25 · +20%)',
-    perLevelEn: '+0.8% Sale value per level (up to Lv 25 · +20%)',
-    shortStatEs: 'Valor de venta',
-    shortStatEn: 'Sale value',
+    unitKind: 'point',
+    ptsPerLevel: 3,
+    perLevelEs: '+3 pts Calidad/Valor por nivel (hasta Niv. 25 · +75 pts)',
+    perLevelEn: '+3 Quality/Value pts per level (up to Lv 25 · +75 pts)',
+    shortStatEs: 'pts Calidad/Valor',
+    shortStatEn: 'Quality/Value pts',
+  };
+}
+
+export function getMovableItemStatPoints(
+  rawId: MovableObjectId,
+  level: number,
+): {
+  currentPts: number;
+  nextPts: number | null;
+  deltaPts: number;
+  maxPts: number;
+  ptsPerLevel: number;
+  shortStatEs: string;
+  shortStatEn: string;
+} {
+  const info = getMovableItemUpgradeStatInfo(rawId);
+  const clamped = Math.max(1, Math.min(MAX_MOVABLE_ITEM_LEVEL, Math.floor(level || 1)));
+  const currentPts = clamped * info.ptsPerLevel;
+  const maxPts = MAX_MOVABLE_ITEM_LEVEL * info.ptsPerLevel;
+  const nextPts = clamped < MAX_MOVABLE_ITEM_LEVEL ? (clamped + 1) * info.ptsPerLevel : null;
+  return {
+    currentPts,
+    nextPts,
+    deltaPts: info.ptsPerLevel,
+    maxPts,
+    ptsPerLevel: info.ptsPerLevel,
+    shortStatEs: info.shortStatEs,
+    shortStatEn: info.shortStatEn,
   };
 }
 
@@ -2056,6 +2109,7 @@ export interface BakerySnapshot {
   inGameHour: number;
   timeOfDay: 'morning' | 'afternoon' | 'night' | 'madrugada';
   dayNumber: number;
+  dailyRentCost: number;
   lastDaySummary: EndOfDaySummary | null;
   lastDaySummaryNonce: number;
   hiredStaff: HiredStaffMember[];
@@ -2065,6 +2119,7 @@ export interface BakerySnapshot {
   waitingTableServiceCount: number;
   hasBakerStaff: boolean;
   hasCashierStaff: boolean;
+  hasBaristaStaff: boolean;
   hasServerStaff: boolean;
   hasCleanerStaff: boolean;
   hasPromoterStaff: boolean;
@@ -2101,14 +2156,34 @@ export interface BakerySnapshot {
   nightsSecured: number;
   staffVisualState: Pick<
     StaffVisualState,
-    'bakerTask' | 'cashierTask' | 'serverTask' | 'cleanerTask' | 'promoterTask' | 'promoterSkinId' | 'guardTask' | 'guardOnDuty'
+    | 'bakerTask'
+    | 'cashierTask'
+    | 'baristaTask'
+    | 'serverTask'
+    | 'cleanerTask'
+    | 'promoterTask'
+    | 'promoterSkinId'
+    | 'guardTask'
+    | 'guardOnDuty'
   >;
+}
+
+export interface StaffWageBreakdownItem {
+  role: StaffRole;
+  labelEs: string;
+  labelEn: string;
+  count: number;
+  wage: number;
 }
 
 export interface EndOfDaySummary {
   dayNumber: number;
   grossSales: number;
+  bakerySales: number;
+  cafeSales: number;
   staffWages: number;
+  staffWageBreakdown: StaffWageBreakdownItem[];
+  dailyRent: number;
   theftLosses: number;
   ingredientCosts: number;
   netProfit: number;
@@ -2121,7 +2196,15 @@ export interface EndOfDaySummary {
   nightSecured?: boolean;
 }
 
-export type StaffRole = 'waiter' | 'baker' | 'server' | 'cleaner' | 'promoter' | 'operator' | 'guard';
+export type StaffRole =
+  | 'waiter'
+  | 'baker'
+  | 'barista'
+  | 'server'
+  | 'cleaner'
+  | 'promoter'
+  | 'operator'
+  | 'guard';
 
 export interface HiredStaffMember {
   id: string;
@@ -3424,13 +3507,14 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
   {
     id: 'machEspressoBarista',
     category: 'machine',
-    name: 'Cafetera Espresso Dual',
-    description: 'Aroma a café recién hecho: +5% propinas y +3% valor en ventas.',
-    costMoney: 1320,
+    name: 'Máquina de Cafetería / Espresso',
+    description:
+      'Estación 3D de cafetería en cobre y latón: prepara bebidas de café, eleva el ticket promedio y la satisfacción.',
+    costMoney: 680,
     requiredLevel: 2,
     has3DModel: true,
-    bonusBadgeEs: '+5% Propinas · +3% Valor',
-    bonusBadgeEn: '+5% Tips · +3% Sale Value',
+    bonusBadgeEs: '+3 pts Propinas · +3 pts Ticket Café',
+    bonusBadgeEn: '+3 Tips pts · +3 Cafe Ticket pts',
   },
   {
     id: 'machColdGelatoDisplay',

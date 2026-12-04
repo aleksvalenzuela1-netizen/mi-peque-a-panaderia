@@ -121,6 +121,7 @@ import {
   FloorStyleId,
   GamePhase,
   getMovableItemBonusPct,
+  getMovableItemStatPoints,
   getMovableItemUpgradeCost,
   getMovableItemUpgradeStatInfo,
   GoldenRewardId,
@@ -1256,9 +1257,26 @@ function AppContent() {
     [],
   );
 
-  const handlePlacementCellPick = useCallback((gx: number, gz: number) => {
-    setPlacementDraft((prev) => (prev ? { ...prev, gx, gz } : prev));
-  }, []);
+  const handlePlacementCellPick = useCallback(
+    (gx: number, gz: number) => {
+      setPlacementDraft((prev) => {
+        if (!prev) return prev;
+        const valid =
+          simRef.current.validatePlacementCell(gx, gz, prev.itemId, prev.rotSteps) === 'ok';
+        if (valid) {
+          simRef.current.setMovableObjectPlacement(prev.itemId, {
+            gx,
+            gz,
+            rotSteps: prev.rotSteps,
+          });
+          persistNow();
+          syncHud();
+        }
+        return { ...prev, gx, gz };
+      });
+    },
+    [persistNow, syncHud],
+  );
 
   const handlePlacementDragCommit = useCallback(
     (objectId: MovableObjectId, gx: number, gz: number, rotSteps: number) => {
@@ -1275,10 +1293,23 @@ function AppContent() {
   );
 
   const handleRotatePlacement = useCallback(() => {
-    setPlacementDraft((prev) =>
-      prev ? { ...prev, rotSteps: (prev.rotSteps + 1) % 4 } : prev,
-    );
-  }, []);
+    setPlacementDraft((prev) => {
+      if (!prev) return prev;
+      const nextRot = (prev.rotSteps + 1) % 4;
+      if (
+        simRef.current.validatePlacementCell(prev.gx, prev.gz, prev.itemId, nextRot) === 'ok'
+      ) {
+        simRef.current.setMovableObjectPlacement(prev.itemId, {
+          gx: prev.gx,
+          gz: prev.gz,
+          rotSteps: nextRot,
+        });
+        persistNow();
+        syncHud();
+      }
+      return { ...prev, rotSteps: nextRot };
+    });
+  }, [persistNow, syncHud]);
 
   const handleConfirmPlacement = useCallback(() => {
     if (!placementDraft) return;
@@ -3516,10 +3547,7 @@ function AppContent() {
             const statInfo = getMovableItemUpgradeStatInfo(draftId);
             const canAffordUpgrade = nextCost !== null && snapshot.money >= nextCost;
             const canAffordStore = snapshot.money >= STORE_ITEM_FEE_USD;
-            const bonusTotalPts =
-              statInfo.unitKind === 'percent'
-                ? getMovableItemBonusPct(itemLv)
-                : Math.max(0, itemLv - 1);
+            const bonusTotalPts = getMovableItemStatPoints(draftId, itemLv);
 
             return (
               <div className="pointer-events-none fixed inset-x-0 bottom-8 z-20 flex justify-center px-1.5">
@@ -3545,11 +3573,9 @@ function AppContent() {
                           ? `Nivel ${itemLv} / ${MAX_MOVABLE_ITEM_LEVEL}`
                           : `Level ${itemLv} / ${MAX_MOVABLE_ITEM_LEVEL}`}
                       </span>
-                      {bonusTotalPts > 0 && (
-                        <span className="font-mono-tabular rounded-md bg-[#064e3b] px-1.5 py-0.5 text-[10px] font-extrabold text-[#6ee7b7]">
-                          {statInfo.unitKind === 'percent' ? `+${bonusTotalPts}%` : `+${bonusTotalPts} pts`}
-                        </span>
-                      )}
+                      <span className="font-mono-tabular rounded-md bg-[#064e3b] px-1.5 py-0.5 text-[10px] font-extrabold text-[#6ee7b7]">
+                        {`+${bonusTotalPts} ${lang === 'en' ? statInfo.shortStatEn : statInfo.shortStatEs}`}
+                      </span>
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-[#fde68a]">
                       <span className="font-semibold">
@@ -4068,139 +4094,208 @@ function AppContent() {
             </div>
           )}
 
-          {activeEndOfDaySummary && (
-            <div
-              className="fixed inset-0 z-45 flex items-center justify-center bg-[#241108]/65 p-2 pt-11 sm:p-3 sm:pt-12"
-              onClick={() => setActiveEndOfDaySummary(null)}
-            >
+          {activeEndOfDaySummary && (() => {
+            const tipsVal = activeEndOfDaySummary.tipsEarned ?? 0;
+            const cafeVal = activeEndOfDaySummary.cafeSales ?? 0;
+            const bakeryVal =
+              activeEndOfDaySummary.bakerySales ??
+              Math.max(0, activeEndOfDaySummary.grossSales - cafeVal - tipsVal);
+            const secBonusVal = activeEndOfDaySummary.securityBonus ?? 0;
+            const totalIncome = Number((bakeryVal + cafeVal + tipsVal + secBonusVal).toFixed(2));
+            const rentVal = activeEndOfDaySummary.dailyRent ?? 0;
+            const ingVal = activeEndOfDaySummary.ingredientCosts ?? 0;
+            const wageVal = activeEndOfDaySummary.staffWages ?? 0;
+            const theftVal = activeEndOfDaySummary.theftLosses ?? 0;
+            const wageBreakdown = activeEndOfDaySummary.staffWageBreakdown ?? [];
+            const totalExpenses = Number((ingVal + wageVal + rentVal + theftVal).toFixed(2));
+
+            return (
               <div
-                className="bakery-scroll flex max-h-[78dvh] w-full max-w-[92vw] flex-col overflow-y-auto rounded-2xl border border-[#c87d2e]/55 bg-[#fffcf5] p-3 text-[#361c10] shadow-2xl animate-fade-in sm:max-w-[390px] sm:p-3.5"
-                onClick={(e) => e.stopPropagation()}
+                className="fixed inset-0 z-45 flex items-center justify-center bg-[#241108]/65 p-2 pt-11 sm:p-3 sm:pt-12"
+                onClick={() => setActiveEndOfDaySummary(null)}
               >
-                <div className="flex items-center justify-between border-b border-[#f4ba54]/40 pb-2">
-                  <div className="flex items-center gap-2">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-b from-[#ffd95a] to-[#e98c15] text-[#471e07]">
-                      <Coins className="h-4 w-4" />
+                <div
+                  className="bakery-scroll flex max-h-[82dvh] w-full max-w-[92vw] flex-col overflow-y-auto rounded-2xl border-2 border-[#c87d2e]/65 bg-[#fffcf5] p-3 text-[#361c10] shadow-2xl animate-fade-in sm:max-w-[400px] sm:p-3.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between border-b border-[#f4ba54]/45 pb-2">
+                    <div className="flex items-center gap-2">
+                      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-b from-[#ffd95a] to-[#e98c15] text-[#471e07] shadow-sm">
+                        <Coins className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <h3 className="font-display text-sm font-bold leading-tight text-[#5a2813]">
+                          {lang === 'es'
+                            ? `Nota / Resumen del Día #${activeEndOfDaySummary.dayNumber}`
+                            : `Day #${activeEndOfDaySummary.dayNumber} Receipt & Summary`}
+                        </h3>
+                        <p className="text-[10px] font-semibold text-[#8c542c]">
+                          {lang === 'es'
+                            ? 'Corte de caja, sueldos y renta diaria (00:00)'
+                            : 'Daily closing receipt, wages & rent (00:00)'}
+                        </p>
+                      </div>
                     </div>
-                    <h3 className="font-display text-sm font-bold text-[#5a2813]">
-                      {text.endOfDay.title.replace('{day}', String(activeEndOfDaySummary.dayNumber))}
-                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setActiveEndOfDaySummary(null)}
+                      aria-label={text.common.close}
+                      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[#d99b43]/50 bg-[#f4ba54]/25 text-[#5a2813] hover:bg-[#f4ba54]/45"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveEndOfDaySummary(null)}
-                    aria-label={text.common.close}
-                    className="rounded-lg bg-[#f4ba54]/20 p-1 text-[#5a2813] hover:bg-[#f4ba54]/40 cursor-pointer"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
 
-                {/* Indicadores clave de desempeño del ciclo */}
-                <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-[11px]">
-                  <div className="rounded-lg border border-[#f4ba54]/35 bg-[#fff7e6] px-2 py-1">
-                    <div className="text-[9.5px] font-semibold text-[#784625]">
-                      {text.endOfDay.unitsSold}
+                  {/* Indicadores clave de desempeño del ciclo */}
+                  <div className="mt-2 grid grid-cols-3 gap-1.5 text-[10.5px]">
+                    <div className="rounded-lg border border-[#f4ba54]/35 bg-[#fff7e6] px-2 py-1">
+                      <div className="text-[9px] font-semibold text-[#784625]">
+                        {text.endOfDay.unitsSold}
+                      </div>
+                      <div className="font-mono-tabular text-xs font-extrabold text-[#4a2010]">
+                        {activeEndOfDaySummary.unitsSold ?? 0}
+                      </div>
                     </div>
-                    <div className="font-mono-tabular text-xs font-extrabold text-[#4a2010]">
-                      {activeEndOfDaySummary.unitsSold ?? 0}
+                    <div className="rounded-lg border border-[#c4b5fd]/60 bg-[#f5f3ff] px-2 py-1">
+                      <div className="text-[9px] font-semibold text-[#5b21b6]">
+                        {text.endOfDay.dailyGoals}
+                      </div>
+                      <div className="font-mono-tabular text-xs font-extrabold text-[#6d28d9]">
+                        {activeEndOfDaySummary.dailyMissionsCompleted ?? 0}/
+                        {activeEndOfDaySummary.dailyMissionsTotal ?? 3}
+                      </div>
                     </div>
-                  </div>
-                  <div className="rounded-lg border border-[#a7f3d0]/60 bg-[#ecfdf5] px-2 py-1">
-                    <div className="text-[9.5px] font-semibold text-[#065f46]">
-                      {text.endOfDay.tipsEarned}
-                    </div>
-                    <div className="font-mono-tabular text-xs font-extrabold text-[#047857]">
-                      +${(activeEndOfDaySummary.tipsEarned ?? 0).toFixed(2)}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-[#c4b5fd]/60 bg-[#f5f3ff] px-2 py-1">
-                    <div className="text-[9.5px] font-semibold text-[#5b21b6]">
-                      {text.endOfDay.dailyGoals}
-                    </div>
-                    <div className="font-mono-tabular text-xs font-extrabold text-[#6d28d9]">
-                      {activeEndOfDaySummary.dailyMissionsCompleted ?? 0}/
-                      {activeEndOfDaySummary.dailyMissionsTotal ?? 3}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-[#bae6fd]/70 bg-[#f0f9ff] px-2 py-1">
-                    <div className="flex items-center gap-1 text-[9.5px] font-semibold text-[#0369a1]">
-                      <ShieldCheck className="h-3 w-3 shrink-0" />
-                      <span>{text.endOfDay.securityStatus}</span>
-                    </div>
-                    <div className="text-[10.5px] font-extrabold text-[#0c4a6e]">
-                      {(activeEndOfDaySummary.thievesFoiled ?? 0) > 0
-                        ? text.endOfDay.thiefLossLabel.replace(
-                            '{count}',
-                            String(activeEndOfDaySummary.thievesFoiled ?? 0),
-                          )
-                        : activeEndOfDaySummary.nightSecured
-                          ? text.endOfDay.nightSecuredLabel
-                          : text.endOfDay.theftLosses}
+                    <div className="rounded-lg border border-[#bae6fd]/70 bg-[#f0f9ff] px-2 py-1">
+                      <div className="flex items-center gap-0.5 text-[9px] font-semibold text-[#0369a1]">
+                        <ShieldCheck className="h-2.5 w-2.5 shrink-0" />
+                        <span className="truncate">{text.endOfDay.securityStatus}</span>
+                      </div>
+                      <div className="truncate text-[10px] font-extrabold text-[#0c4a6e]">
+                        {(activeEndOfDaySummary.thievesFoiled ?? 0) > 0
+                          ? text.endOfDay.thiefLossLabel.replace(
+                              '{count}',
+                              String(activeEndOfDaySummary.thievesFoiled ?? 0),
+                            )
+                          : activeEndOfDaySummary.nightSecured
+                            ? text.endOfDay.nightSecuredLabel
+                            : text.endOfDay.theftLosses}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="my-2.5 space-y-1.5 text-xs font-medium">
-                  <div className="flex justify-between">
-                    <span className="text-[#6b4228]">{text.endOfDay.grossSales}:</span>
-                    <span className="font-mono-tabular font-bold text-[#047857]">
-                      +${activeEndOfDaySummary.grossSales.toFixed(2)}
-                    </span>
+                  {/* Sección 1: INGRESOS */}
+                  <div className="mt-2.5 rounded-xl border border-[#10b981]/35 bg-[#ecfdf5]/75 p-2 text-[11px]">
+                    <div className="mb-1 flex items-center justify-between border-b border-[#10b981]/25 pb-1 font-extrabold text-[#065f46]">
+                      <span>{lang === 'es' ? 'INGRESOS DEL DÍA' : 'DAILY INCOME'}</span>
+                      <span className="font-mono-tabular">+${totalIncome.toFixed(2)}</span>
+                    </div>
+                    <div className="space-y-1 font-medium">
+                      <div className="flex justify-between text-[#1f2937]">
+                        <span>{lang === 'es' ? 'Ventas de panadería:' : 'Bakery sales:'}</span>
+                        <span className="font-mono-tabular font-bold text-[#047857]">
+                          +${bakeryVal.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-[#1f2937]">
+                        <span>{lang === 'es' ? 'Ventas de cafetería:' : 'Coffee & drink sales:'}</span>
+                        <span className="font-mono-tabular font-bold text-[#047857]">
+                          +${cafeVal.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-[#1f2937]">
+                        <span>{lang === 'es' ? 'Propinas recibidas:' : 'Tips earned:'}</span>
+                        <span className="font-mono-tabular font-bold text-[#047857]">
+                          +${tipsVal.toFixed(2)}
+                        </span>
+                      </div>
+                      {secBonusVal > 0 && (
+                        <div className="flex justify-between text-[#1f2937]">
+                          <span>{text.endOfDay.securityBonus}:</span>
+                          <span className="font-mono-tabular font-bold text-[#0284c7]">
+                            +${secBonusVal.toFixed(2)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  {(activeEndOfDaySummary.securityBonus ?? 0) > 0 && (
-                    <div className="flex justify-between">
-                      <span className="text-[#6b4228]">{text.endOfDay.securityBonus}:</span>
-                      <span className="font-mono-tabular font-bold text-[#0284c7]">
-                        +${(activeEndOfDaySummary.securityBonus ?? 0).toFixed(2)}
-                      </span>
+
+                  {/* Sección 2: EGRESOS */}
+                  <div className="mt-2 rounded-xl border border-[#f87171]/40 bg-[#fef2f2]/80 p-2 text-[11px]">
+                    <div className="mb-1 flex items-center justify-between border-b border-[#f87171]/25 pb-1 font-extrabold text-[#991b1b]">
+                      <span>{lang === 'es' ? 'EGRESOS Y GASTOS' : 'DAILY EXPENSES'}</span>
+                      <span className="font-mono-tabular">-${totalExpenses.toFixed(2)}</span>
                     </div>
-                  )}
-                  <div className="flex justify-between">
-                    <span className="text-[#6b4228]">{text.endOfDay.staffWages}:</span>
-                    <span className="font-mono-tabular font-bold text-[#b91c1c]">
-                      -${activeEndOfDaySummary.staffWages.toFixed(2)}
-                    </span>
+                    <div className="space-y-1 font-medium">
+                      <div className="flex justify-between text-[#374151]">
+                        <span>{lang === 'es' ? 'Ingredientes y harina:' : 'Ingredients & flour:'}</span>
+                        <span className="font-mono-tabular font-bold text-[#b91c1c]">
+                          -${ingVal.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-[#374151]">
+                        <span>{lang === 'es' ? 'Sueldos del personal:' : 'Staff wages:'}</span>
+                        <span className="font-mono-tabular font-bold text-[#b91c1c]">
+                          -${wageVal.toFixed(2)}
+                        </span>
+                      </div>
+                      {wageBreakdown.length > 0 && (
+                        <div className="ml-2 space-y-0.5 border-l-2 border-[#fca5a5] pl-2 text-[10px] text-[#6b4228]">
+                          {wageBreakdown.map((w) => (
+                            <div key={w.role} className="flex justify-between">
+                              <span>
+                                • {lang === 'en' ? w.labelEn : w.labelEs}
+                                {w.count > 1 ? ` (x${w.count})` : ''}
+                              </span>
+                              <span className="font-mono-tabular font-semibold text-[#991b1b]">
+                                -${w.wage.toFixed(2)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex justify-between text-[#374151]">
+                        <span>{lang === 'es' ? 'Renta diaria del local:' : 'Daily shop rent:'}</span>
+                        <span className="font-mono-tabular font-bold text-[#b91c1c]">
+                          -${rentVal.toFixed(2)}
+                        </span>
+                      </div>
+                      {theftVal > 0 && (
+                        <div className="flex justify-between text-[#374151]">
+                          <span>{text.endOfDay.theftLosses}:</span>
+                          <span className="font-mono-tabular font-bold text-[#b91c1c]">
+                            -${theftVal.toFixed(2)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  {activeEndOfDaySummary.theftLosses > 0 && (
-                    <div className="flex justify-between">
-                      <span className="text-[#6b4228]">{text.endOfDay.theftLosses}:</span>
-                      <span className="font-mono-tabular font-bold text-[#b91c1c]">
-                        -${activeEndOfDaySummary.theftLosses.toFixed(2)}
-                      </span>
-                    </div>
-                  )}
-                  {activeEndOfDaySummary.ingredientCosts > 0 && (
-                    <div className="flex justify-between">
-                      <span className="text-[#6b4228]">{text.endOfDay.ingredientCosts}:</span>
-                      <span className="font-mono-tabular font-bold text-[#b91c1c]">
-                        -${activeEndOfDaySummary.ingredientCosts.toFixed(2)}
-                      </span>
-                    </div>
-                  )}
-                  <div className="mt-1.5 flex justify-between border-t border-[#f4ba54]/40 pt-1.5 text-sm font-extrabold">
-                    <span className="text-[#5a2813]">{text.endOfDay.netProfit}:</span>
+
+                  {/* Sección 3: BALANCE FINAL */}
+                  <div className="mt-2.5 mb-2 flex items-center justify-between rounded-xl border border-[#d99b43]/55 bg-[#fff4d6] px-2.5 py-2 text-xs font-extrabold">
+                    <span className="text-[#5a2813]">
+                      {lang === 'es' ? 'BALANCE FINAL (NETO):' : 'FINAL NET BALANCE:'}
+                    </span>
                     <span
-                      className={`font-mono-tabular ${
+                      className={`font-mono-tabular text-sm ${
                         activeEndOfDaySummary.netProfit >= 0 ? 'text-[#047857]' : 'text-[#b91c1c]'
                       }`}
                     >
-                      {activeEndOfDaySummary.netProfit >= 0 ? '+' : ''}$
-                      {activeEndOfDaySummary.netProfit.toFixed(2)}
+                      {activeEndOfDaySummary.netProfit >= 0 ? '+' : '-'}$
+                      {Math.abs(activeEndOfDaySummary.netProfit).toFixed(2)}
                     </span>
                   </div>
-                </div>
 
-                <button
-                  type="button"
-                  onClick={() => setActiveEndOfDaySummary(null)}
-                  className="w-full cursor-pointer rounded-xl bg-gradient-to-b from-[#f59e0b] to-[#d97706] py-2 text-center text-xs font-bold text-white shadow-md hover:from-[#fbbf24] hover:to-[#b45309]"
-                >
-                  {text.endOfDay.continue}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveEndOfDaySummary(null)}
+                    className="w-full cursor-pointer rounded-xl bg-gradient-to-b from-[#f59e0b] to-[#d97706] py-2 text-center text-xs font-bold text-white shadow-md hover:from-[#fbbf24] hover:to-[#b45309]"
+                  >
+                    {text.endOfDay.continue}
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {duelStage === 'pre_dialogue' && (
             <DialogueOverlay

@@ -78,6 +78,11 @@ export interface BakerySceneRefs {
   cleanerLeftArm: THREE.Object3D;
   cleanerRightArm: THREE.Object3D;
   cleanerBroomGroup: THREE.Group;
+  baristaGroup: THREE.Group;
+  baristaLeftLeg: THREE.Object3D;
+  baristaRightLeg: THREE.Object3D;
+  baristaLeftArm: THREE.Object3D;
+  baristaRightArm: THREE.Object3D;
   promoterGroup: THREE.Group;
   promoterLeftArm: THREE.Object3D;
   promoterRightArm: THREE.Object3D;
@@ -1855,6 +1860,79 @@ export function buildBakeryWorld(
   );
   cleanerGroup.visible = false;
   scene.add(cleanerGroup);
+
+  // Barista / Encargado de Cafetería NPC (mandil café tostado, boina barista y jarra/taza de espresso)
+  const baristaGroup = new THREE.Group();
+  const baristaShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.72, 0.72),
+    new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, depthWrite: false }),
+  );
+  baristaShadow.rotation.x = -Math.PI / 2;
+  baristaShadow.position.y = 0.03;
+
+  const baristaApronMat = new THREE.MeshStandardMaterial({ color: 0x5c2d16, roughness: 0.65 });
+  const baristaShirtMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.65 });
+  const baristaCapMat = new THREE.MeshStandardMaterial({ color: 0x3b1d0e, roughness: 0.72 });
+  const baristaCupMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
+
+  const baristaLeftLeg = new THREE.Group();
+  baristaLeftLeg.position.set(-0.1, 0.42, 0);
+  const bLegL = new THREE.Mesh(new THREE.CapsuleGeometry(0.074, 0.25, 4, 8), pantsMat);
+  bLegL.position.y = -0.18;
+  baristaLeftLeg.add(bLegL);
+
+  const baristaRightLeg = new THREE.Group();
+  baristaRightLeg.position.set(0.1, 0.42, 0);
+  const bLegR = new THREE.Mesh(new THREE.CapsuleGeometry(0.074, 0.25, 4, 8), pantsMat);
+  bLegR.position.y = -0.18;
+  baristaRightLeg.add(bLegR);
+
+  const baristaTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.54, 12), baristaApronMat);
+  baristaTorso.position.y = 0.72;
+  baristaTorso.castShadow = true;
+  const baristaShirtCollar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.05), baristaShirtMat);
+  baristaShirtCollar.position.set(0, 0.9, 0.18);
+
+  const baristaHeadGroup = new THREE.Group();
+  baristaHeadGroup.position.y = 1.15;
+  const bHead = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), skinMat);
+  const bCap = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.16, 0.1, 12), baristaCapMat);
+  bCap.position.y = 0.13;
+  const bCapVisor = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.028, 0.11), baristaCapMat);
+  bCapVisor.position.set(0, 0.085, 0.12);
+  baristaHeadGroup.add(bHead, bCap, bCapVisor);
+  for (const ex of [-0.055, 0.055]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), eyeDarkMat);
+    eye.position.set(ex, 0.015, 0.142);
+    baristaHeadGroup.add(eye);
+  }
+
+  const baristaLeftArm = new THREE.Group();
+  baristaLeftArm.position.set(-0.23, 0.91, 0);
+  const bArmL = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.21, 4, 8), baristaShirtMat);
+  bArmL.position.y = -0.13;
+  baristaLeftArm.add(bArmL);
+
+  const baristaRightArm = new THREE.Group();
+  baristaRightArm.position.set(0.23, 0.91, 0);
+  const bArmR = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.21, 4, 8), baristaShirtMat);
+  bArmR.position.y = -0.13;
+  const bEspressoCup = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.038, 0.09, 10), baristaCupMat);
+  bEspressoCup.position.set(0, -0.26, 0.08);
+  baristaRightArm.add(bArmR, bEspressoCup);
+
+  baristaGroup.add(
+    baristaShadow,
+    baristaLeftLeg,
+    baristaRightLeg,
+    baristaTorso,
+    baristaShirtCollar,
+    baristaHeadGroup,
+    baristaLeftArm,
+    baristaRightArm,
+  );
+  baristaGroup.visible = false;
+  scene.add(baristaGroup);
 
   // Promotor Exterior con Botarga (4 estilos intercambiables, clicable en escena)
   const promoterGroup = new THREE.Group();
@@ -3820,6 +3898,11 @@ export function buildBakeryWorld(
     cleanerLeftArm,
     cleanerRightArm,
     cleanerBroomGroup,
+    baristaGroup,
+    baristaLeftLeg,
+    baristaRightLeg,
+    baristaLeftArm,
+    baristaRightArm,
     promoterGroup,
     promoterLeftArm,
     promoterRightArm,

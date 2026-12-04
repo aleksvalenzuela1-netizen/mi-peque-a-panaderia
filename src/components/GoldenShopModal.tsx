@@ -59,6 +59,7 @@ import {
 import {
   AdRewardType,
   BakerySnapshot,
+  getMovableItemStatPoints,
   getMovableItemUpgradeCost,
   getMovableItemUpgradeStatInfo,
   getNextArtisanMachineUnlockLevel,
@@ -75,6 +76,7 @@ import {
   ShopItemId,
   STORE_ITEM_FEE_USD,
 } from '../types/bakery';
+import { ShopItemIllustration } from './CatalogIllustrations';
 
 export type ShopCategoryTab =
   | 'seating'
@@ -318,6 +320,7 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
     );
     const nextUpgradeCost = getMovableItemUpgradeCost(primaryTargetId, itemLv);
     const statInfo = getMovableItemUpgradeStatInfo(item.id);
+    const ptsInfo = getMovableItemStatPoints(primaryTargetId, itemLv);
     const canAffordUpgrade = nextUpgradeCost !== null && snapshot.money >= nextUpgradeCost;
     const isLastEssentialPlaced = isArtisanMachine && placedInstances.length <= 1;
     const canAffordStore = snapshot.money >= STORE_ITEM_FEE_USD && !isLastEssentialPlaced;
@@ -335,79 +338,103 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
                 : 'border-[#e3be8a] bg-[#fffaf1]'
         }`}
       >
-        <div>
-          <div className="flex flex-wrap items-start justify-between gap-1.5">
-            <h4 className="min-w-0 flex-1 text-xs leading-tight font-bold break-words text-[#361c10] sm:text-[13px]">
-              {iText.name}
-            </h4>
-            <div className="flex shrink-0 flex-wrap items-center gap-1">
-              {(owned || item.isSeating || isArtisanMachine) && (
-                <span
-                  className={`font-mono-tabular inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-extrabold ${
-                    isMaxOwned
-                      ? 'border-[#d97706]/55 bg-[#fef3c7] text-[#92400e]'
-                      : cappedByLevel
-                        ? 'border-[#d97706]/45 bg-[#fff7ed] text-[#9a3412]'
-                        : 'border-[#0d9488]/45 bg-[#ccfbf1] text-[#0f766e]'
-                  }`}
-                >
-                  {ownedCount}/{maxQty}
-                </span>
-              )}
-              {owned && (
-                <span className="font-mono-tabular inline-flex items-center rounded border border-[#d97706]/50 bg-[#fef3c7] px-1.5 py-0.5 text-[10px] font-extrabold text-[#92400e]">
-                  {lang === 'es' ? `Nv.${itemLv}/${MAX_MOVABLE_ITEM_LEVEL}` : `Lv.${itemLv}/${MAX_MOVABLE_ITEM_LEVEL}`}
-                </span>
-              )}
-              <span className="font-mono-tabular inline-flex shrink-0 items-center rounded border border-[#16be7e]/40 bg-[#e6fcf4] px-1.5 py-0.5 text-[11px] font-extrabold text-[#047857]">
-                ${item.costMoney.toLocaleString()}
-              </span>
-            </div>
-          </div>
-          <p className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-[#6b4228] sm:text-[11px]">
-            {iText.description}
-          </p>
-          {(item.isSeating || isArtisanMachine) && (
-            <div
-              className={`font-mono-tabular mt-1 inline-flex flex-wrap items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9.5px] font-extrabold sm:text-[10px] ${
-                isMaxOwned
-                  ? 'border-[#d97706]/45 bg-[#fef3c7] text-[#92400e]'
-                  : cappedByLevel
-                    ? 'border-[#d97706]/40 bg-[#fff7ed] text-[#9a3412]'
-                    : 'border-[#0d9488]/40 bg-[#e6fffb] text-[#0f766e]'
-              }`}
-            >
-              <span>
-                {lang === 'es'
-                  ? `Tienes: ${ownedCount}/${maxQty} · ${
-                      remainingQty > 0
-                        ? cappedByLevel && nextUnlockLv
-                          ? `Puedes comprar ${remainingQty} más (próx. Nv.${nextUnlockLv})`
-                          : `Puedes comprar ${remainingQty} más`
-                        : 'Límite alcanzado'
-                    }`
-                  : `Owned: ${ownedCount}/${maxQty} · ${
-                      remainingQty > 0
-                        ? cappedByLevel && nextUnlockLv
-                          ? `Can buy ${remainingQty} more (next Lv.${nextUnlockLv})`
-                          : `Can buy ${remainingQty} more`
-                        : 'Limit reached'
+        <div className="flex items-start gap-2">
+          <ShopItemIllustration
+            itemId={item.id}
+            category={
+              item.category === 'tool'
+                ? 'objects'
+                : item.category === 'machine'
+                  ? 'machines'
+                  : 'ornaments'
+            }
+            isSeating={item.isSeating}
+            className="h-11 w-11 shrink-0 rounded-xl shadow-xs"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-start justify-between gap-1.5">
+              <h4 className="min-w-0 flex-1 text-xs leading-tight font-bold break-words text-[#361c10] sm:text-[13px]">
+                {iText.name}
+              </h4>
+              <div className="flex shrink-0 flex-wrap items-center gap-1">
+                {(owned || item.isSeating || isArtisanMachine) && (
+                  <span
+                    className={`font-mono-tabular inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-extrabold ${
+                      isMaxOwned
+                        ? 'border-[#d97706]/55 bg-[#fef3c7] text-[#92400e]'
+                        : cappedByLevel
+                          ? 'border-[#d97706]/45 bg-[#fff7ed] text-[#9a3412]'
+                          : 'border-[#0d9488]/45 bg-[#ccfbf1] text-[#0f766e]'
                     }`}
+                  >
+                    {ownedCount}/{maxQty}
+                  </span>
+                )}
+                {owned && (
+                  <span className="font-mono-tabular inline-flex items-center rounded border border-[#d97706]/50 bg-[#fef3c7] px-1.5 py-0.5 text-[10px] font-extrabold text-[#92400e]">
+                    {lang === 'es' ? `Nv.${itemLv}/${MAX_MOVABLE_ITEM_LEVEL}` : `Lv.${itemLv}/${MAX_MOVABLE_ITEM_LEVEL}`}
+                  </span>
+                )}
+                <span className="font-mono-tabular inline-flex shrink-0 items-center rounded border border-[#16be7e]/40 bg-[#e6fcf4] px-1.5 py-0.5 text-[11px] font-extrabold text-[#047857]">
+                  ${item.costMoney.toLocaleString()}
+                </span>
+              </div>
+            </div>
+            <p className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-[#6b4228] sm:text-[11px]">
+              {iText.description}
+            </p>
+            {(item.isSeating || isArtisanMachine) && (
+              <div
+                className={`font-mono-tabular mt-1 inline-flex flex-wrap items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9.5px] font-extrabold sm:text-[10px] ${
+                  isMaxOwned
+                    ? 'border-[#d97706]/45 bg-[#fef3c7] text-[#92400e]'
+                    : cappedByLevel
+                      ? 'border-[#d97706]/40 bg-[#fff7ed] text-[#9a3412]'
+                      : 'border-[#0d9488]/40 bg-[#e6fffb] text-[#0f766e]'
+                }`}
+              >
+                <span>
+                  {lang === 'es'
+                    ? `Tienes: ${ownedCount}/${maxQty} · ${
+                        remainingQty > 0
+                          ? cappedByLevel && nextUnlockLv
+                            ? `Puedes comprar ${remainingQty} más (próx. Nv.${nextUnlockLv})`
+                            : `Puedes comprar ${remainingQty} más`
+                          : 'Límite alcanzado'
+                      }`
+                    : `Owned: ${ownedCount}/${maxQty} · ${
+                        remainingQty > 0
+                          ? cappedByLevel && nextUnlockLv
+                            ? `Can buy ${remainingQty} more (next Lv.${nextUnlockLv})`
+                            : `Can buy ${remainingQty} more`
+                          : 'Limit reached'
+                      }`}
+                </span>
+              </div>
+            )}
+            <div className="mt-1 flex flex-wrap items-center gap-1">
+              <span className="inline-flex items-center gap-1 rounded-md border border-[#059669]/35 bg-[#ecfdf5] px-1.5 py-0.5 text-[9px] font-extrabold tracking-tight text-[#047857] sm:text-[10px]">
+                <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#059669]" />
+                <span>
+                  {lang === 'es'
+                    ? `+${ptsInfo.currentPts} ${ptsInfo.shortStatEs}${
+                        ptsInfo.nextPts !== null
+                          ? ` → Sig. Nv.: +${ptsInfo.nextPts} pts (+${ptsInfo.deltaPts} pts)`
+                          : ''
+                      }`
+                    : `+${ptsInfo.currentPts} ${ptsInfo.shortStatEn}${
+                        ptsInfo.nextPts !== null
+                          ? ` → Next Lv.: +${ptsInfo.nextPts} pts (+${ptsInfo.deltaPts} pts)`
+                          : ''
+                      }`}
+                </span>
+              </span>
+              <span className="inline-flex items-center rounded-md border border-[#b45309]/30 bg-[#fff7ed] px-1.5 py-0.5 text-[9px] font-bold text-[#9a3412]">
+                {lang === 'es'
+                  ? `Hasta Nv.${MAX_MOVABLE_ITEM_LEVEL} (${statInfo.perLevelEs})`
+                  : `Up to Lv.${MAX_MOVABLE_ITEM_LEVEL} (${statInfo.perLevelEn})`}
               </span>
             </div>
-          )}
-          <div className="mt-1 flex flex-wrap items-center gap-1">
-            {(item.bonusBadgeEs || item.bonusBadgeEn) && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-[#d97706]/35 bg-[#fef3c7] px-1.5 py-0.5 text-[9px] font-extrabold tracking-tight text-[#92400e] sm:text-[10px]">
-                <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#d97706]" />
-                <span>{lang === 'es' ? item.bonusBadgeEs : item.bonusBadgeEn}</span>
-              </span>
-            )}
-            <span className="inline-flex items-center rounded-md border border-[#b45309]/30 bg-[#fff7ed] px-1.5 py-0.5 text-[9px] font-bold text-[#9a3412]">
-              {lang === 'es'
-                ? `Hasta Nv.${MAX_MOVABLE_ITEM_LEVEL} (${statInfo.perLevelEs} · ciudad actual)`
-                : `Up to Lv.${MAX_MOVABLE_ITEM_LEVEL} (${statInfo.perLevelEn} · current city)`}
-            </span>
           </div>
         </div>
 
@@ -442,8 +469,8 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
                 disabled={nextUpgradeCost === null || !canAffordUpgrade}
                 title={
                   lang === 'es'
-                    ? `Mejorar a Nivel ${itemLv + 1}/${MAX_MOVABLE_ITEM_LEVEL} (${statInfo.perLevelEs} en esta ciudad)`
-                    : `Upgrade to Level ${itemLv + 1}/${MAX_MOVABLE_ITEM_LEVEL} (${statInfo.perLevelEn} in this city)`
+                    ? `Mejorar a Nivel ${itemLv + 1}/${MAX_MOVABLE_ITEM_LEVEL} (+${ptsInfo.deltaPts} ${ptsInfo.shortStatEs})`
+                    : `Upgrade to Level ${itemLv + 1}/${MAX_MOVABLE_ITEM_LEVEL} (+${ptsInfo.deltaPts} ${ptsInfo.shortStatEn})`
                 }
                 className={`flex items-center gap-0.5 rounded-lg px-2 py-1 text-[10px] font-extrabold shadow-xs transition-colors whitespace-nowrap ${
                   nextUpgradeCost === null
@@ -457,7 +484,7 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
                 <span className="font-mono-tabular">
                   {nextUpgradeCost === null
                     ? `Máx ${MAX_MOVABLE_ITEM_LEVEL}`
-                    : `Nv.${itemLv + 1} · $${nextUpgradeCost.toLocaleString()}`}
+                    : `Nv.${itemLv + 1} (+${ptsInfo.deltaPts} pts) · $${nextUpgradeCost.toLocaleString()}`}
                 </span>
               </button>
             )}
@@ -581,20 +608,27 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
               : 'border-[#e3be8a] bg-[#fffaf1]'
         }`}
       >
-        <div>
-          <div className="flex items-start justify-between gap-1.5">
-            <h4 className="min-w-0 flex-1 text-xs leading-tight font-bold break-words text-[#361c10] sm:text-[13px]">
-              {rText.name}
-            </h4>
-            <span className="font-mono-tabular inline-flex shrink-0 items-center gap-0.5 rounded border border-[#f59e0b]/55 bg-gradient-to-b from-[#fff3b0] to-[#ffd24c] px-1.5 py-0.5 text-[11px] font-extrabold text-[#6e3500]">
-              <Ticket className="h-3 w-3 shrink-0 text-[#c96a00]" />
-              {item.cost}
-            </span>
-          </div>
+        <div className="flex items-start gap-2">
+          <ShopItemIllustration
+            itemId={item.id}
+            category="vip"
+            className="h-10 w-10 shrink-0 rounded-xl shadow-xs"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-1.5">
+              <h4 className="min-w-0 flex-1 text-xs leading-tight font-bold break-words text-[#361c10] sm:text-[13px]">
+                {rText.name}
+              </h4>
+              <span className="font-mono-tabular inline-flex shrink-0 items-center gap-0.5 rounded border border-[#f59e0b]/55 bg-gradient-to-b from-[#fff3b0] to-[#ffd24c] px-1.5 py-0.5 text-[11px] font-extrabold text-[#6e3500]">
+                <Ticket className="h-3 w-3 shrink-0 text-[#c96a00]" />
+                {item.cost}
+              </span>
+            </div>
 
-          <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-[#6b4228] sm:text-[11px]">
-            {rText.description}
-          </p>
+            <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-[#6b4228] sm:text-[11px]">
+              {rText.description}
+            </p>
+          </div>
         </div>
 
         <div className="mt-2 flex items-center justify-between gap-1.5">

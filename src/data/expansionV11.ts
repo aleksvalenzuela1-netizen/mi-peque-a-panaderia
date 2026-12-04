@@ -240,7 +240,7 @@ export interface PerfectBakeOpportunity {
   totalSeconds: number;
 }
 
-export type PrincipalBakerId = 'master_baker' | 'master_cashier';
+export type PrincipalBakerId = 'master_baker' | 'master_cashier' | 'master_barista';
 
 export type BakerUniformStyleId =
   | 'match_skin'
@@ -338,9 +338,9 @@ export function resolveBakerUniformPalette(
 
 export interface PrincipalBakerProfile {
   id: PrincipalBakerId;
-  speedLevel: number;    // 1..10 (+8% horneado / cobro por nivel)
-  carryLevel: number;    // 1..10 (+1 capacidad vitrina por nivel)
-  charismaLevel: number; // 1..10 (+6% propinas por nivel)
+  speedLevel: number;    // 1..10
+  carryLevel: number;    // 1..10
+  charismaLevel: number; // 1..10
   uniformStyle: BakerUniformStyleId;
 }
 
@@ -352,27 +352,27 @@ export function getPrincipalSkillUpgradeCost(currentLevel: number): number | nul
   return Math.round((75 * Math.pow(1.42, lv - 1)) / 5) * 5;
 }
 
-function clampEmployeeSkillLevel(level: number): number {
+export function clampEmployeeSkillLevel(level: number): number {
   return Math.max(1, Math.min(MAX_PRINCIPAL_SKILL_LEVEL, Math.floor(level || 1)));
 }
 
 /**
  * Velocidad de Cobro del Cajero (Nv. 1..10):
- * Reduce el tiempo por cliente de 1.50s (Nv. 1) a 0.62s (Nv. 10) a velocidad 1x (-20% reducción por nivel).
+ * Reduce el tiempo por cliente de 1.50s (Nv. 1) a 0.62s (Nv. 10) a velocidad 1x.
  */
 export function getCashierServeSeconds(speedLevel: number): number {
   const lv = clampEmployeeSkillLevel(speedLevel);
   return Math.round((1.5 - ((lv - 1) / (MAX_PRINCIPAL_SKILL_LEVEL - 1)) * 0.88) * 100) / 100;
 }
 
-/** Carisma / Propinas del Cajero: +6.4% propina extra por nivel sobre el base (-20% ajuste balance) */
+/** Carisma / Propinas del Cajero: inicia en +3% en Nv.1 (+3 pts Propinas/Carisma por nivel) */
 export function getCashierTipBonusPct(charismaLevel: number): number {
-  return Math.round((clampEmployeeSkillLevel(charismaLevel) - 1) * 6.4);
+  return Math.round(clampEmployeeSkillLevel(charismaLevel) * 3.2);
 }
 
-/** Eficiencia de Fila del Cajero: +12% paciencia en caja y fila por nivel (-20% ajuste balance) */
+/** Eficiencia de Fila del Cajero: inicia en +4% en Nv.1 (+2 pts Paciencia por nivel) */
 export function getCashierQueuePatienceBonusPct(carryLevel: number): number {
-  return (clampEmployeeSkillLevel(carryLevel) - 1) * 12;
+  return Math.round(clampEmployeeSkillLevel(carryLevel) * 4.5);
 }
 
 /**
@@ -396,6 +396,111 @@ export function getBakerTrayExtraBreads(carryLevel: number): number {
 export function getBakerGoldenChancePct(charismaLevel: number): number {
   const lv = clampEmployeeSkillLevel(charismaLevel);
   return 4 + (lv - 1) * 4;
+}
+
+/**
+ * Velocidad de preparación del Barista en Máquina de Cafetería / Espresso (Nv. 1..10):
+ * 1.50s -> 0.62s por bebida servida.
+ */
+export function getBaristaBrewSeconds(speedLevel: number): number {
+  const lv = clampEmployeeSkillLevel(speedLevel);
+  return Math.round((1.5 - ((lv - 1) / (MAX_PRINCIPAL_SKILL_LEVEL - 1)) * 0.88) * 100) / 100;
+}
+
+/** Bono al ticket promedio de cafetería por Barista (carryLevel) */
+export function getBaristaTicketBonusPct(carryLevel: number): number {
+  return Math.round(clampEmployeeSkillLevel(carryLevel) * 4.2);
+}
+
+/** Bono de satisfacción y propinas por Arte Latte del Barista (charismaLevel) */
+export function getBaristaTipBonusPct(charismaLevel: number): number {
+  return Math.round(clampEmployeeSkillLevel(charismaLevel) * 3.5);
+}
+
+/**
+ * Devuelve puntos claros (sin "0%") para cada habilidad de Cajero, Panadero o Barista,
+ * mostrando el valor actual en puntos y lo que suma el siguiente nivel.
+ */
+export function getPrincipalSkillPointsInfo(
+  employeeId: PrincipalBakerId,
+  skill: 'speedLevel' | 'carryLevel' | 'charismaLevel',
+  level: number,
+): {
+  currentPts: number;
+  nextPts: number | null;
+  deltaPts: number;
+  unitEs: string;
+  unitEn: string;
+  shortCurrentEs: string;
+  shortCurrentEn: string;
+  nextGainEs: string;
+  nextGainEn: string;
+} {
+  const lv = clampEmployeeSkillLevel(level);
+  const hasNext = lv < MAX_PRINCIPAL_SKILL_LEVEL;
+
+  let ptsPerLevel = 2;
+  let unitEs = 'pts Velocidad';
+  let unitEn = 'Speed pts';
+
+  if (employeeId === 'master_cashier') {
+    if (skill === 'speedLevel') {
+      ptsPerLevel = 2;
+      unitEs = 'pts Velocidad';
+      unitEn = 'Speed pts';
+    } else if (skill === 'charismaLevel') {
+      ptsPerLevel = 3;
+      unitEs = 'pts Propinas/Carisma';
+      unitEn = 'Tips/Charisma pts';
+    } else {
+      ptsPerLevel = 2;
+      unitEs = 'pts Paciencia';
+      unitEn = 'Patience pts';
+    }
+  } else if (employeeId === 'master_baker') {
+    if (skill === 'speedLevel') {
+      ptsPerLevel = 2;
+      unitEs = 'pts Velocidad';
+      unitEn = 'Speed pts';
+    } else if (skill === 'carryLevel') {
+      ptsPerLevel = 2;
+      unitEs = 'pts Capacidad';
+      unitEn = 'Capacity pts';
+    } else {
+      ptsPerLevel = 3;
+      unitEs = 'pts Calidad/Oro';
+      unitEn = 'Quality/Gold pts';
+    }
+  } else {
+    // master_barista
+    if (skill === 'speedLevel') {
+      ptsPerLevel = 2;
+      unitEs = 'pts Velocidad';
+      unitEn = 'Speed pts';
+    } else if (skill === 'carryLevel') {
+      ptsPerLevel = 3;
+      unitEs = 'pts Ticket Café';
+      unitEn = 'Cafe Ticket pts';
+    } else {
+      ptsPerLevel = 3;
+      unitEs = 'pts Satisfacción';
+      unitEn = 'Satisfaction pts';
+    }
+  }
+
+  const currentPts = lv * ptsPerLevel;
+  const nextPts = hasNext ? (lv + 1) * ptsPerLevel : null;
+  return {
+    currentPts,
+    nextPts,
+    deltaPts: ptsPerLevel,
+    unitEs,
+    unitEn,
+    shortCurrentEs: `+${currentPts} ${unitEs}`,
+    shortCurrentEn: `+${currentPts} ${unitEn}`,
+    nextGainEs: hasNext ? `Sig: +${ptsPerLevel} pts (→ +${nextPts} pts)` : 'Nivel Máximo',
+    nextGainEn: hasNext ? `Next: +${ptsPerLevel} pts (→ +${nextPts} pts)` : 'Max Level',
+  };
 }
 
 export interface VipCriticOrderItem {

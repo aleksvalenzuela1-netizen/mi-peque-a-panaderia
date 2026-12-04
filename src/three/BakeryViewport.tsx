@@ -1318,7 +1318,27 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
 
       const isEditing = editModeRef.current || placementDraftRef.current !== null;
       if (isEditing) {
-        // Primero comprobar si el jugador tocó otro objeto movible para seleccionarlo
+        const draft = placementDraftRef.current;
+        // Si ya hay un objeto en modo colocación (+ Mover) y el toque cae sobre una casilla válida (verde),
+        // colocarlo inmediatamente sin que el raycast de otros objetos cercanos intercepte el clic
+        if (draft && raycaster.ray.intersectPlane(_gridPlane, _planeHit)) {
+          const picked = pickGridCellFromPlaneHit(_planeHit.x, _planeHit.z, true);
+          if (
+            picked &&
+            (picked.gx !== draft.gx || picked.gz !== draft.gz) &&
+            simRef.current.validatePlacementCell(
+              picked.gx,
+              picked.gz,
+              draft.itemId,
+              draft.rotSteps,
+            ) === 'ok'
+          ) {
+            onPlacementCellPickRef.current(picked.gx, picked.gz);
+            return;
+          }
+        }
+
+        // Comprobar si el jugador tocó otro objeto movible para seleccionarlo
         const visibleMovables = getVisibleMovableRoots();
         if (visibleMovables.length > 0) {
           const hits = raycaster.intersectObjects(visibleMovables, true);
@@ -1330,8 +1350,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             }
           }
         }
-        // Si ya hay un objeto seleccionado, tocar una casilla del suelo (interior o patio) lo mueve allí
-        const draft = placementDraftRef.current;
+        // Si ya hay un objeto seleccionado, tocar cualquier casilla del suelo actualiza la celda candidata
         if (draft && raycaster.ray.intersectPlane(_gridPlane, _planeHit)) {
           const picked = pickGridCellFromPlaneHit(_planeHit.x, _planeHit.z, true);
           if (picked) {
@@ -1478,6 +1497,22 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           const screenX = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
           const screenY = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
           onSelectEmployeeRef.current?.('master_cashier', { x: screenX, y: screenY });
+          return;
+        }
+      }
+
+      if (world.baristaGroup.visible) {
+        const baristaHits = raycaster.intersectObject(world.baristaGroup, true);
+        if (baristaHits.length > 0) {
+          const rect = renderer.domElement.getBoundingClientRect();
+          const proj = new THREE.Vector3(
+            world.baristaGroup.position.x,
+            1.35,
+            world.baristaGroup.position.z,
+          ).project(camera);
+          const screenX = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
+          const screenY = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+          onSelectEmployeeRef.current?.('master_barista', { x: screenX, y: screenY });
           return;
         }
       }
@@ -2908,6 +2943,57 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         world.cleanerLeftArm.rotation.x = THREE.MathUtils.damp(world.cleanerLeftArm.rotation.x, -0.65 + sweepOsc * 0.5, 12, rawDt);
         world.cleanerRightArm.rotation.x = THREE.MathUtils.damp(world.cleanerRightArm.rotation.x, -0.75 - sweepOsc * 0.5, 12, rawDt);
         world.cleanerBroomGroup.rotation.z = sweepOsc * 0.65;
+      }
+
+      // Barista / Encargado de Cafetería NPC (atiende máquina de espresso y prepara bebidas calientes)
+      world.baristaGroup.visible = sim.staff.baristaActive;
+      if (world.baristaGroup.visible) {
+        const bTask = sim.staff.baristaTask;
+        const bBrewing = bTask === 'brewing';
+        const bServing = bTask === 'serving';
+        const bBob = bBrewing ? Math.abs(Math.sin(nowSec * 7.5)) * 0.025 : 0;
+        world.baristaGroup.position.set(sim.staff.baristaX, bBob, sim.staff.baristaZ);
+        world.baristaGroup.rotation.y = dampAngle(
+          world.baristaGroup.rotation.y,
+          sim.staff.baristaRotY,
+          10,
+          rawDt,
+        );
+        const bSwing = Math.sin(sim.staff.baristaWalkPhase) * (bBrewing ? 0.14 : 0);
+        world.baristaLeftLeg.rotation.x = THREE.MathUtils.damp(
+          world.baristaLeftLeg.rotation.x,
+          bSwing,
+          10,
+          rawDt,
+        );
+        world.baristaRightLeg.rotation.x = THREE.MathUtils.damp(
+          world.baristaRightLeg.rotation.x,
+          -bSwing,
+          10,
+          rawDt,
+        );
+        const bArmL = bBrewing
+          ? -0.95 + Math.sin(nowSec * 9.5) * 0.28
+          : bServing
+            ? -0.85
+            : -0.25;
+        const bArmR = bBrewing
+          ? -0.9 - Math.sin(nowSec * 9.5) * 0.28
+          : bServing
+            ? -1.05
+            : -0.45;
+        world.baristaLeftArm.rotation.x = THREE.MathUtils.damp(
+          world.baristaLeftArm.rotation.x,
+          bArmL,
+          12,
+          rawDt,
+        );
+        world.baristaRightArm.rotation.x = THREE.MathUtils.damp(
+          world.baristaRightArm.rotation.x,
+          bArmR,
+          12,
+          rawDt,
+        );
       }
 
       // Promotor Exterior con Botarga (anima en banqueta exterior + skin equipada)

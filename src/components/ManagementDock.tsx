@@ -39,16 +39,19 @@ import { getWorldCityByCode } from '../data/worldCities';
 import {
   BAKER_UNIFORM_STYLES,
   BakerUniformStyleId,
-  getBakerGoldenChancePct,
   getBakerSecondsPerBread,
   getBakerTrayExtraBreads,
-  getCashierQueuePatienceBonusPct,
+  getBaristaBrewSeconds,
   getCashierServeSeconds,
-  getCashierTipBonusPct,
+  getPrincipalSkillPointsInfo,
   getPrincipalSkillUpgradeCost,
   MAX_PRINCIPAL_SKILL_LEVEL,
   PrincipalBakerId,
 } from '../data/expansionV11';
+import {
+  StaffRoleIllustration,
+  UpgradeIllustration,
+} from './CatalogIllustrations';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   formatNoticeSpec,
@@ -806,6 +809,34 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 const cost = getNextUpgradeCost(u.id);
                 const levelLocked = snapshot.level < u.requiredLevel;
                 const canAfford = !levelLocked && cost !== null && snapshot.money >= cost;
+                const ptsPerLv =
+                  u.id === 'ovenSpeed' || u.id === 'bakerAssistant' || u.id === 'cashierBot'
+                    ? 2
+                    : u.id === 'cafeSeating'
+                      ? 4
+                      : 3;
+                const statNameEs =
+                  u.id === 'ovenSpeed' || u.id === 'bakerAssistant' || u.id === 'cashierBot'
+                    ? 'pts Velocidad'
+                    : u.id === 'displayCapacity' || u.id === 'autoRestock'
+                      ? 'pts Capacidad'
+                      : u.id === 'cafeSeating'
+                        ? 'pts Confort/Propinas'
+                        : u.id === 'sanitationCare'
+                          ? 'pts Higiene/Propinas'
+                          : 'pts Calidad';
+                const statNameEn =
+                  u.id === 'ovenSpeed' || u.id === 'bakerAssistant' || u.id === 'cashierBot'
+                    ? 'pts Speed'
+                    : u.id === 'displayCapacity' || u.id === 'autoRestock'
+                      ? 'pts Capacity'
+                      : u.id === 'cafeSeating'
+                        ? 'pts Comfort/Tips'
+                        : u.id === 'sanitationCare'
+                          ? 'pts Hygiene/Tips'
+                          : 'pts Quality';
+                const currentPts = (lv + 1) * ptsPerLv;
+                const nextPts = isMax ? null : (lv + 2) * ptsPerLv;
 
                 return (
                   <div
@@ -816,27 +847,44 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         : 'border-[#ecc38b]/60 bg-[#fffaf1]'
                     }`}
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-1.5">
-                        <span className="min-w-0 flex-1 text-[11px] leading-tight font-bold break-words text-[#361c10]">
-                          {uText.name}
-                        </span>
-                        <span className="font-mono-tabular shrink-0 text-[10px] font-bold text-[#0d9488]">
-                          {levelLocked
-                            ? `${lvShort}${u.requiredLevel}`
-                            : `${lvShort} ${lv}/${u.maxLevel}`}
-                        </span>
+                    <div className="flex items-start gap-2">
+                      <UpgradeIllustration
+                        upgradeId={u.id}
+                        className="h-10 w-10 shrink-0 rounded-lg shadow-2xs"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-1">
+                          <span className="min-w-0 flex-1 text-[11px] leading-tight font-bold break-words text-[#361c10]">
+                            {uText.name}
+                          </span>
+                          <span className="font-mono-tabular shrink-0 text-[10px] font-bold text-[#0d9488]">
+                            {levelLocked
+                              ? `${lvShort}${u.requiredLevel}`
+                              : `${lvShort} ${lv}/${u.maxLevel}`}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-[#6e4123]">
+                          {uText.description}
+                        </p>
+                        <div className="mt-1 inline-flex items-center gap-1 rounded border border-[#059669]/35 bg-[#ecfdf5] px-1.5 py-0.25 text-[9px] font-extrabold text-[#047857]">
+                          <span>
+                            {lang === 'es'
+                              ? `+${currentPts} ${statNameEs}${
+                                  nextPts !== null ? ` → +${nextPts} (+${ptsPerLv} pts)` : ''
+                                }`
+                              : `+${currentPts} ${statNameEn}${
+                                  nextPts !== null ? ` → +${nextPts} (+${ptsPerLv} pts)` : ''
+                                }`}
+                          </span>
+                        </div>
                       </div>
-                      <p className="mt-0.5 text-[10px] leading-snug text-[#6e4123]">
-                        {uText.description}
-                      </p>
                     </div>
 
                     <button
                       type="button"
                       onClick={() => onBuyUpgrade(u.id)}
                       disabled={levelLocked || isMax || !canAfford}
-                      className={`mt-1 w-full cursor-pointer rounded-md px-2 py-0.5 text-[10.5px] font-bold transition-colors ${
+                      className={`mt-1.5 w-full cursor-pointer rounded-md px-2 py-0.5 text-[10.5px] font-bold transition-colors ${
                         isMax
                           ? 'cursor-default bg-[#d1fae5] text-[#065f46]'
                           : levelLocked
@@ -848,7 +896,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         ? `${t.requiresLevel} ${u.requiredLevel}`
                         : isMax
                           ? t.maxLevel
-                          : `${t.upgradeBtn} · $${cost}`}
+                          : `${t.upgradeBtn} (+${ptsPerLv} pts) · $${cost}`}
                     </button>
                   </div>
                 );
@@ -1034,6 +1082,10 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
 
           {activeTab === 'staff' && (() => {
             const staffSecurityLocked = snapshot.level < STAFF_SECURITY_UNLOCK_LEVEL;
+            const hasEspressoMachine = hasOwnedShopBaseItem(
+              snapshot.ownedShopItems,
+              'machEspressoBarista',
+            );
             const principalCards: Array<{
               id: PrincipalBakerId;
               hired: boolean;
@@ -1064,6 +1116,16 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 roleEs: 'Hornos: hornea automáticamente (1.50s → 0.62s/pan) y abastece vitrinas',
                 roleEn: 'Ovens: auto-bakes in idle ovens (1.50s → 0.62s/loaf) & restocks',
               },
+              {
+                id: 'master_barista',
+                hired: snapshot.hasBaristaStaff,
+                hireRole: 'barista',
+                hireCost: STAFF_HIRE_COSTS.barista,
+                nameEs: 'Barista / Encargado de Cafetería',
+                nameEn: 'Barista / Coffee Station Manager',
+                roleEs: 'Cafetería / Espresso: prepara bebidas de café y sube ticket promedio',
+                roleEn: 'Espresso Station: brews specialty coffee & boosts average ticket',
+              },
             ];
             const serverMember = snapshot.hiredStaff.find((s) => s.role === 'server');
             const cleanerMember = snapshot.hiredStaff.find((s) => s.role === 'cleaner');
@@ -1072,91 +1134,119 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
             const cleanTierText =
               cleanPct >= 85
                 ? lang === 'es'
-                  ? '+10% propinas'
-                  : '+10% tips'
+                  ? '+3 pts Propinas'
+                  : '+3 pts Tips'
                 : cleanPct < 40
                   ? lang === 'es'
-                    ? '-22% propinas'
-                    : '-22% tips'
+                    ? '-4 pts Propinas'
+                    : '-4 pts Tips'
                   : cleanPct < 60
                     ? lang === 'es'
-                      ? '-10% propinas'
-                      : '-10% tips'
+                      ? '-2 pts Propinas'
+                      : '-2 pts Tips'
                     : lang === 'es'
-                      ? 'Normal'
-                      : 'Normal';
+                      ? '+1 pt Higiene'
+                      : '+1 pt Hygiene';
             const activePromoterSkin =
               PROMOTER_SKINS_CATALOG.find((s) => s.id === snapshot.promoterSkinId) ??
               PROMOTER_SKINS_CATALOG[0];
-            const promoterTrafficPct =
-              18 +
-              ((promoterMember?.level ?? 1) - 1) * 5 +
-              activePromoterSkin.trafficBonusPct;
+            const promoterCurLv = promoterMember?.level ?? 1;
+            const promoterCurPts =
+              4 + (promoterCurLv - 1) * 4 + (activePromoterSkin.trafficPts ?? 2);
+            const promoterNextPts =
+              promoterCurLv < 5 ? promoterCurPts + 4 : null;
+
+            const serverCurLv = serverMember?.level ?? 1;
+            const serverCurPts = serverCurLv * 3;
+            const serverNextPts = serverCurLv < 5 ? (serverCurLv + 1) * 3 : null;
+
+            const cleanerCurLv = cleanerMember?.level ?? 1;
+            const cleanerCurPts = cleanerCurLv * 3;
+            const cleanerNextPts = cleanerCurLv < 5 ? (cleanerCurLv + 1) * 3 : null;
 
             return (
             <div className="flex flex-col gap-1.5">
-              {/* CONTRATACIÓN INMEDIATA DESDE NIVEL 1 + MEJORAS INDIVIDUALES (TAMBIÉN TOCABLES EN 3D) */}
+              {/* CONTRATACIÓN DE CAJERO, PANADERO Y BARISTA DE CAFETERÍA + MEJORAS POR PUNTOS */}
               <div className="rounded-lg border border-[#f59e0b]/60 bg-[#fff9eb] p-1.5 text-[11px]">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <span className="font-extrabold text-[#4e2612]">
                     {lang === 'es'
-                      ? 'Equipo Principal (Desde Nivel 1 · Tócales en el mapa 3D)'
-                      : 'Core Staff (From Level 1 · Tap in 3D bakery)'}
+                      ? 'Equipo Principal y Cafetería (Tócales en 3D · Mejoras por Puntos)'
+                      : 'Core Staff & Coffee Bar (Tap in 3D · Clear Point Upgrades)'}
                   </span>
                   <span className="rounded bg-[#fef3c7] px-1.5 py-0.25 text-[9px] font-extrabold text-[#92400e]">
-                    {lang === 'es' ? 'Progresión Nv. 1–10' : 'Lv. 1–10 Upgrades'}
+                    {lang === 'es' ? 'Progresión Nv. 1–10 (+pts)' : 'Lv. 1–10 Point Upgrades'}
                   </span>
                 </div>
-                <div className="mt-1 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                <div className="mt-1 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                   {principalCards.map((card) => {
-                    const prof = snapshot.principalBakers[card.id];
+                    const prof =
+                      snapshot.principalBakers[card.id] ?? {
+                        id: card.id,
+                        speedLevel: 1,
+                        carryLevel: 1,
+                        charismaLevel: 1,
+                        uniformStyle: 'match_skin' as BakerUniformStyleId,
+                      };
                     const isBakerCard = card.id === 'master_baker';
+                    const isBaristaCard = card.id === 'master_barista';
                     const skills: Array<{
                       key: 'speedLevel' | 'carryLevel' | 'charismaLevel';
                       labelEs: string;
                       labelEn: string;
-                      statStr: string;
                     }> = isBakerCard
                       ? [
                           {
                             key: 'speedLevel',
                             labelEs: 'Vel. Horneo',
                             labelEn: 'Bake Speed',
-                            statStr: `${getBakerSecondsPerBread(prof.speedLevel).toFixed(2)}s`,
                           },
                           {
                             key: 'carryLevel',
-                            labelEs: 'Charola',
+                            labelEs: 'Cap. Charola',
                             labelEn: 'Tray Cap.',
-                            statStr: `+${getBakerTrayExtraBreads(prof.carryLevel)}`,
                           },
                           {
                             key: 'charismaLevel',
-                            labelEs: 'Artesano',
-                            labelEn: 'Artisan',
-                            statStr: `${getBakerGoldenChancePct(prof.charismaLevel)}%`,
+                            labelEs: 'Pan Dorado',
+                            labelEn: 'Artisan Gold',
                           },
                         ]
-                      : [
-                          {
-                            key: 'speedLevel',
-                            labelEs: 'Vel. Cobro',
-                            labelEn: 'Checkout',
-                            statStr: `${getCashierServeSeconds(prof.speedLevel).toFixed(2)}s`,
-                          },
-                          {
-                            key: 'charismaLevel',
-                            labelEs: 'Propinas',
-                            labelEn: 'Tips',
-                            statStr: `+${getCashierTipBonusPct(prof.charismaLevel)}%`,
-                          },
-                          {
-                            key: 'carryLevel',
-                            labelEs: 'Fila',
-                            labelEn: 'Queue',
-                            statStr: `+${getCashierQueuePatienceBonusPct(prof.carryLevel)}%`,
-                          },
-                        ];
+                      : isBaristaCard
+                        ? [
+                            {
+                              key: 'speedLevel',
+                              labelEs: 'Extracción',
+                              labelEn: 'Brew Speed',
+                            },
+                            {
+                              key: 'carryLevel',
+                              labelEs: 'Ticket Café',
+                              labelEn: 'Cafe Ticket',
+                            },
+                            {
+                              key: 'charismaLevel',
+                              labelEs: 'Arte Latte',
+                              labelEn: 'Latte Tips',
+                            },
+                          ]
+                        : [
+                            {
+                              key: 'speedLevel',
+                              labelEs: 'Vel. Cobro',
+                              labelEn: 'Checkout',
+                            },
+                            {
+                              key: 'charismaLevel',
+                              labelEs: 'Propinas',
+                              labelEn: 'Tip Bonus',
+                            },
+                            {
+                              key: 'carryLevel',
+                              labelEs: 'Paciencia',
+                              labelEn: 'Patience',
+                            },
+                          ];
 
                     return (
                       <div
@@ -1167,17 +1257,18 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                             : 'border-[#e6be82]/70 bg-[#fff8eb]'
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-1">
-                          <div className="min-w-0">
+                        <div className="flex items-start justify-between gap-1.5">
+                          <StaffRoleIllustration
+                            role={card.id}
+                            className="h-10 w-10 shrink-0 rounded-lg shadow-2xs"
+                          />
+                          <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1 font-extrabold text-[#361c10]">
-                              {isBakerCard ? (
-                                <ChefToqueIcon strokeWidth={2} className="h-3 w-3 shrink-0 text-[#d97706]" />
-                              ) : (
-                                <CashierBellIcon strokeWidth={2} className="h-3 w-3 shrink-0 text-[#0d9488]" />
-                              )}
-                              <span>{lang === 'es' ? card.nameEs : card.nameEn}</span>
+                              <span className="truncate">
+                                {lang === 'es' ? card.nameEs : card.nameEn}
+                              </span>
                             </div>
-                            <p className="text-[9.5px] text-[#784625]">
+                            <p className="line-clamp-2 text-[9.5px] leading-tight text-[#784625]">
                               {lang === 'es' ? card.roleEs : card.roleEn}
                             </p>
                           </div>
@@ -1195,22 +1286,26 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                                 {isBakerCard
                                   ? snapshot.staffVisualState.bakerTask === 'baking'
                                     ? lang === 'es'
-                                      ? 'Horneando'
-                                      : 'Baking'
-                                    : snapshot.staffVisualState.bakerTask === 'restocking'
-                                      ? lang === 'es'
-                                        ? 'Abasteciendo'
-                                        : 'Restocking'
-                                      : lang === 'es'
-                                        ? 'En pausa'
-                                        : 'Idle'
-                                  : snapshot.staffVisualState.cashierTask === 'counter'
-                                    ? lang === 'es'
-                                      ? 'Cobrando'
-                                      : 'Checkout'
+                                      ? `${getBakerSecondsPerBread(prof.speedLevel).toFixed(2)}s · Horneo`
+                                      : `${getBakerSecondsPerBread(prof.speedLevel).toFixed(2)}s · Baking`
                                     : lang === 'es'
-                                      ? 'En espera'
-                                      : 'Standby'}
+                                      ? 'Activo'
+                                      : 'Active'
+                                  : isBaristaCard
+                                    ? snapshot.staffVisualState.baristaTask === 'brewing'
+                                      ? lang === 'es'
+                                        ? `${getBaristaBrewSeconds(prof.speedLevel).toFixed(2)}s · Espresso`
+                                        : `${getBaristaBrewSeconds(prof.speedLevel).toFixed(2)}s · Brewing`
+                                      : lang === 'es'
+                                        ? 'En cafetería'
+                                        : 'At coffee bar'
+                                    : snapshot.staffVisualState.cashierTask === 'counter'
+                                      ? lang === 'es'
+                                        ? `${getCashierServeSeconds(prof.speedLevel).toFixed(2)}s · Caja`
+                                        : `${getCashierServeSeconds(prof.speedLevel).toFixed(2)}s · Checkout`
+                                      : lang === 'es'
+                                        ? 'En caja'
+                                        : 'At register'}
                               </span>
                             </div>
                           ) : (
@@ -1227,6 +1322,29 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                           )}
                         </div>
 
+                        {isBaristaCard && (
+                          <div className="mt-1 flex items-center justify-between rounded bg-[#fef3c7] px-1.5 py-0.5 text-[8.5px] font-bold text-[#92400e]">
+                            <span>
+                              {hasEspressoMachine
+                                ? lang === 'es'
+                                  ? '☕ Máquina Espresso activa en local'
+                                  : '☕ Espresso Machine active in shop'
+                                : lang === 'es'
+                                  ? '☕ Estación: Máquina de Cafetería / Espresso'
+                                  : '☕ Workstation: Coffee / Espresso Machine'}
+                            </span>
+                            {!hasEspressoMachine && (
+                              <button
+                                type="button"
+                                onClick={onOpenCoinShop}
+                                className="cursor-pointer rounded bg-[#d97706] px-1.5 py-0.25 text-[8px] font-extrabold text-white hover:bg-[#b45309]"
+                              >
+                                {lang === 'es' ? 'Ver Máquina' : 'Get Machine'}
+                              </button>
+                            )}
+                          </div>
+                        )}
+
                         {card.hired ? (
                           <>
                             <div className="mt-1 grid grid-cols-3 gap-1">
@@ -1235,22 +1353,37 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                                 const cost = getPrincipalSkillUpgradeCost(lv);
                                 const maxed = cost === null || lv >= MAX_PRINCIPAL_SKILL_LEVEL;
                                 const canBuy = !maxed && snapshot.money >= (cost ?? 0);
+                                const ptsInfo = getPrincipalSkillPointsInfo(card.id, sk.key, lv);
                                 return (
                                   <button
                                     key={sk.key}
                                     type="button"
                                     disabled={maxed || !canBuy || !onUpgradePrincipalBaker}
                                     onClick={() => onUpgradePrincipalBaker?.(card.id, sk.key)}
-                                    className="flex min-h-[30px] cursor-pointer flex-col items-center justify-center rounded-md border border-[#e4b674] bg-[#fff4dd] px-1 py-0.5 text-center transition-colors hover:bg-[#ffe8bd] disabled:cursor-not-allowed disabled:opacity-50"
+                                    title={
+                                      ptsInfo.nextPts !== null
+                                        ? lang === 'es'
+                                          ? `Actual: +${ptsInfo.currentPts} pts → Sig. nivel: +${ptsInfo.nextPts} pts (+${ptsInfo.deltaPts} pts)`
+                                          : `Current: +${ptsInfo.currentPts} pts → Next level: +${ptsInfo.nextPts} pts (+${ptsInfo.deltaPts} pts)`
+                                        : lang === 'es'
+                                          ? 'Nivel máximo alcanzado'
+                                          : 'Max level reached'
+                                    }
+                                    className="flex min-h-[32px] cursor-pointer flex-col items-center justify-center rounded-md border border-[#e4b674] bg-[#fff4dd] px-1 py-0.5 text-center transition-colors hover:bg-[#ffe8bd] disabled:cursor-not-allowed disabled:opacity-50"
                                   >
-                                    <span className="text-[9px] font-extrabold text-[#5a2813]">
-                                      {lang === 'es' ? sk.labelEs : sk.labelEn}
+                                    <span className="text-[8.5px] font-extrabold text-[#5a2813]">
+                                      {lang === 'es' ? sk.labelEs : sk.labelEn} (Nv.{lv})
                                     </span>
-                                    <span className="font-mono-tabular text-[8.5px] font-bold text-[#0f766e]">
-                                      Nv.{lv} · {sk.statStr}
+                                    <span className="font-mono-tabular text-[8.5px] font-extrabold text-[#0f766e]">
+                                      +{ptsInfo.currentPts} pts
+                                      {ptsInfo.nextPts !== null ? ` → +${ptsInfo.nextPts}` : ''}
                                     </span>
-                                    <span className="font-mono-tabular text-[9px] font-black text-[#047857]">
-                                      {maxed ? (lang === 'es' ? 'MÁX' : 'MAX') : `$${cost}`}
+                                    <span className="font-mono-tabular text-[8.5px] font-black text-[#047857]">
+                                      {maxed
+                                        ? lang === 'es'
+                                          ? 'MÁX'
+                                          : 'MAX'
+                                        : `$${cost} (+${ptsInfo.deltaPts} pts)`}
                                     </span>
                                   </button>
                                 );
@@ -1295,14 +1428,18 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                             </div>
                           </>
                         ) : (
-                          <div className="mt-1 rounded border border-dashed border-[#e4b674]/70 bg-[#fffcf5] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#784625]">
+                          <div className="mt-1 rounded border border-dashed border-[#e4b674]/70 bg-[#fffcf5] px-1.5 py-0.5 text-[9px] font-semibold text-[#784625]">
                             {card.id === 'master_cashier'
                               ? lang === 'es'
-                                ? 'Cobro manual en caja. Contrátalo para automatizar.'
-                                : 'Manual checkout. Hire to automate.'
-                              : lang === 'es'
-                                ? 'Horneado manual. Contrátalo para automatizar.'
-                                : 'Manual baking. Hire to automate.'}
+                                ? 'Base: +2 pts Velocidad · +3 pts Propinas · +2 pts Paciencia'
+                                : 'Base: +2 pts Speed · +3 pts Tips · +2 pts Patience'
+                              : card.id === 'master_barista'
+                                ? lang === 'es'
+                                  ? 'Base: +2 pts Velocidad · +3 pts Ticket Café · +3 pts Propinas'
+                                  : 'Base: +2 pts Speed · +3 pts Cafe Ticket · +3 pts Tips'
+                                : lang === 'es'
+                                  ? 'Base: +2 pts Velocidad · +3 pts Capacidad · +3 pts Calidad'
+                                  : 'Base: +2 pts Speed · +3 pts Capacity · +3 pts Quality'}
                           </div>
                         )}
                       </div>
@@ -1335,42 +1472,42 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         : 'border-[#e6be82]/70 bg-[#fff8eb]'
                     }`}
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-1">
-                        <div className="min-w-0">
-                          <span className="inline-block rounded bg-[#e0f2fe] px-1 py-0.2 text-[8.5px] font-extrabold text-[#0369a1]">
-                            {lang === 'es' ? 'Salón y Mesas' : 'Dining Room'}
-                          </span>
-                          <div className="mt-0.5 flex items-center gap-1 font-extrabold text-[#361c10]">
-                            <Coffee className="h-3 w-3 shrink-0 text-[#0d9488]" />
-                            <span className="truncate">
-                              {lang === 'es' ? 'Mesero de Salón' : 'Table Server'}
+                    <div className="flex items-start gap-2">
+                      <StaffRoleIllustration
+                        role="server"
+                        className="h-10 w-10 shrink-0 rounded-lg shadow-2xs"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-1">
+                          <div className="min-w-0">
+                            <span className="inline-block rounded bg-[#e0f2fe] px-1 py-0.2 text-[8.5px] font-extrabold text-[#0369a1]">
+                              {lang === 'es' ? 'Salón y Mesas' : 'Dining Room'}
                             </span>
+                            <div className="mt-0.5 flex items-center gap-1 font-extrabold text-[#361c10]">
+                              <span className="truncate">
+                                {lang === 'es' ? 'Mesero de Salón' : 'Table Server'}
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                        {serverMember ? (
                           <span className="font-mono-tabular shrink-0 rounded bg-[#dcfce7] px-1 py-0.25 text-[8.5px] font-extrabold text-[#15803d]">
-                            {lang === 'es' ? `Nv.${serverMember.level}/5` : `Lv.${serverMember.level}/5`}
+                            +{serverCurPts} pts {lang === 'es' ? 'Propinas' : 'Tips'}
+                            {serverNextPts ? ` → +${serverNextPts}` : ''}
                           </span>
-                        ) : null}
+                        </div>
+                        <p className="mt-0.5 text-[9.5px] leading-snug text-[#784625]">
+                          {lang === 'es'
+                            ? 'Atiende mesas y sirve pedidos sentados (+3 pts Propinas/Carisma por nivel).'
+                            : 'Delivers orders to seated guests (+3 pts Tips/Charisma per level).'}
+                        </p>
                       </div>
-                      <p className="mt-0.5 text-[9.5px] leading-snug text-[#784625]">
-                        {lang === 'es'
-                          ? 'Atiende mesas y sirve pedidos sentados automáticamente.'
-                          : 'Automatically delivers baked orders to seated table guests.'}
-                      </p>
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1">
                       {serverMember ? (
                         <>
                           <span className="rounded bg-[#e0f2fe] px-1 py-0.2 text-[8.5px] font-bold text-[#0369a1]">
-                            {snapshot.staffVisualState.serverTask === 'serving'
-                              ? lang === 'es'
-                                ? 'Sirviendo mesa'
-                                : 'Serving table'
-                              : lang === 'es'
-                                ? 'Listo en salón'
-                                : 'On floor'}
+                            {lang === 'es'
+                              ? `Nv.${serverMember.level}/5 · Activo`
+                              : `Lv.${serverMember.level}/5 · Active`}
                           </span>
                           <div className="flex items-center gap-1">
                             <button
@@ -1383,7 +1520,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                                 ? lang === 'es'
                                   ? 'Máx'
                                   : 'Max'
-                                : `${t.train} ($${Math.round(serverMember.hiredCost * 0.65 * serverMember.level)})`}
+                                : `${t.train} (+3 pts · $${Math.round(serverMember.hiredCost * 0.65 * serverMember.level)})`}
                             </button>
                             <button
                               type="button"
@@ -1396,14 +1533,10 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         </>
                       ) : (
                         <>
-                          <span className="text-[8.5px] font-semibold text-[#9a785c]">
-                            {snapshot.waitingTableServiceCount > 0
-                              ? lang === 'es'
-                                ? `${snapshot.waitingTableServiceCount} mesa(s) esperando`
-                                : `${snapshot.waitingTableServiceCount} table(s) waiting`
-                              : lang === 'es'
-                                ? 'Servicio manual activo'
-                                : 'Manual service active'}
+                          <span className="text-[8.5px] font-semibold text-[#047857]">
+                            {lang === 'es'
+                              ? 'Base: +3 pts Propinas · +2 pts Velocidad'
+                              : 'Base: +3 pts Tips · +2 pts Speed'}
                           </span>
                           <button
                             type="button"
@@ -1428,36 +1561,41 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         : 'border-[#e6be82]/70 bg-[#fff8eb]'
                     }`}
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-1">
-                        <div className="min-w-0">
-                          <span className="inline-block rounded bg-[#dcfce7] px-1 py-0.2 text-[8.5px] font-extrabold text-[#15803d]">
-                            {lang === 'es' ? 'Limpieza 3D' : 'Cleaning 3D'}
-                          </span>
-                          <div className="mt-0.5 flex items-center gap-1 font-extrabold text-[#361c10]">
-                            <Sparkles className="h-3 w-3 shrink-0 text-[#059669]" />
-                            <span className="truncate">
-                              {lang === 'es' ? 'Personal de Aseo' : 'Bakery Cleaner'}
+                    <div className="flex items-start gap-2">
+                      <StaffRoleIllustration
+                        role="cleaner"
+                        className="h-10 w-10 shrink-0 rounded-lg shadow-2xs"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-1">
+                          <div className="min-w-0">
+                            <span className="inline-block rounded bg-[#dcfce7] px-1 py-0.2 text-[8.5px] font-extrabold text-[#15803d]">
+                              {lang === 'es' ? 'Limpieza 3D' : 'Cleaning 3D'}
                             </span>
+                            <div className="mt-0.5 flex items-center gap-1 font-extrabold text-[#361c10]">
+                              <span className="truncate">
+                                {lang === 'es' ? 'Personal de Aseo' : 'Bakery Cleaner'}
+                              </span>
+                            </div>
                           </div>
+                          <span
+                            className={`font-mono-tabular shrink-0 rounded px-1 py-0.25 text-[8.5px] font-extrabold ${
+                              cleanPct >= 85
+                                ? 'bg-[#dcfce7] text-[#15803d]'
+                                : cleanPct < 60
+                                  ? 'bg-[#fee2e2] text-[#b91c1c]'
+                                  : 'bg-[#fef3c7] text-[#b45309]'
+                            }`}
+                          >
+                            +{cleanerCurPts} pts{cleanerNextPts ? ` → +${cleanerNextPts}` : ''} · {cleanTierText}
+                          </span>
                         </div>
-                        <span
-                          className={`font-mono-tabular shrink-0 rounded px-1 py-0.25 text-[8.5px] font-extrabold ${
-                            cleanPct >= 85
-                              ? 'bg-[#dcfce7] text-[#15803d]'
-                              : cleanPct < 60
-                                ? 'bg-[#fee2e2] text-[#b91c1c]'
-                                : 'bg-[#fef3c7] text-[#b45309]'
-                          }`}
-                        >
-                          {cleanPct}% · {cleanTierText}
-                        </span>
+                        <p className="mt-0.5 text-[9.5px] leading-snug text-[#784625]">
+                          {lang === 'es'
+                            ? 'Barre migas del suelo y estaciones (+3 pts Higiene/Confort por nivel).'
+                            : 'Sweeps floor & station crumbs (+3 pts Hygiene/Comfort per level).'}
+                        </p>
                       </div>
-                      <p className="mt-0.5 text-[9.5px] leading-snug text-[#784625]">
-                        {lang === 'es'
-                          ? 'Barre migas del suelo y estaciones; mantiene +10% en propinas.'
-                          : 'Sweeps floor & station crumbs automatically to keep +10% tips.'}
-                      </p>
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1">
                       {cleanerMember ? (
@@ -1482,7 +1620,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                                 ? lang === 'es'
                                   ? 'Máx'
                                   : 'Max'
-                                : `${t.train} ($${Math.round(cleanerMember.hiredCost * 0.65 * cleanerMember.level)})`}
+                                : `${t.train} (+3 pts · $${Math.round(cleanerMember.hiredCost * 0.65 * cleanerMember.level)})`}
                             </button>
                             <button
                               type="button"
@@ -1504,8 +1642,8 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                               {lang === 'es' ? 'Limpiar ahora' : 'Clean now'}
                             </button>
                           ) : (
-                            <span className="text-[8.5px] font-semibold text-[#9a785c]">
-                              {lang === 'es' ? 'Toca manchas 3D' : 'Tap 3D grime'}
+                            <span className="text-[8.5px] font-semibold text-[#047857]">
+                              {lang === 'es' ? 'Base: +3 pts Higiene' : 'Base: +3 pts Hygiene'}
                             </span>
                           )}
                           <button
@@ -1531,28 +1669,35 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         : 'border-[#e6be82]/70 bg-[#fff8eb]'
                     }`}
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-1">
-                        <div className="min-w-0">
-                          <span className="inline-block rounded bg-[#fef3c7] px-1 py-0.2 text-[8.5px] font-extrabold text-[#b45309]">
-                            {lang === 'es' ? 'Exterior · Acera' : 'Street Front'}
-                          </span>
-                          <div className="mt-0.5 flex items-center gap-1 font-extrabold text-[#361c10]">
-                            <TrendingUp className="h-3 w-3 shrink-0 text-[#d97706]" />
-                            <span className="truncate">
-                              {lang === 'es' ? 'Promotor Exterior' : 'Street Promoter'}
+                    <div className="flex items-start gap-2">
+                      <StaffRoleIllustration
+                        role="promoter"
+                        skinId={snapshot.promoterSkinId}
+                        className="h-10 w-10 shrink-0 rounded-lg shadow-2xs"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-1">
+                          <div className="min-w-0">
+                            <span className="inline-block rounded bg-[#fef3c7] px-1 py-0.2 text-[8.5px] font-extrabold text-[#b45309]">
+                              {lang === 'es' ? 'Exterior · Acera' : 'Street Front'}
                             </span>
+                            <div className="mt-0.5 flex items-center gap-1 font-extrabold text-[#361c10]">
+                              <span className="truncate">
+                                {lang === 'es' ? 'Promotor Exterior' : 'Street Promoter'}
+                              </span>
+                            </div>
                           </div>
+                          <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1 py-0.25 text-[8.5px] font-extrabold text-[#92400e]">
+                            +{promoterCurPts} pts {lang === 'es' ? 'Popularidad' : 'Popularity'}
+                            {promoterNextPts ? ` → +${promoterNextPts}` : ''}
+                          </span>
                         </div>
-                        <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1 py-0.25 text-[8.5px] font-extrabold text-[#92400e]">
-                          +{promoterTrafficPct}% {lang === 'es' ? 'flujo' : 'traffic'}
-                        </span>
+                        <p className="mt-0.5 text-[9.5px] leading-snug text-[#784625]">
+                          {lang === 'es'
+                            ? 'Anima en la entrada con botarga 3D (+4 pts Popularidad/Confort por nivel).'
+                            : 'Draws extra street shoppers outside in 3D (+4 pts Popularity per level).'}
+                        </p>
                       </div>
-                      <p className="mt-0.5 text-[9.5px] leading-snug text-[#784625]">
-                        {lang === 'es'
-                          ? 'Anima en la entrada con botarga 3D para atraer mucho más público.'
-                          : 'Draws extra street shoppers outside in 3D with swappable mascot suits.'}
-                      </p>
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1">
                       {promoterMember ? (
@@ -1573,7 +1718,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                                 ? lang === 'es'
                                   ? 'Máx'
                                   : 'Max'
-                                : `${t.train} ($${Math.round(promoterMember.hiredCost * 0.65 * promoterMember.level)})`}
+                                : `${t.train} (+4 pts · $${Math.round(promoterMember.hiredCost * 0.65 * promoterMember.level)})`}
                             </button>
                             <button
                               type="button"
@@ -1586,8 +1731,8 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         </>
                       ) : (
                         <>
-                          <span className="text-[8.5px] font-semibold text-[#9a785c]">
-                            {lang === 'es' ? 'Rol premium exterior' : 'Premium outdoor role'}
+                          <span className="text-[8.5px] font-semibold text-[#92400e]">
+                            {lang === 'es' ? 'Base: +4 pts Popularidad' : 'Base: +4 pts Popularity'}
                           </span>
                           <button
                             type="button"
@@ -1645,10 +1790,11 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                                   : 'cursor-not-allowed border-[#e4b674]/40 bg-[#f9f4eb] opacity-60'
                           }`}
                         >
-                          <div className="flex w-full items-center justify-between gap-1">
-                            <span
-                              className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/25"
-                              style={{ backgroundColor: skin.accentHex }}
+                          <div className="flex w-full items-center gap-1.5">
+                            <StaffRoleIllustration
+                              role="promoter"
+                              skinId={skin.id}
+                              className="h-7 w-7 shrink-0 rounded-md"
                             />
                             <span className="truncate text-[9px] font-extrabold text-[#361c10]">
                               {lang === 'es' ? skin.nameEs : skin.nameEn}
@@ -1656,7 +1802,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                           </div>
                           <div className="mt-0.5 flex w-full items-center justify-between gap-1 text-[8.5px] font-bold">
                             <span className="text-[#0f766e]">
-                              +{skin.trafficBonusPct}% / +{skin.tipBonusPct}%
+                              +{skin.trafficPts} pts Pop. · +{skin.tipPts} pts Prop.
                             </span>
                             <span
                               className={`font-mono-tabular rounded px-1 py-0.2 font-extrabold ${
@@ -1703,15 +1849,21 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
 
               <div className={`rounded-lg border border-[#e0a863]/55 bg-[#fff8eb] p-1.5 text-[11px] ${staffSecurityLocked ? 'opacity-75' : ''}`}>
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <div>
-                    <div className="font-extrabold text-[#4e2612]">
-                      {lang === 'es' ? 'Velador Nocturno y Nómina' : 'Night Guard & Payroll'}
+                  <div className="flex items-center gap-2">
+                    <StaffRoleIllustration
+                      role="guard"
+                      className="h-10 w-10 shrink-0 rounded-lg shadow-2xs"
+                    />
+                    <div>
+                      <div className="font-extrabold text-[#4e2612]">
+                        {lang === 'es' ? 'Velador Nocturno y Nómina (+4 pts Seguridad)' : 'Night Guard & Payroll (+4 pts Security)'}
+                      </div>
+                      <p className="text-[9.5px] leading-snug text-[#784625]">
+                        {lang === 'es'
+                          ? 'A partir del Nivel 3 patrulla la puerta (21:00–05:00) y detiene ladrones.'
+                          : 'Unlocked at Level 3: patrols the entrance (21:00–05:00) & stops thieves.'}
+                      </p>
                     </div>
-                    <p className="text-[9.5px] leading-snug text-[#784625]">
-                      {lang === 'es'
-                        ? 'A partir del Nivel 3 patrulla la puerta (21:00–05:00) y detiene ladrones.'
-                        : 'Unlocked at Level 3: patrols the entrance (21:00–05:00) & stops thieves.'}
-                    </p>
                   </div>
                   <button
                     type="button"
@@ -1739,40 +1891,53 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         ? lang === 'es'
                           ? 'Cajero / Recepcionista'
                           : 'Cashier / Receptionist'
-                        : staff.role === 'server'
+                        : staff.role === 'barista'
                           ? lang === 'es'
-                            ? 'Mesero de Salón'
-                            : 'Table Server'
-                          : staff.role === 'cleaner'
+                            ? 'Barista de Cafetería'
+                            : 'Coffee Barista'
+                          : staff.role === 'server'
                             ? lang === 'es'
-                              ? 'Personal de Aseo'
-                              : 'Cleaner'
-                            : staff.role === 'promoter'
+                              ? 'Mesero de Salón'
+                              : 'Table Server'
+                            : staff.role === 'cleaner'
                               ? lang === 'es'
-                                ? 'Promotor Exterior'
-                                : 'Street Promoter'
-                              : staff.role === 'guard'
+                                ? 'Personal de Aseo'
+                                : 'Cleaner'
+                              : staff.role === 'promoter'
                                 ? lang === 'es'
-                                  ? 'Velador 21:00–05:00'
-                                  : 'Night Guard 21:00–05:00'
-                                : lang === 'es'
-                                  ? 'Operario'
-                                  : 'Operator';
+                                  ? 'Promotor Exterior'
+                                  : 'Street Promoter'
+                                : staff.role === 'guard'
+                                  ? lang === 'es'
+                                    ? 'Velador 21:00–05:00'
+                                    : 'Night Guard 21:00–05:00'
+                                  : lang === 'es'
+                                    ? 'Operario'
+                                    : 'Operator';
                   const isMaxStaffLv = staff.level >= 5;
+                  const staffPts = Math.max(2, staff.level * 3);
+                  const nextStaffPts = isMaxStaffLv ? null : (staff.level + 1) * 3;
                   return (
-                    <div key={staff.id} className="flex items-center justify-between rounded-lg border border-[#dfb580]/50 bg-white p-1.5 shadow-2xs">
-                      <div className="min-w-0 pr-1">
-                        <div className="flex flex-wrap items-center gap-1">
-                          <span className="text-[11px] font-extrabold text-[#361c10]">{staff.name}</span>
-                          <span className="rounded bg-[#fef3c7] px-1 py-0.2 text-[8.5px] font-bold text-[#92400e]">
-                            {roleTag}
-                          </span>
-                        </div>
-                        <div className="text-[9.5px] font-semibold text-[#784625]">
-                          {lang === 'es' ? `Nv. ${staff.level}/5` : `Lv. ${staff.level}/5`} · {staff.traitName} (+{staff.bonusPercent}%)
-                        </div>
-                        <div className="text-[9px] text-[#9a785c]">
-                          {lang === 'es' ? `Sueldo: $${staff.upkeepCost}/ciclo` : `Wage: $${staff.upkeepCost}/cycle`}
+                    <div key={staff.id} className="flex items-center justify-between gap-2 rounded-lg border border-[#dfb580]/50 bg-white p-1.5 shadow-2xs">
+                      <div className="flex min-w-0 items-center gap-2 pr-1">
+                        <StaffRoleIllustration
+                          role={staff.role}
+                          skinId={staff.role === 'promoter' ? snapshot.promoterSkinId : undefined}
+                          className="h-9 w-9 shrink-0 rounded-lg"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="truncate text-[11px] font-extrabold text-[#361c10]">{staff.name}</span>
+                            <span className="rounded bg-[#fef3c7] px-1 py-0.2 text-[8.5px] font-bold text-[#92400e]">
+                              {roleTag}
+                            </span>
+                          </div>
+                          <div className="text-[9.5px] font-semibold text-[#784625]">
+                            {lang === 'es' ? `Nv. ${staff.level}/5` : `Lv. ${staff.level}/5`} · {staff.traitName} (+{staffPts} pts{nextStaffPts ? ` → +${nextStaffPts} pts` : ''})
+                          </div>
+                          <div className="text-[9px] text-[#9a785c]">
+                            {lang === 'es' ? `Sueldo diario: $${staff.upkeepCost}/día` : `Daily wage: $${staff.upkeepCost}/day`}
+                          </div>
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
@@ -1786,7 +1951,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                             ? lang === 'es'
                               ? 'Máx'
                               : 'Max'
-                            : `${t.train} ($${Math.round(staff.hiredCost * 0.65 * staff.level)})`}
+                            : `${t.train} (+3 pts · $${Math.round(staff.hiredCost * 0.65 * staff.level)})`}
                         </button>
                         <button
                           type="button"
@@ -1802,8 +1967,8 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 {snapshot.hiredStaff.length === 0 && (
                   <div className="py-1.5 text-center text-[10.5px] font-semibold text-[#9a785c] sm:col-span-2">
                     {lang === 'es'
-                      ? 'Sin personal contratado aún. Contrata al Cajero ($120), Panadero ($240), Mesero ($185), Aseo ($160) o Promotor ($850).'
-                      : 'No staff hired yet. Hire your Cashier ($120), Baker ($240), Server ($185), Cleaner ($160), or Promoter ($850).'}
+                      ? 'Sin personal contratado aún. Contrata al Cajero ($120), Panadero ($240), Barista ($210), Mesero ($185), Aseo ($160) o Promotor ($850).'
+                      : 'No staff hired yet. Hire your Cashier ($120), Baker ($240), Barista ($210), Server ($185), Cleaner ($160), or Promoter ($850).'}
                   </div>
                 )}
               </div>
@@ -1852,12 +2017,21 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     const baseCost = secId === 'alarm' ? 140 : secId === 'cameras' ? 220 : secId === 'reinforced_locks' ? 310 : 450;
                     const cost = lv < 3 ? Math.round(baseCost * (lv + 1)) : 0;
                     const name = secId === 'alarm' ? t.alarm : secId === 'cameras' ? t.cameras : secId === 'reinforced_locks' ? t.locks : t.guard;
+                    const curSecPts = (lv + 1) * 4;
+                    const nextSecPts = lv < 3 ? (lv + 2) * 4 : null;
                     return (
-                      <div key={secId} className="flex items-center justify-between rounded-lg border border-[#dfb580]/50 bg-white p-1.5 shadow-2xs">
-                        <div>
-                          <div className="text-[11px] font-extrabold text-[#361c10]">{name}</div>
-                          <div className="text-[9.5px] font-semibold text-[#784625]">
-                            {lang === 'es' ? `Nivel ${lv}/3` : `Level ${lv}/3`}
+                      <div key={secId} className="flex items-center justify-between gap-2 rounded-lg border border-[#dfb580]/50 bg-white p-1.5 shadow-2xs">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <StaffRoleIllustration
+                            role={secId}
+                            className="h-9 w-9 shrink-0 rounded-lg"
+                          />
+                          <div className="min-w-0">
+                            <div className="truncate text-[11px] font-extrabold text-[#361c10]">{name}</div>
+                            <div className="text-[9.5px] font-semibold text-[#784625]">
+                              {lang === 'es' ? `Nv. ${lv}/3` : `Lv. ${lv}/3`} · +{curSecPts} pts {lang === 'es' ? 'Seguridad' : 'Security'}
+                              {nextSecPts ? ` → +${nextSecPts} pts` : ''}
+                            </div>
                           </div>
                         </div>
                         {lv < 3 ? (
@@ -1865,11 +2039,11 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                             type="button"
                             disabled={staffSecurityLocked || snapshot.money < cost}
                             onClick={() => onBuySecurityUpgrade(secId)}
-                            className="cursor-pointer rounded-md bg-gradient-to-b from-[#10b981] to-[#047857] px-2 py-0.5 text-[10.5px] font-bold text-white shadow-2xs hover:from-[#059669] hover:to-[#065f46] disabled:cursor-not-allowed disabled:opacity-45"
+                            className="shrink-0 cursor-pointer rounded-md bg-gradient-to-b from-[#10b981] to-[#047857] px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs hover:from-[#059669] hover:to-[#065f46] disabled:cursor-not-allowed disabled:opacity-45"
                           >
                             {staffSecurityLocked
                               ? `${lang === 'es' ? 'Nv.' : 'Lv.'} ${STAFF_SECURITY_UNLOCK_LEVEL}`
-                              : `${lang === 'es' ? 'Mejorar' : 'Upgrade'} ($${cost})`}
+                              : `${lang === 'es' ? 'Mejorar' : 'Upgrade'} (+4 pts · $${cost})`}
                           </button>
                         ) : (
                           <span className="rounded bg-[#d1fae5] px-1.5 py-0.5 text-[10.5px] font-bold text-[#065f46]">

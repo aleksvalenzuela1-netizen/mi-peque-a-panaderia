@@ -5,9 +5,8 @@ import { getMovableObjectName } from '../i18n/translations';
 import {
   BakerySnapshot,
   getBaseMovableId,
-  getMovableItemBonusPct,
+  getMovableItemStatPoints,
   getMovableItemUpgradeCost,
-  getMovableItemUpgradeStatInfo,
   getShopItemAllInstanceIds,
   isProgressiveArtisanMachine,
   MAX_MOVABLE_ITEM_LEVEL,
@@ -15,6 +14,7 @@ import {
   ShopItemId,
   STORE_ITEM_FEE_USD,
 } from '../types/bakery';
+import { ShopItemIllustration } from './CatalogIllustrations';
 
 interface ObjectInspectorPopupProps {
   objectId: MovableObjectId;
@@ -46,15 +46,9 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
       snapshot.cityItemLevels?.[snapshot.currentCountryCode]?.[objectId] ?? 1,
     ),
   );
-  const curBonusPct = getMovableItemBonusPct(curLv);
-  const maxBonusPct = getMovableItemBonusPct(MAX_MOVABLE_ITEM_LEVEL);
-  const nextLv = curLv < MAX_MOVABLE_ITEM_LEVEL ? curLv + 1 : null;
-  const nextBonusPct = nextLv ? getMovableItemBonusPct(nextLv) : null;
-  const deltaPct =
-    nextBonusPct !== null ? Math.round((nextBonusPct - curBonusPct) * 10) / 10 : 0;
+  const ptsInfo = getMovableItemStatPoints(objectId, curLv);
   const upgradeCost = getMovableItemUpgradeCost(objectId, curLv);
-  const statInfo = getMovableItemUpgradeStatInfo(objectId);
-  const statLabel = lang === 'es' ? statInfo.shortStatEs : statInfo.shortStatEn;
+  const statLabel = lang === 'es' ? ptsInfo.shortStatEs : ptsInfo.shortStatEn;
   const canAffordUpgrade = upgradeCost !== null && snapshot.money >= upgradeCost;
 
   // Evitar guardar el último Horno Artesanal o la última Vitrina Artesanal colocada
@@ -71,8 +65,8 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
   // Calcular posición flotante cerca del objeto tocado, estrictamente dentro de 100dvh / 100vw
   const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 760;
-  const cardW = Math.min(264, vw - 20);
-  const cardH = Math.min(182, Math.max(130, vh - 116));
+  const cardW = Math.min(276, vw - 20);
+  const cardH = Math.min(188, Math.max(130, vh - 116));
 
   let left = Math.round((vw - cardW) / 2);
   let top = Math.round(vh - cardH - 64);
@@ -94,8 +88,9 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
       className="bakery-scroll pointer-events-auto fixed z-30 max-h-[calc(100dvh-96px)] overflow-y-auto rounded-2xl border-2 border-[#f4ba54] bg-[#4a200e] p-2.5 text-[#fff9ef] shadow-[0_12px_30px_rgba(24,8,2,0.55)]"
       style={{ left, top, width: cardW }}
     >
-      {/* Cabecera: nombre, nivel y cerrar */}
-      <div className="flex items-start justify-between gap-1.5">
+      {/* Cabecera: ilustración SVG, nombre, nivel y cerrar */}
+      <div className="flex items-start justify-between gap-2">
+        <ShopItemIllustration itemId={baseId} className="h-9 w-9 shrink-0 rounded-lg" />
         <div className="min-w-0 flex-1">
           <div className="truncate text-xs font-extrabold text-[#ffd54f]">{itemName}</div>
           <div className="mt-0.5 flex flex-wrap items-center gap-1">
@@ -105,7 +100,7 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
             <span className="font-mono-tabular inline-flex items-center gap-0.5 rounded bg-[#065f46]/85 px-1.5 py-0.5 text-[10px] font-bold text-[#a7f3d0]">
               <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#34d399]" />
               <span>
-                {statLabel}: +{curBonusPct}%
+                +{ptsInfo.currentPts} {statLabel}
               </span>
             </span>
           </div>
@@ -120,7 +115,7 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
         </button>
       </div>
 
-      {/* Barra compacta de progreso Nv. 1 -> 25 (+20% máx.) */}
+      {/* Barra compacta de progreso Nv. 1 -> 25 */}
       <div className="mt-1.5">
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/35">
           <div
@@ -130,13 +125,13 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
         </div>
         <div className="mt-0.5 flex items-center justify-between text-[9.5px] font-semibold text-[#f6d9b3]">
           <span>
-            {nextBonusPct !== null
+            {ptsInfo.nextPts !== null
               ? lang === 'es'
-                ? `Siguiente mejora: +${curBonusPct}% → +${nextBonusPct}% (+${deltaPct}%)`
-                : `Next upgrade: +${curBonusPct}% → +${nextBonusPct}% (+${deltaPct}%)`
+                ? `Siguiente nivel: +${ptsInfo.currentPts} pts → +${ptsInfo.nextPts} pts (+${ptsInfo.deltaPts} pts)`
+                : `Next level: +${ptsInfo.currentPts} pts → +${ptsInfo.nextPts} pts (+${ptsInfo.deltaPts} pts)`
               : lang === 'es'
-                ? `Nivel máximo alcanzado (+${maxBonusPct}% máx.)`
-                : `Max level reached (+${maxBonusPct}% max)`}
+                ? `Nivel máximo alcanzado (+${ptsInfo.maxPts} pts máx.)`
+                : `Max level reached (+${ptsInfo.maxPts} pts max)`}
           </span>
         </div>
       </div>
@@ -158,11 +153,11 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
         <span className="font-mono-tabular">
           {upgradeCost === null
             ? lang === 'es'
-              ? `MÁXIMO · +${maxBonusPct}%`
-              : `MAX · +${maxBonusPct}%`
+              ? `MÁXIMO · +${ptsInfo.maxPts} pts`
+              : `MAX · +${ptsInfo.maxPts} pts`
             : lang === 'es'
-              ? `MEJORAR ($${upgradeCost.toLocaleString()}) · +${deltaPct}%`
-              : `UPGRADE ($${upgradeCost.toLocaleString()}) · +${deltaPct}%`}
+              ? `MEJORAR ($${upgradeCost.toLocaleString()}) · +${ptsInfo.deltaPts} pts`
+              : `UPGRADE ($${upgradeCost.toLocaleString()}) · +${ptsInfo.deltaPts} pts`}
         </span>
       </button>
 
