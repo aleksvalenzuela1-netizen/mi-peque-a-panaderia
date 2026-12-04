@@ -986,9 +986,9 @@ export function getPatioGridBounds(
   side: PatioSide,
 ): PatioGridBounds {
   if (side === 'left') {
-    const minGx = -11;
+    const minGx = -12;
     const maxGx = -8;
-    const gateGx = -10;
+    const gateGx = -11;
     return {
       side: 'left',
       minGx,
@@ -996,13 +996,13 @@ export function getPatioGridBounds(
       minGz: -3,
       maxGz: 3,
       gateGx,
-      gateX: -8.5,
+      gateX: -9.5,
       gateZ: 4.5,
     };
   }
   const minGx = 8;
-  const maxGx = 11;
-  const gateGx = 10;
+  const maxGx = 12;
+  const gateGx = 11;
   return {
     side: 'right',
     minGx,
@@ -1010,7 +1010,7 @@ export function getPatioGridBounds(
     minGz: -3,
     maxGz: 3,
     gateGx,
-    gateX: 8.5,
+    gateX: 9.5,
     gateZ: 4.5,
   };
 }
