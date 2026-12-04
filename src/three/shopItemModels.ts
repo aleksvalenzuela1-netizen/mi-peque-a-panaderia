@@ -312,12 +312,13 @@ export function createExtraShopItemModels(
   });
 
   const objCutleryCondimentBar = registerItem('objCutleryCondimentBar', (g) => {
+    makeCabinetBase(g, 0.62, 0.84, 0.42, mats.darkWoodMat, mats.oakMat);
     g.add(
-      part(box(0.54, 0.055, 0.34), mats.oakMat, 0, 0.028, 0, true),
-      part(box(0.16, 0.17, 0.12), ceramicWhiteMat, -0.17, 0.13, 0, true),
-      part(cyl(0.042, 0.048, 0.14, 8), mats.brassMat, 0.01, 0.12, 0.04),
-      part(cyl(0.042, 0.048, 0.14, 8), mats.glassMat, 0.15, 0.12, 0.04),
-      part(box(0.5, 0.11, 0.045), mats.darkWoodMat, 0, 0.1, -0.13),
+      part(box(0.54, 0.16, 0.32), mats.oakMat, 0, 0.92, 0, true),
+      part(box(0.24, 0.22, 0.16), ceramicWhiteMat, -0.15, 1.05, 0),
+      part(cyl(0.042, 0.048, 0.22, 8), mats.brassMat, 0.08, 1.05, -0.06),
+      part(cyl(0.042, 0.048, 0.22, 8), mats.glassMat, 0.18, 1.05, -0.06),
+      part(box(0.56, 0.18, 0.06), mats.darkWoodMat, 0, 1.01, -0.16),
     );
   });
 
