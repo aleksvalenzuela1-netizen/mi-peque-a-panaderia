@@ -2645,15 +2645,27 @@ export function buildBakeryWorld(
   function buildPatioTerrace(side: 'left' | 'right'): THREE.Group {
     const patio = new THREE.Group();
     const xSign = side === 'left' ? -1 : 1;
-    patio.position.set(xSign * 10.0, 0, 0.0);
+    const xCenter = xSign * 10.0;
+    patio.position.set(xCenter, 0, 0.0);
 
-    // Superficie de césped/pasto natural alineada exactamente a las 5x7 celdas de la cuadrícula (-12..-8 o 8..12, z: -3..3)
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.06, 7.0), patioGrassMat);
-    deck.position.set(0, 0.04, 0);
-    deck.receiveShadow = true;
-    patio.add(deck);
+    // Generar césped celda por celda usando exactamente las coordenadas de la cuadrícula (-12..-8 o 8..12, z: -3..3)
+    const minGx = side === 'left' ? -12 : 8;
+    const maxGx = side === 'left' ? -8 : 12;
+    const minGz = -3;
+    const maxGz = 3;
 
-    // Postes en las 4 esquinas exactas del perímetro exterior
+    for (let gx = minGx; gx <= maxGx; gx++) {
+      for (let gz = minGz; gz <= maxGz; gz++) {
+        const localX = gx - (side === 'left' ? -10.0 : 10.0);
+        const localZ = gz;
+        const tile = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.06, 0.98), patioGrassMat);
+        tile.position.set(localX, 0.04, localZ);
+        tile.receiveShadow = true;
+        patio.add(tile);
+      }
+    }
+
+    // Postes en las 4 esquinas exactas del perímetro exterior de las celdas
     for (const px of [-2.5, 2.5]) {
       for (const pz of [-3.5, 3.5]) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.75, 0.12), patioFenceMat);
@@ -2663,17 +2675,17 @@ export function buildBakeryWorld(
     }
 
     // Barandales laterales y traseros exactamente en la orilla
-    const sideRailL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.45, 6.8), patioFenceMat);
+    const sideRailL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.45, 7.0), patioFenceMat);
     sideRailL.position.set(-2.5, 0.35, 0);
-    const sideRailR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.45, 6.8), patioFenceMat);
+    const sideRailR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.45, 7.0), patioFenceMat);
     sideRailR.position.set(2.5, 0.35, 0);
 
-    const backRail = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.45, 0.08), patioFenceMat);
+    const backRail = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.45, 0.08), patioFenceMat);
     backRail.position.set(0, 0.35, -3.5);
 
     // Barandal frontal con apertura central para paso
-    for (const fx of [-1.6, 1.6]) {
-      const fRail = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.45, 0.08), patioFenceMat);
+    for (const fx of [-1.65, 1.65]) {
+      const fRail = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.45, 0.08), patioFenceMat);
       fRail.position.set(fx, 0.35, 3.5);
       patio.add(fRail);
     }
