@@ -1,13 +1,13 @@
 /**
  * @file GoldenShopModal.tsx
- * @description Ventana "Tienda de la Panadería" rediseñada con 5 pestañas exactas sin recortes:
+ * @description Ventana "Tienda de la Panadería" ordenada con pestañas claras sin recortes:
  * 1) Mobiliario (Mesa de Café, mesas, asientos, cabinas y barras)
  * 2) Máquinas (Hornos, cafeteras, batidoras y vitrinas)
  * 3) Utensilios (Objetos útiles y herramientas de trabajo)
  * 4) Decoración (Adornos, cuadros, plantas y estilos de suelo)
  * 5) Especiales (Artículos VIP, tickets y bonos internos del juego, 100% libre de enlaces externos/PayPal)
- * Incluye filtro rápido (Todos / Comprados / Disponibles), cuadrícula fluida de 2/3 columnas con scroll
- * vertical sin paginación y tarjetas compactas con ilustración SVG, línea única de puntos y máximo 2 botones.
+ * 6) Almacén (Todos los objetos guardados del escenario 3D agrupados por tipo y nivel, con ilustración,
+ *    nombre, nivel, cantidad y botón directo "Colocar" para sacarlos al escenario 3D)
  */
 
 import React, { useEffect, useState } from 'react';
@@ -31,6 +31,7 @@ import {
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   getGoldenRewardText,
+  getMovableObjectName,
   getShopItemText,
 } from '../i18n/translations';
 import {
@@ -39,6 +40,7 @@ import {
   FLOOR_STYLES_CATALOG,
   FloorStyleConfig,
   FloorStyleId,
+  getBaseMovableId,
   getMovableItemStatPoints,
   getMovableItemUpgradeCost,
   getNextArtisanMachineUnlockLevel,
@@ -50,6 +52,7 @@ import {
   GoldenRewardId,
   isProgressiveArtisanMachine,
   MAX_MOVABLE_ITEM_LEVEL,
+  MovableObjectId,
   SHOP_ITEMS_CATALOG,
   ShopItemConfig,
   ShopItemId,
@@ -62,11 +65,65 @@ export type ShopCategoryTab =
   | 'tools'
   | 'ornaments'
   | 'vip'
+  | 'storage'
   | 'paypal'
   | 'coins';
 
-type PrimaryShopTab = 'seating' | 'machines' | 'tools' | 'ornaments' | 'vip';
+type PrimaryShopTab =
+  | 'seating'
+  | 'machines'
+  | 'tools'
+  | 'ornaments'
+  | 'vip'
+  | 'storage';
 type QuickFilterMode = 'all' | 'owned' | 'available';
+
+export interface StoredObjectGroup {
+  key: string;
+  baseId: MovableObjectId;
+  level: number;
+  instanceIds: MovableObjectId[];
+}
+
+export function buildStoredObjectGroups(
+  snapshot: BakerySnapshot,
+): StoredObjectGroup[] {
+  const rawStored: MovableObjectId[] = Array.from(
+    new Set<MovableObjectId>([
+      ...(snapshot.storedShopItems ?? []),
+      ...(snapshot.storedMovableObjects ?? []),
+    ]),
+  ).filter((id) => !snapshot.placedObjects[id]);
+
+  const map = new Map<string, StoredObjectGroup>();
+  for (const id of rawStored) {
+    const baseId = getBaseMovableId(id);
+    const level = Math.max(
+      1,
+      Math.min(
+        MAX_MOVABLE_ITEM_LEVEL,
+        snapshot.cityItemLevels?.[snapshot.currentCountryCode]?.[id] ?? 1,
+      ),
+    );
+    const key = `${baseId}__lv_${level}`;
+    const existing = map.get(key);
+    if (existing) {
+      existing.instanceIds.push(id);
+    } else {
+      map.set(key, {
+        key,
+        baseId,
+        level,
+        instanceIds: [id],
+      });
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) => {
+    if (b.level !== a.level) return b.level - a.level;
+    return a.baseId.localeCompare(b.baseId);
+  });
+}
 
 interface GoldenShopModalProps {
   snapshot: BakerySnapshot;
@@ -74,10 +131,10 @@ interface GoldenShopModalProps {
   onClose: () => void;
   onRedeem: (rewardId: GoldenRewardId) => void;
   onBuyShopItem: (itemId: ShopItemId) => void;
-  onStartMoveItem: (itemId: ShopItemId) => void;
-  onStoreItem: (itemId: ShopItemId) => void;
-  onPlaceStoredItem: (itemId: ShopItemId) => void;
-  onUpgradeItem: (itemId: ShopItemId) => void;
+  onStartMoveItem: (itemId: MovableObjectId) => void;
+  onStoreItem: (itemId: MovableObjectId) => void;
+  onPlaceStoredItem: (itemId: MovableObjectId) => void;
+  onUpgradeItem: (itemId: MovableObjectId) => void;
   onSelectFloorStyle?: (styleId: FloorStyleId) => void;
   onWatchAd: (adType: AdRewardType) => void;
 }
@@ -86,6 +143,7 @@ function normalizeShopTab(tab?: ShopCategoryTab): PrimaryShopTab {
   if (tab === 'machines') return 'machines';
   if (tab === 'tools') return 'tools';
   if (tab === 'ornaments') return 'ornaments';
+  if (tab === 'storage') return 'storage';
   if (tab === 'vip' || tab === 'paypal' || tab === 'coins') return 'vip';
   return 'seating';
 }
@@ -153,6 +211,13 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
     setActiveTab(normalizeShopTab(initialTab));
     setFilterMode('all');
   }, [initialTab]);
+
+  // Agrupación completa del Almacén por (tipo, nivel)
+  const storedGroups = buildStoredObjectGroups(snapshot);
+  const totalStoredItemsCount = storedGroups.reduce(
+    (acc, g) => acc + g.instanceIds.length,
+    0,
+  );
 
   // 1) Mobiliario: Mesa de Café, mesas, asientos, cabinas y barras
   const furnitureItems = SHOP_ITEMS_CATALOG.filter(
@@ -265,6 +330,13 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
         available: total - owned,
       };
     }
+    if (activeTab === 'storage') {
+      return {
+        all: totalStoredItemsCount,
+        owned: totalStoredItemsCount,
+        available: 0,
+      };
+    }
     const owned = specialItems.filter(isSpecialOwned).length;
     return {
       all: specialItems.length,
@@ -274,6 +346,117 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
   };
 
   const tabCounts = getTabCounts();
+
+  const renderStoredGroupCard = (group: StoredObjectGroup) => {
+    const primaryId = group.instanceIds[0];
+    const itemName = getMovableObjectName(group.baseId, lang);
+    const ptsInfo = getMovableItemStatPoints(primaryId, group.level);
+    const nextUpgradeCost = getMovableItemUpgradeCost(primaryId, group.level);
+    const canAffordUpgrade =
+      nextUpgradeCost !== null && snapshot.money >= nextUpgradeCost;
+    const count = group.instanceIds.length;
+
+    return (
+      <div
+        key={group.key}
+        className="flex flex-col justify-between rounded-xl border-2 border-[#f59e0b]/60 bg-[#fffbeb] p-2.5 shadow-2xs transition-colors hover:border-[#d97706]"
+      >
+        {/* Cabecera: Ilustración SVG + Nombre + Nivel + Cantidad */}
+        <div className="flex items-center gap-2">
+          <ShopItemIllustration
+            itemId={group.baseId}
+            className="h-11 w-11 shrink-0 rounded-xl shadow-2xs"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-1">
+              <h4
+                title={itemName}
+                className="truncate text-xs font-extrabold leading-tight text-[#361c10]"
+              >
+                {itemName}
+              </h4>
+              <span className="font-mono-tabular shrink-0 rounded-md bg-[#d97706] px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow-2xs">
+                x{count}
+              </span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-1">
+              <span className="font-mono-tabular inline-flex items-center rounded border border-[#d97706]/50 bg-[#fef3c7] px-1.5 py-0.25 text-[9.5px] font-extrabold text-[#92400e]">
+                {lang === 'es'
+                  ? `Nivel ${group.level}/${MAX_MOVABLE_ITEM_LEVEL}`
+                  : `Level ${group.level}/${MAX_MOVABLE_ITEM_LEVEL}`}
+              </span>
+              <span className="font-mono-tabular inline-flex items-center rounded border border-[#0d9488]/45 bg-[#ccfbf1] px-1.5 py-0.25 text-[9.5px] font-extrabold text-[#0f766e]">
+                {lang === 'es'
+                  ? count === 1
+                    ? '1 guardado'
+                    : `${count} guardados`
+                  : `${count} stored`}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Línea única de beneficio en puntos */}
+        <div className="mt-1.5 flex items-center justify-between gap-1 rounded-lg border border-[#059669]/30 bg-white/85 px-2 py-1 text-[10px] font-extrabold text-[#047857]">
+          <span className="inline-flex min-w-0 items-center gap-1 truncate">
+            <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#059669]" />
+            <span className="truncate">
+              +{ptsInfo.currentPts}{' '}
+              {lang === 'es' ? ptsInfo.shortStatEs : ptsInfo.shortStatEn}
+            </span>
+          </span>
+          {ptsInfo.nextPts !== null && (
+            <span className="font-mono-tabular shrink-0 text-[9px] font-bold text-[#0f766e]">
+              → +{ptsInfo.nextPts} pts
+            </span>
+          )}
+        </div>
+
+        {/* Botones de acción: Colocar directo al escenario 3D + Mejorar nivel */}
+        <div className="mt-2 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onPlaceStoredItem(primaryId)}
+            className="flex h-7 flex-[1.4] cursor-pointer items-center justify-center gap-1 truncate rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 text-[10.5px] font-extrabold text-white shadow-xs transition-colors hover:from-[#1ad18c] hover:to-[#058c65]"
+          >
+            <MapPin className="h-3 w-3 shrink-0" />
+            <span className="truncate">
+              {lang === 'es'
+                ? count > 1
+                  ? `Colocar (${count})`
+                  : 'Colocar en 3D'
+                : count > 1
+                  ? `Place (${count})`
+                  : 'Place in 3D'}
+            </span>
+          </button>
+
+          {nextUpgradeCost !== null && (
+            <button
+              type="button"
+              disabled={!canAffordUpgrade}
+              onClick={() => onUpgradeItem(primaryId)}
+              title={
+                lang === 'es'
+                  ? `Mejorar a Nv.${group.level + 1} por $${nextUpgradeCost.toLocaleString()}`
+                  : `Upgrade to Lv.${group.level + 1} for $${nextUpgradeCost.toLocaleString()}`
+              }
+              className={`flex h-7 flex-1 items-center justify-center gap-0.5 truncate rounded-lg px-1.5 text-[9.5px] font-extrabold transition-colors ${
+                canAffordUpgrade
+                  ? 'cursor-pointer border border-[#d97706] bg-[#fef3c7] text-[#92400e] hover:bg-[#fde68a]'
+                  : 'cursor-not-allowed bg-[#ede0ce] text-[#9b7d66]'
+              }`}
+            >
+              <ArrowUpCircle className="h-2.5 w-2.5 shrink-0" />
+              <span className="font-mono-tabular truncate">
+                ${nextUpgradeCost.toLocaleString()}
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   const renderShopItemCard = (item: ShopItemConfig) => {
     const iText = getShopItemText(item.id, lang);
@@ -286,11 +469,12 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
     const owned = ownedCount > 0;
     const storedInstances = ownedInstances.filter(
       (id) =>
-        snapshot.storedShopItems.includes(id) ||
-        snapshot.storedMovableObjects?.includes(id),
+        !snapshot.placedObjects[id] &&
+        (snapshot.storedShopItems.includes(id) ||
+          snapshot.storedMovableObjects?.includes(id)),
     );
     const placedInstances = ownedInstances.filter(
-      (id) => !storedInstances.includes(id),
+      (id) => Boolean(snapshot.placedObjects[id]),
     );
     const primaryTargetId: ShopItemId =
       placedInstances[0] ?? storedInstances[0] ?? item.id;
@@ -365,6 +549,12 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
               >
                 {`${ownedCount}/${maxQty} · ${lang === 'es' ? 'Nv.' : 'Lv.'}${itemLv}`}
               </span>
+              {storedInstances.length > 0 && (
+                <span className="font-mono-tabular inline-flex items-center gap-0.5 rounded border border-[#d97706]/50 bg-[#fef3c7] px-1 py-0.25 text-[9px] font-extrabold text-[#92400e]">
+                  <Archive className="h-2.5 w-2.5" />
+                  <span>{storedInstances.length}</span>
+                </span>
+              )}
               {owned && nextUpgradeCost !== null && !showUpgradeAsPrimary && (
                 <button
                   type="button"
@@ -462,7 +652,7 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
             </button>
           )}
 
-          {/* Botón 2: Colocar / Mover (o estado limpio cuando aún no se compra) */}
+          {/* Botón 2: Colocar desde Almacén / Mover (o estado limpio cuando aún no se compra) */}
           {storedInstances.length > 0 ? (
             <button
               type="button"
@@ -605,7 +795,7 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
               <>
                 <Archive className="h-3 w-3 shrink-0 text-[#b45309]" />
                 <span className="truncate text-[#b45309]">
-                  {lang === 'es' ? 'En bodega' : 'Owned'}
+                  {lang === 'es' ? 'En Almacén' : 'In Storage'}
                 </span>
               </>
             ) : (
@@ -754,7 +944,7 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[82dvh] w-full max-w-[95vw] flex-col overflow-hidden rounded-2xl border border-[#c87d2e]/45 bg-[#fffcf5] text-[#361c10] shadow-xl sm:max-w-[780px]"
+        className="flex max-h-[82dvh] w-full max-w-[95vw] flex-col overflow-hidden rounded-2xl border border-[#c87d2e]/45 bg-[#fffcf5] text-[#361c10] shadow-xl sm:max-w-[810px]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Cabecera fija compacta */}
@@ -795,8 +985,8 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
           </div>
         </div>
 
-        {/* Barra de 5 pestañas exactas en cuadrícula de 5 columnas: cero recortes a la derecha */}
-        <div className="grid shrink-0 grid-cols-5 gap-1 border-b border-[#e5c290] bg-[#fff7e7] px-2 py-1.5">
+        {/* Barra de pestañas completas en cuadrícula responsiva (3 cols en móvil, 6 cols en escritorio): cero recortes a la derecha */}
+        <div className="grid shrink-0 grid-cols-3 gap-1 border-b border-[#e5c290] bg-[#fff7e7] px-2 py-1.5 sm:grid-cols-6">
           <button
             type="button"
             onClick={() => setActiveTab('seating')}
@@ -871,75 +1061,123 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
               {lang === 'en' ? 'Specials' : 'Especiales'}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('storage')}
+            className={`flex cursor-pointer items-center justify-center gap-1 truncate rounded-lg px-1.5 py-1.5 text-[10px] font-extrabold transition-colors sm:text-[11px] ${
+              activeTab === 'storage'
+                ? 'bg-gradient-to-b from-[#059669] to-[#047857] text-white shadow-xs'
+                : totalStoredItemsCount > 0
+                  ? 'border border-[#059669]/45 bg-[#ecfdf5] text-[#065f46] hover:bg-[#d1fae5]'
+                  : 'bg-[#fffcf5] text-[#6b4228] hover:bg-[#f6e3c2]'
+            }`}
+          >
+            <Archive className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              {lang === 'en' ? 'Warehouse' : 'Almacén'}
+            </span>
+            <span
+              className={`font-mono-tabular shrink-0 rounded px-1 py-0.2 text-[9px] font-extrabold ${
+                activeTab === 'storage'
+                  ? 'bg-black/25 text-[#fef08a]'
+                  : totalStoredItemsCount > 0
+                    ? 'bg-[#059669] text-white'
+                    : 'bg-[#e5c290]/60 text-[#6b4228]'
+              }`}
+            >
+              {totalStoredItemsCount}
+            </span>
+          </button>
         </div>
 
         {/* Sub-barra con filtro rápido en 1 clic: Todos / Comprados / Disponibles */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-[#ecd5b2] bg-[#fffaf0] px-2.5 py-1">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setFilterMode('all')}
-              className={`cursor-pointer rounded-md px-2 py-0.5 text-[10px] font-extrabold transition-colors ${
-                filterMode === 'all'
-                  ? 'bg-[#5a2813] text-[#fff9ef]'
-                  : 'border border-[#e3be8a] bg-white text-[#6b4228] hover:bg-[#f6e3c2]'
-              }`}
-            >
-              {lang === 'en' ? `All (${tabCounts.all})` : `Todos (${tabCounts.all})`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterMode('owned')}
-              className={`cursor-pointer rounded-md px-2 py-0.5 text-[10px] font-extrabold transition-colors ${
-                filterMode === 'owned'
-                  ? 'bg-[#047857] text-white'
-                  : 'border border-[#e3be8a] bg-white text-[#6b4228] hover:bg-[#f6e3c2]'
-              }`}
-            >
-              {lang === 'en'
-                ? `Owned (${tabCounts.owned})`
-                : `Comprados (${tabCounts.owned})`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterMode('available')}
-              className={`cursor-pointer rounded-md px-2 py-0.5 text-[10px] font-extrabold transition-colors ${
-                filterMode === 'available'
-                  ? 'bg-[#d97706] text-white'
-                  : 'border border-[#e3be8a] bg-white text-[#6b4228] hover:bg-[#f6e3c2]'
-              }`}
-            >
-              {lang === 'en'
-                ? `Available (${tabCounts.available})`
-                : `Disponibles (${tabCounts.available})`}
-            </button>
-          </div>
-
-          {activeTab === 'vip' ? (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onWatchAd('free_tickets')}
-                className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#ffd95a] to-[#e98c15] px-2 py-0.5 text-[10px] font-extrabold text-[#3f1a06] shadow-2xs"
-              >
-                <Play className="h-2.5 w-2.5" />
-                <span>{t.adTicketsBtn}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onWatchAd('double_revenue')}
-                className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-2xs"
-              >
-                <Play className="h-2.5 w-2.5" />
-                <span>{t.adDoubleBtn}</span>
-              </button>
+          {activeTab === 'storage' ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+              <div className="flex items-center gap-1.5 text-[10.5px] font-extrabold text-[#065f46]">
+                <Archive className="h-3.5 w-3.5 text-[#059669]" />
+                <span>
+                  {lang === 'es'
+                    ? `Inventario del Almacén (${totalStoredItemsCount} ${totalStoredItemsCount === 1 ? 'artículo guardado' : 'artículos guardados'})`
+                    : `Warehouse Inventory (${totalStoredItemsCount} ${totalStoredItemsCount === 1 ? 'stored item' : 'stored items'})`}
+                </span>
+              </div>
+              <span className="text-[10px] font-semibold text-[#8a5b3c]">
+                {lang === 'es'
+                  ? 'Conservan su nivel · Pulsa "Colocar" para llevarlos al escenario 3D'
+                  : 'Levels are preserved · Tap "Place" to place them back in the 3D scene'}
+              </span>
             </div>
           ) : (
-            <span className="hidden text-[10px] font-bold text-[#8a5b3c] sm:inline">
-              {lang === 'es'
-                ? 'Compra unidades y colócalas libremente en el local'
-                : 'Buy units and place them freely in your bakery'}
-            </span>
+            <>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setFilterMode('all')}
+                  className={`cursor-pointer rounded-md px-2 py-0.5 text-[10px] font-extrabold transition-colors ${
+                    filterMode === 'all'
+                      ? 'bg-[#5a2813] text-[#fff9ef]'
+                      : 'border border-[#e3be8a] bg-white text-[#6b4228] hover:bg-[#f6e3c2]'
+                  }`}
+                >
+                  {lang === 'en' ? `All (${tabCounts.all})` : `Todos (${tabCounts.all})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterMode('owned')}
+                  className={`cursor-pointer rounded-md px-2 py-0.5 text-[10px] font-extrabold transition-colors ${
+                    filterMode === 'owned'
+                      ? 'bg-[#047857] text-white'
+                      : 'border border-[#e3be8a] bg-white text-[#6b4228] hover:bg-[#f6e3c2]'
+                  }`}
+                >
+                  {lang === 'en'
+                    ? `Owned (${tabCounts.owned})`
+                    : `Comprados (${tabCounts.owned})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterMode('available')}
+                  className={`cursor-pointer rounded-md px-2 py-0.5 text-[10px] font-extrabold transition-colors ${
+                    filterMode === 'available'
+                      ? 'bg-[#d97706] text-white'
+                      : 'border border-[#e3be8a] bg-white text-[#6b4228] hover:bg-[#f6e3c2]'
+                  }`}
+                >
+                  {lang === 'en'
+                    ? `Available (${tabCounts.available})`
+                    : `Disponibles (${tabCounts.available})`}
+                </button>
+              </div>
+
+              {activeTab === 'vip' ? (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onWatchAd('free_tickets')}
+                    className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#ffd95a] to-[#e98c15] px-2 py-0.5 text-[10px] font-extrabold text-[#3f1a06] shadow-2xs"
+                  >
+                    <Play className="h-2.5 w-2.5" />
+                    <span>{t.adTicketsBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onWatchAd('double_revenue')}
+                    className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-2xs"
+                  >
+                    <Play className="h-2.5 w-2.5" />
+                    <span>{t.adDoubleBtn}</span>
+                  </button>
+                </div>
+              ) : (
+                <span className="hidden text-[10px] font-bold text-[#8a5b3c] sm:inline">
+                  {lang === 'es'
+                    ? 'Compra unidades y colócalas libremente en el local'
+                    : 'Buy units and place them freely in your bakery'}
+                </span>
+              )}
+            </>
           )}
         </div>
 
@@ -975,6 +1213,29 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
               {filterSpecialList(specialItems).map(renderGoldenCard)}
             </div>
           )}
+
+          {activeTab === 'storage' &&
+            (storedGroups.length > 0 ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {storedGroups.map(renderStoredGroupCard)}
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#d99b43] bg-[#fffaf0] px-4 py-8 text-center">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#fef3c7] text-[#d97706] shadow-2xs">
+                  <Archive className="h-6 w-6" />
+                </div>
+                <h3 className="mt-2.5 text-sm font-extrabold text-[#361c10]">
+                  {lang === 'es'
+                    ? 'Tu Almacén está vacío por ahora'
+                    : 'Your Warehouse is currently empty'}
+                </h3>
+                <p className="mt-1 max-w-md text-xs text-[#7a4b2a]">
+                  {lang === 'es'
+                    ? 'Cuando selecciones cualquier mueble, máquina, adorno o estación en el escenario 3D y pulses "Almacenar", aparecerá aquí con su nivel intacto listo para volver a colocarse cuando quieras.'
+                    : 'Whenever you select any furniture, machine, ornament, or station in the 3D scene and tap "Store", it will appear here with its level preserved, ready to be placed again anytime.'}
+                </p>
+              </div>
+            ))}
         </div>
       </div>
     </div>

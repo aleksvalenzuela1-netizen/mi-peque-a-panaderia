@@ -7,11 +7,8 @@ import {
   getBaseMovableId,
   getMovableItemStatPoints,
   getMovableItemUpgradeCost,
-  getShopItemAllInstanceIds,
-  isProgressiveArtisanMachine,
   MAX_MOVABLE_ITEM_LEVEL,
   MovableObjectId,
-  ShopItemId,
   STORE_ITEM_FEE_USD,
 } from '../types/bakery';
 import { ShopItemIllustration } from './CatalogIllustrations';
@@ -51,14 +48,25 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
   const statLabel = lang === 'es' ? ptsInfo.shortStatEs : ptsInfo.shortStatEn;
   const canAffordUpgrade = upgradeCost !== null && snapshot.money >= upgradeCost;
 
-  // Evitar guardar el último Horno Artesanal o la última Vitrina Artesanal colocada
-  let isLastEssential = false;
-  if (isProgressiveArtisanMachine(baseId)) {
-    const allIds = getShopItemAllInstanceIds(baseId as ShopItemId);
-    const placedCount = allIds.filter((id) => Boolean(snapshot.placedObjects[id])).length;
-    isLastEssential = placedCount <= 1;
-  }
-  const canStore = !isLastEssential && snapshot.money >= STORE_ITEM_FEE_USD;
+  const canStore = snapshot.money >= STORE_ITEM_FEE_USD;
+
+  // Contar cuántos artículos del mismo tipo y nivel hay ya guardados en el Almacén
+  const allStoredIds: MovableObjectId[] = Array.from(
+    new Set<MovableObjectId>([
+      ...(snapshot.storedShopItems ?? []),
+      ...(snapshot.storedMovableObjects ?? []),
+    ]),
+  );
+  const storedSameTypeAndLevelCount = allStoredIds.filter((id) => {
+    const lv = Math.max(
+      1,
+      Math.min(
+        MAX_MOVABLE_ITEM_LEVEL,
+        snapshot.cityItemLevels?.[snapshot.currentCountryCode]?.[id] ?? 1,
+      ),
+    );
+    return getBaseMovableId(id) === baseId && lv === curLv;
+  }).length;
 
   const progressPct = Math.round((curLv / MAX_MOVABLE_ITEM_LEVEL) * 100);
 
@@ -161,7 +169,7 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
         </span>
       </button>
 
-      {/* Acciones secundarias: MOVER y GUARDAR / ALMACENAR */}
+      {/* Acciones secundarias: MOVER y ALMACENAR */}
       <div className="mt-1.5 flex items-center gap-1.5">
         <button
           type="button"
@@ -176,13 +184,9 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
           onClick={() => onStore(objectId)}
           disabled={!canStore}
           title={
-            isLastEssential
-              ? lang === 'es'
-                ? 'Debes mantener al menos 1 instalado (usa MOVER)'
-                : 'Keep at least 1 placed (use MOVE)'
-              : lang === 'es'
-                ? 'Guardar en almacén sin perder su nivel (Nv. 1–25)'
-                : 'Store in inventory while keeping its level (Lv. 1–25)'
+            lang === 'es'
+              ? 'Retirar del escenario 3D y enviar al Almacén sin perder su nivel'
+              : 'Remove from 3D scene and store in Warehouse while keeping its level'
           }
           className={`flex flex-[1.35] items-center justify-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-bold shadow-xs transition-colors ${
             canStore
@@ -190,9 +194,15 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
               : 'cursor-not-allowed border-[#ef4444]/35 bg-[#451a14]/70 text-[#fca5a5]/65'
           }`}
         >
-          <Archive className="h-3 w-3 shrink-0" />
+          <Archive className="h-3 w-3 shrink-0 text-[#fde047]" />
           <span className="truncate">
-            {lang === 'es' ? 'ALMACENAR' : 'STORE'}
+            {lang === 'es'
+              ? storedSameTypeAndLevelCount > 0
+                ? `ALMACENAR (+1 · x${storedSameTypeAndLevelCount})`
+                : 'ALMACENAR'
+              : storedSameTypeAndLevelCount > 0
+                ? `STORE (+1 · x${storedSameTypeAndLevelCount})`
+                : 'STORE'}
           </span>
         </button>
       </div>

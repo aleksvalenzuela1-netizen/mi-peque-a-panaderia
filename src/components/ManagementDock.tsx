@@ -8,11 +8,13 @@
 
 import React, { useEffect, useState } from 'react';
 import {
+  Archive,
   Check,
   ChevronLeft,
   ChevronRight,
   Coffee,
   Lock,
+  MapPin,
   Minus,
   Paintbrush,
   Play,
@@ -49,13 +51,16 @@ import {
   PrincipalBakerId,
 } from '../data/expansionV11';
 import {
+  ShopItemIllustration,
   StaffRoleIllustration,
   UpgradeIllustration,
 } from './CatalogIllustrations';
+import { buildStoredObjectGroups } from './GoldenShopModal';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   formatNoticeSpec,
   getAchievementText,
+  getMovableObjectName,
   getProductText,
   getShopItemText,
   getUpgradeText,
@@ -69,9 +74,12 @@ import {
   DockTab,
   FLOUR_PACK_COST,
   FLOUR_PACK_KG,
+  getMovableItemStatPoints,
   getPricingTierFromRatio,
   hasOwnedShopBaseItem,
   isProductEligibleForOrders,
+  MAX_MOVABLE_ITEM_LEVEL,
+  MovableObjectId,
   PricingTier,
   ProductId,
   PRODUCTS_CATALOG,
@@ -118,6 +126,8 @@ interface ManagementDockProps {
   onInspectEmployee?: (employeeId: PrincipalBakerId) => void;
   onCleanBakery?: () => void;
   onSelectOrBuyPromoterSkin?: (skinId: PromoterSkinId) => void;
+  onPlaceStoredItem?: (objectId: MovableObjectId) => void;
+  onOpenStorageShop?: () => void;
 }
 
 export const ManagementDock: React.FC<ManagementDockProps> = ({
@@ -148,6 +158,8 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
   onInspectEmployee,
   onCleanBakery,
   onSelectOrBuyPromoterSkin,
+  onPlaceStoredItem,
+  onOpenStorageShop,
 }) => {
   const { lang, text } = useLanguage();
   const t = text.dock;
@@ -315,6 +327,38 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
               <Coffee strokeWidth={2} className="h-3 w-3 shrink-0" />
               <span>{t.tabRecipes}</span>
             </button>
+            {(() => {
+              const storedGroups = buildStoredObjectGroups(snapshot);
+              const totalStored = storedGroups.reduce(
+                (acc, g) => acc + g.instanceIds.length,
+                0,
+              );
+              return (
+                <button
+                  type="button"
+                  onClick={() => onChangeTab('storage')}
+                  className={`flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-[2px] text-[9.5px] font-bold transition-colors whitespace-nowrap ${
+                    activeTab === 'storage'
+                      ? 'bg-gradient-to-b from-[#059669] to-[#047857] text-white shadow-2xs'
+                      : totalStored > 0
+                        ? 'bg-[#065f46]/70 text-[#a7f3d0] hover:bg-[#047857] hover:text-white'
+                        : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <Archive strokeWidth={2} className="h-3 w-3 shrink-0" />
+                  <span>{lang === 'en' ? 'Warehouse' : 'Almacén'}</span>
+                  <span
+                    className={`font-mono-tabular rounded px-1 text-[8.5px] font-extrabold ${
+                      activeTab === 'storage' || totalStored > 0
+                        ? 'bg-[#ffd24c] text-[#4a1e07]'
+                        : 'bg-white/15 text-[#fde6c4]'
+                    }`}
+                  >
+                    {totalStored}
+                  </span>
+                </button>
+              );
+            })()}
           </div>
 
           <div className="flex flex-wrap items-center gap-1">
@@ -2213,6 +2257,128 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
               </div>
             </div>
           )}
+
+          {activeTab === 'storage' && (() => {
+            const storedGroups = buildStoredObjectGroups(snapshot);
+            const totalStored = storedGroups.reduce(
+              (acc, g) => acc + g.instanceIds.length,
+              0,
+            );
+
+            return (
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[#059669]/40 bg-[#ecfdf5] px-2.5 py-1.5 text-[10.5px]">
+                  <div className="flex items-center gap-1.5 font-extrabold text-[#065f46]">
+                    <Archive className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                    <span>
+                      {lang === 'es'
+                        ? `Almacén del Local (${totalStored} ${totalStored === 1 ? 'artículo guardado' : 'artículos guardados'})`
+                        : `Bakery Warehouse (${totalStored} ${totalStored === 1 ? 'stored item' : 'stored items'})`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="hidden text-[9.5px] font-semibold text-[#047857] sm:inline">
+                      {lang === 'es'
+                        ? 'Cada objeto conserva su nivel · Pulsa "Colocar" para sacarlo al escenario 3D'
+                        : 'Each item keeps its level · Tap "Place" to place it back in the 3D scene'}
+                    </span>
+                    {onOpenStorageShop && (
+                      <button
+                        type="button"
+                        onClick={onOpenStorageShop}
+                        className="cursor-pointer rounded-md border border-[#d97706]/50 bg-[#fef3c7] px-2 py-0.5 text-[9.5px] font-extrabold text-[#92400e] hover:bg-[#fde68a]"
+                      >
+                        {lang === 'es' ? 'Abrir en Tienda' : 'Open in Shop'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {storedGroups.length > 0 ? (
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 md:grid-cols-3">
+                    {storedGroups.map((group) => {
+                      const primaryId = group.instanceIds[0];
+                      const itemName = getMovableObjectName(group.baseId, lang);
+                      const ptsInfo = getMovableItemStatPoints(primaryId, group.level);
+                      const count = group.instanceIds.length;
+
+                      return (
+                        <div
+                          key={group.key}
+                          className="flex flex-col justify-between rounded-xl border border-[#f59e0b]/55 bg-[#fffbeb] p-2 shadow-2xs"
+                        >
+                          <div className="flex items-center gap-2">
+                            <ShopItemIllustration
+                              itemId={group.baseId}
+                              className="h-10 w-10 shrink-0 rounded-xl shadow-2xs"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <h4
+                                  title={itemName}
+                                  className="truncate text-xs font-extrabold leading-tight text-[#361c10]"
+                                >
+                                  {itemName}
+                                </h4>
+                                <span className="font-mono-tabular shrink-0 rounded bg-[#d97706] px-1.5 py-0.25 text-[9.5px] font-extrabold text-white">
+                                  x{count}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                                <span className="font-mono-tabular rounded border border-[#d97706]/45 bg-[#fef3c7] px-1.5 py-0.2 text-[9px] font-extrabold text-[#92400e]">
+                                  {lang === 'es'
+                                    ? `Nv.${group.level}/${MAX_MOVABLE_ITEM_LEVEL}`
+                                    : `Lv.${group.level}/${MAX_MOVABLE_ITEM_LEVEL}`}
+                                </span>
+                                <span className="font-mono-tabular inline-flex items-center gap-0.5 rounded bg-[#d1fae5] px-1.5 py-0.2 text-[9px] font-extrabold text-[#047857]">
+                                  <Sparkles className="h-2.5 w-2.5 shrink-0" />
+                                  <span>
+                                    +{ptsInfo.currentPts}{' '}
+                                    {lang === 'es' ? ptsInfo.shortStatEs : ptsInfo.shortStatEn}
+                                  </span>
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => onPlaceStoredItem?.(primaryId)}
+                            className="mt-2 flex h-7 w-full cursor-pointer items-center justify-center gap-1 rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 text-[10.5px] font-extrabold text-white shadow-2xs transition-colors hover:from-[#1ad18c] hover:to-[#058c65]"
+                          >
+                            <MapPin className="h-3 w-3 shrink-0" />
+                            <span>
+                              {lang === 'es'
+                                ? count > 1
+                                  ? `Colocar en 3D (${count} disp.)`
+                                  : 'Colocar en 3D'
+                                : count > 1
+                                  ? `Place in 3D (${count} avail.)`
+                                  : 'Place in 3D'}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#d99b43] bg-[#fffaf0] px-3 py-5 text-center">
+                    <Archive className="h-6 w-6 text-[#d97706]" />
+                    <div className="mt-1.5 text-xs font-extrabold text-[#361c10]">
+                      {lang === 'es'
+                        ? 'No tienes objetos guardados en el Almacén'
+                        : 'You have no stored items in the Warehouse'}
+                    </div>
+                    <p className="mt-0.5 max-w-md text-[10.5px] text-[#7a4b2a]">
+                      {lang === 'es'
+                        ? 'Selecciona cualquier mueble, máquina, adorno o estación en el escenario 3D y pulsa "Almacenar" para guardarlo aquí sin perder su nivel.'
+                        : 'Select any furniture, machine, ornament, or station in the 3D scene and tap "Store" to keep it here without losing its level.'}
+                    </p>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {(totalPages > 1 || noticeText || boostLabels.length > 0) && (
             <div className="mt-1 flex items-center justify-between gap-1.5 border-t border-[#ecc38b]/45 pt-1 text-[10px] font-semibold text-[#784625]">

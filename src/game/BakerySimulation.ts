@@ -711,15 +711,16 @@ export class BakerySimulation {
     migrateLegacy('station_table_1', 'objCafeTable__2' as ShopItemId);
     migrateLegacy('station_table_2', 'objCafeTable__3' as ShopItemId);
 
-    // Garantizar al menos 1 Horno Artesanal inicial
+    // Garantizar al menos 1 Horno Artesanal inicial (respetando si el jugador lo guardó en el Almacén)
     if (this.getOwnedArtisanOvenIds().length === 0) {
       this.ownedShopItems.add('machArtisanOven');
     }
     const ownedOvens = this.getOwnedArtisanOvenIds();
-    const hasPlacedOven = ownedOvens.some((id) => this.placedObjects.has(id));
-    if (!hasPlacedOven) {
+    const hasPlacedOrStoredOven = ownedOvens.some(
+      (id) => this.placedObjects.has(id) || this.storedShopItems.includes(id),
+    );
+    if (!hasPlacedOrStoredOven) {
       const firstOven = ownedOvens[0] ?? 'machArtisanOven';
-      this.storedShopItems = this.storedShopItems.filter((id) => id !== firstOven);
       const tf =
         this.findAvailablePlacementForObject(firstOven) ??
         DEFAULT_SHOP_ITEM_PLACEMENTS.machArtisanOven;
@@ -731,15 +732,16 @@ export class BakerySimulation {
       });
     }
 
-    // Garantizar al menos 1 Vitrina Artesanal inicial
+    // Garantizar al menos 1 Vitrina Artesanal inicial (respetando si el jugador la guardó en el Almacén)
     if (this.getOwnedArtisanDisplayIds().length === 0) {
       this.ownedShopItems.add('machArtisanDisplay');
     }
     const ownedDisplays = this.getOwnedArtisanDisplayIds();
-    const hasPlacedDisplay = ownedDisplays.some((id) => this.placedObjects.has(id));
-    if (!hasPlacedDisplay) {
+    const hasPlacedOrStoredDisplay = ownedDisplays.some(
+      (id) => this.placedObjects.has(id) || this.storedShopItems.includes(id),
+    );
+    if (!hasPlacedOrStoredDisplay) {
       const firstDisp = ownedDisplays[0] ?? 'machArtisanDisplay';
-      this.storedShopItems = this.storedShopItems.filter((id) => id !== firstDisp);
       const tf =
         this.findAvailablePlacementForObject(firstDisp) ??
         DEFAULT_SHOP_ITEM_PLACEMENTS.machArtisanDisplay;
@@ -2425,23 +2427,7 @@ export class BakerySimulation {
 
   storeMovableObject(objectId: MovableObjectId): boolean {
     if (!this.placedObjects.has(objectId)) return false;
-    const baseId = getBaseMovableId(objectId);
-    if (baseId === 'machArtisanOven') {
-      const placedOvens = this.getOwnedArtisanOvenIds().filter((id) => this.placedObjects.has(id));
-      if (placedOvens.length <= 1) {
-        this.setNotice('Necesitas mantener al menos 1 Horno Artesanal colocado (usa + Mover para reubicarlo)');
-        return false;
-      }
-    }
-    if (baseId === 'machArtisanDisplay') {
-      const placedDisplays = this.getOwnedArtisanDisplayIds().filter((id) =>
-        this.placedObjects.has(id),
-      );
-      if (placedDisplays.length <= 1) {
-        this.setNotice('Necesitas mantener al menos 1 Vitrina Artesanal colocada (usa + Mover para reubicarla)');
-        return false;
-      }
-    }
+
     const fee = STORE_ITEM_FEE_USD;
     if (fee > 0 && this.money < fee) {
       this.setNotice(`Guardar requiere $${fee}`);
@@ -2449,25 +2435,59 @@ export class BakerySimulation {
     }
 
     if (fee > 0) this.money -= fee;
+
+    // Retirar inmediatamente del escenario 3D y liberar sus celdas
     this.placedObjects.delete(objectId);
+
+    // Si tenía objetos de sobremesa encima, desacoplarlos limpiamente al nivel del suelo
+    for (const [, tf] of this.placedObjects.entries()) {
+      if (tf.parentTableId === objectId) {
+        tf.parentTableId = null;
+        tf.surfaceY = 0;
+      }
+    }
+
+    // Si algún cliente tenía asignada esta mesa, liberar su referencia
+    for (const c of this.customers) {
+      if (c.seatedTableId === objectId) {
+        c.seatedTableId = null;
+      }
+    }
+
     if (isShopItemId(objectId)) {
+      this.ownedShopItems.add(objectId);
       if (!this.storedShopItems.includes(objectId)) {
         this.storedShopItems.push(objectId);
       }
     } else if (!this.storedMovableObjects.includes(objectId)) {
       this.storedMovableObjects.push(objectId);
     }
+
     this.placementVersion++;
-    this.setNotice('Objeto guardado en almacén (conserva su nivel individual)');
+
+    const city = this.currentCountryCode;
+    const itemLv = this.cityItemLevels[city]?.[objectId] ?? 1;
+    const baseId = getBaseMovableId(objectId);
+    const allStoredIds: MovableObjectId[] = [
+      ...this.storedShopItems,
+      ...this.storedMovableObjects,
+    ];
+    const sameTypeAndLevelCount = allStoredIds.filter(
+      (id) =>
+        getBaseMovableId(id) === baseId &&
+        (this.cityItemLevels[city]?.[id] ?? 1) === itemLv,
+    ).length;
+
+    this.setNotice(
+      `¡Enviado al Almacén! (Nv.${itemLv} · x${sameTypeAndLevelCount} en Almacén)`,
+    );
     return true;
   }
 
   placeStoredMovableObject(objectId: MovableObjectId): boolean {
-    const list: MovableObjectId[] = isShopItemId(objectId)
-      ? this.storedShopItems
-      : this.storedMovableObjects;
-    const idx = list.indexOf(objectId);
-    if (idx === -1) return false;
+    const inShopIdx = this.storedShopItems.indexOf(objectId as ShopItemId);
+    const inCoreIdx = this.storedMovableObjects.indexOf(objectId);
+    if (inShopIdx === -1 && inCoreIdx === -1) return false;
 
     const availableTf = this.findAvailablePlacementForObject(objectId);
     if (!availableTf) {
@@ -2475,11 +2495,25 @@ export class BakerySimulation {
       return false;
     }
 
-    list.splice(idx, 1);
+    if (inShopIdx !== -1) {
+      this.storedShopItems.splice(inShopIdx, 1);
+    }
+    if (inCoreIdx !== -1) {
+      this.storedMovableObjects.splice(inCoreIdx, 1);
+    }
+
     if (!this.setMovableObjectPlacement(objectId, availableTf)) {
-      list.push(objectId);
+      if (isShopItemId(objectId)) {
+        this.storedShopItems.push(objectId);
+      } else {
+        this.storedMovableObjects.push(objectId);
+      }
       return false;
     }
+
+    const city = this.currentCountryCode;
+    const itemLv = this.cityItemLevels[city]?.[objectId] ?? 1;
+    this.setNotice(`¡Objeto (Nv.${itemLv}) colocado desde el Almacén!`);
     return true;
   }
 

@@ -7,6 +7,7 @@
 
 import React from 'react';
 import {
+  Archive,
   BarChart3,
   ChevronDown,
   ChevronUp,
@@ -50,6 +51,7 @@ interface BottomBarHUDProps {
   onOpenMissions: () => void;
   onOpenStats: () => void;
   onOpenShop: () => void;
+  onOpenStorage?: () => void;
   onOpenDesign: () => void;
   onOpenStudio: () => void;
   onOpenRewards: () => void;
@@ -74,6 +76,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
   onOpenMissions,
   onOpenStats,
   onOpenShop,
+  onOpenStorage,
   onOpenDesign,
   onOpenStudio,
   onOpenRewards,
@@ -84,6 +87,12 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
   const c = text.common;
   const claimableTotal =
     snapshot.claimableMissionCount + snapshot.claimableAchievementCount;
+  const storedCount = Array.from(
+    new Set([
+      ...(snapshot.storedShopItems ?? []),
+      ...(snapshot.storedMovableObjects ?? []),
+    ]),
+  ).filter((id) => !snapshot.placedObjects[id]).length;
 
   return (
     <div className="pointer-events-none fixed right-1 bottom-1 left-1 z-10 flex flex-wrap-reverse items-end justify-between gap-0.5">
@@ -208,6 +217,34 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
         >
           <StorefrontAwningIcon strokeWidth={2} className="h-3 w-3" />
         </button>
+
+        {onOpenStorage && (
+          <button
+            type="button"
+            onClick={onOpenStorage}
+            className={`relative flex cursor-pointer items-center gap-0.5 rounded px-1 py-[2px] text-[9px] font-bold transition-colors whitespace-nowrap ${
+              storedCount > 0
+                ? 'bg-[#ecfdf5] text-[#047857] hover:bg-[#d1fae5]'
+                : 'text-[#059669] hover:bg-[#ecfdf5]'
+            }`}
+            title={
+              lang === 'en'
+                ? `Warehouse (${storedCount} stored items)`
+                : `Almacén (${storedCount} objetos guardados)`
+            }
+            aria-label={lang === 'en' ? 'Warehouse' : 'Almacén'}
+          >
+            <Archive strokeWidth={2} className="h-3 w-3 shrink-0" />
+            <span className="hidden sm:inline">
+              {lang === 'en' ? 'Warehouse' : 'Almacén'}
+            </span>
+            {storedCount > 0 && (
+              <span className="font-mono-tabular rounded bg-[#059669] px-1 text-[8px] font-extrabold text-white">
+                {storedCount}
+              </span>
+            )}
+          </button>
+        )}
 
         <button
           type="button"

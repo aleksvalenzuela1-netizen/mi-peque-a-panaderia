@@ -52,7 +52,11 @@ import { CulinaryDuelModal } from './components/CulinaryDuelModal';
 import { DailyStreakModal } from './components/DailyStreakModal';
 import { EmployeeInspectorPopup } from './components/EmployeeInspectorPopup';
 import { DialogueLine, DialogueOverlay } from './components/DialogueOverlay';
-import { GoldenShopModal, ShopCategoryTab } from './components/GoldenShopModal';
+import {
+  buildStoredObjectGroups,
+  GoldenShopModal,
+  ShopCategoryTab,
+} from './components/GoldenShopModal';
 import { GuideAvatar } from './components/GuideAvatar';
 import { JuiceEffectsHandle, JuiceEffectsLayer } from './components/JuiceEffectsLayer';
 import { LevelChallengeOverlay } from './components/LevelChallengeOverlay';
@@ -120,6 +124,7 @@ import {
   EndOfDaySummary,
   FloorStyleId,
   GamePhase,
+  getBaseMovableId,
   getMovableItemBonusPct,
   getMovableItemStatPoints,
   getMovableItemUpgradeCost,
@@ -528,8 +533,20 @@ function AppContent() {
         window.clearTimeout(customerReviewTimerRef.current);
         customerReviewTimerRef.current = null;
       }
+      if (storageToastTimerRef.current !== null) {
+        window.clearTimeout(storageToastTimerRef.current);
+        storageToastTimerRef.current = null;
+      }
     };
   }, []);
+
+  const [storageToast, setStorageToast] = useState<{
+    baseId: MovableObjectId;
+    level: number;
+    groupCount: number;
+    totalStored: number;
+  } | null>(null);
+  const storageToastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const unsubscribe = AdService.subscribe(setAdState);
@@ -1174,11 +1191,47 @@ function AppContent() {
 
   const handleStoreMovableObject = useCallback(
     (objectId: MovableObjectId) => {
+      const currentSnap = simRef.current.getSnapshot();
+      const city = currentSnap.currentCountryCode;
+      const itemLv = Math.max(
+        1,
+        Math.min(
+          MAX_MOVABLE_ITEM_LEVEL,
+          currentSnap.cityItemLevels?.[city]?.[objectId] ?? 1,
+        ),
+      );
+      const baseId = getBaseMovableId(objectId);
+
       if (simRef.current.storeMovableObject(objectId)) {
+        soundEngine.playUpgrade();
         setSelectedPlacedItemId((prev) => (prev === objectId ? null : prev));
         setPlacementDraft((prev) => (prev?.itemId === objectId ? null : prev));
         persistNow();
         syncHud();
+
+        const updatedSnap = simRef.current.getSnapshot();
+        const groups = buildStoredObjectGroups(updatedSnap);
+        const matchingGroup = groups.find(
+          (g) => g.baseId === baseId && g.level === itemLv,
+        );
+        const totalStored = groups.reduce(
+          (acc, g) => acc + g.instanceIds.length,
+          0,
+        );
+
+        setStorageToast({
+          baseId,
+          level: itemLv,
+          groupCount: matchingGroup?.instanceIds.length ?? 1,
+          totalStored,
+        });
+        if (storageToastTimerRef.current !== null) {
+          window.clearTimeout(storageToastTimerRef.current);
+        }
+        storageToastTimerRef.current = window.setTimeout(() => {
+          setStorageToast(null);
+          storageToastTimerRef.current = null;
+        }, 4200);
       } else {
         syncHud();
       }
@@ -1189,6 +1242,8 @@ function AppContent() {
   const handlePlaceStoredMovableObject = useCallback(
     (objectId: MovableObjectId) => {
       if (simRef.current.placeStoredMovableObject(objectId)) {
+        soundEngine.playUpgrade();
+        setStorageToast(null);
         persistNow();
         syncHud();
         handleStartMoveObject(objectId);
@@ -1209,20 +1264,6 @@ function AppContent() {
       }
     },
     [persistNow, syncHud],
-  );
-
-  const handleStoreShopItem = useCallback(
-    (itemId: ShopItemId) => {
-      handleStoreMovableObject(itemId);
-    },
-    [handleStoreMovableObject],
-  );
-
-  const handlePlaceStoredShopItem = useCallback(
-    (itemId: ShopItemId) => {
-      handlePlaceStoredMovableObject(itemId);
-    },
-    [handlePlaceStoredMovableObject],
   );
 
   const handleSelectPlacedItem = useCallback(
@@ -2755,6 +2796,7 @@ function AppContent() {
               setStatsOpen(true);
             }}
             onOpenShop={() => openShopOnTab('seating')}
+            onOpenStorage={() => openShopOnTab('storage')}
             onOpenDesign={handleOpenDesign}
             onOpenStudio={handleOpenStudio}
             onOpenRewards={handleOpenRewards}
@@ -2841,6 +2883,8 @@ function AppContent() {
             }}
             onUpgradePrincipalBaker={handleUpgradePrincipalBaker}
             onSetPrincipalBakerUniform={handleSetPrincipalBakerUniform}
+            onPlaceStoredItem={handlePlaceStoredMovableObject}
+            onOpenStorageShop={() => openShopOnTab('storage')}
             onInspectEmployee={(empId) => {
               setSelectedPlacedItemId(null);
               setSelectedPlacedAnchor(null);
@@ -2848,6 +2892,47 @@ function AppContent() {
               setSelectedEmployeeAnchor(null);
             }}
           />
+
+          {/* Confirmación breve y clara cuando un objeto 3D se envía al Almacén */}
+          {phase === 'playing' && storageToast && (
+            <div className="pointer-events-none fixed top-[58px] left-1/2 z-30 flex -translate-x-1/2 justify-center px-2">
+              <div className="pointer-events-auto flex items-center gap-2 rounded-xl border-2 border-[#f4ba54] bg-[#3b190b]/96 px-3 py-1.5 text-[#fff9ef] shadow-xl">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#059669] text-white">
+                  <Archive className="h-3.5 w-3.5" />
+                </span>
+                <div className="text-xs leading-tight">
+                  <div className="font-extrabold text-[#fde047]">
+                    {lang === 'es'
+                      ? `¡${getMovableObjectName(storageToast.baseId, lang)} (Nv.${storageToast.level}) enviado al Almacén!`
+                      : `${getMovableObjectName(storageToast.baseId, lang)} (Lv.${storageToast.level}) sent to Warehouse!`}
+                  </div>
+                  <div className="text-[10px] font-semibold text-[#a7f3d0]">
+                    {lang === 'es'
+                      ? `Cantidad de este tipo y nivel: x${storageToast.groupCount} · Total en Almacén: ${storageToast.totalStored}`
+                      : `Count of this type & level: x${storageToast.groupCount} · Total in Warehouse: ${storageToast.totalStored}`}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStorageToast(null);
+                    openShopOnTab('storage');
+                  }}
+                  className="cursor-pointer rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-1 text-[10px] font-extrabold text-white shadow-2xs hover:from-[#1ad18c] hover:to-[#058c65] whitespace-nowrap"
+                >
+                  {lang === 'es' ? 'Ver Almacén' : 'Open Warehouse'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStorageToast(null)}
+                  className="cursor-pointer rounded p-0.5 text-[#f6d9b3] hover:bg-white/15"
+                  aria-label={text.common.close}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Tarjeta flotante compacta, minimizable y cerrable de Crítico Gastronómico VIP + Cofre */}
           {phase === 'playing' &&
@@ -3821,44 +3906,48 @@ function AppContent() {
                   </div>
                 </div>
 
-                {/* Tira compacta de Inventario Almacenado para volver a colocar cualquier objeto guardado */}
-                {snapshot.storedMovableObjects && snapshot.storedMovableObjects.length > 0 && (
-                  <div className="flex items-center gap-1.5 overflow-x-auto rounded-xl border border-[#5eead4]/30 bg-[#042f2e]/75 px-2.5 py-1">
-                    <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-extrabold text-[#fde047]">
-                      <Archive className="h-3 w-3" />
-                      <span>
-                        {lang === 'es'
-                          ? `Almacén (${snapshot.storedMovableObjects.length}):`
-                          : `Stored (${snapshot.storedMovableObjects.length}):`}
+                {/* Tira compacta de Inventario del Almacén (todos los objetos guardados agrupados por tipo y nivel) */}
+                {(() => {
+                  const storedGroups = buildStoredObjectGroups(snapshot);
+                  const totalStored = storedGroups.reduce(
+                    (acc, g) => acc + g.instanceIds.length,
+                    0,
+                  );
+                  if (storedGroups.length === 0) return null;
+                  return (
+                    <div className="flex items-center gap-1.5 overflow-x-auto rounded-xl border border-[#5eead4]/30 bg-[#042f2e]/75 px-2.5 py-1">
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-extrabold text-[#fde047]">
+                        <Archive className="h-3 w-3" />
+                        <span>
+                          {lang === 'es'
+                            ? `Almacén (${totalStored}):`
+                            : `Warehouse (${totalStored}):`}
+                        </span>
                       </span>
-                    </span>
-                    {snapshot.storedMovableObjects.map((storedId) => {
-                      const storedLv = Math.max(
-                        1,
-                        Math.min(
-                          MAX_MOVABLE_ITEM_LEVEL,
-                          snapshot.cityItemLevels?.[snapshot.currentCountryCode]?.[storedId] ?? 1,
-                        ),
-                      );
-                      return (
+                      {storedGroups.map((group) => (
                         <button
-                          key={storedId}
+                          key={group.key}
                           type="button"
-                          onClick={() => handlePlaceStoredMovableObject(storedId)}
+                          onClick={() =>
+                            handlePlaceStoredMovableObject(group.instanceIds[0])
+                          }
                           className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#2dd4bf]/50 bg-[#115e59] px-2 py-0.5 text-[10px] font-bold text-[#ecfdf5] transition-colors hover:bg-[#0d9488]"
                         >
-                          <span>{getMovableObjectName(storedId, lang)}</span>
+                          <span>{getMovableObjectName(group.baseId, lang)}</span>
                           <span className="font-mono-tabular rounded bg-black/30 px-1 text-[9.5px] font-extrabold text-[#fde047]">
-                            Nv.{storedLv}/{MAX_MOVABLE_ITEM_LEVEL}
+                            Nv.{group.level}
+                          </span>
+                          <span className="font-mono-tabular rounded bg-[#d97706] px-1 text-[9px] font-extrabold text-white">
+                            x{group.instanceIds.length}
                           </span>
                           <span className="text-[#6ee7b7]">
                             {lang === 'es' ? '+ Colocar' : '+ Place'}
                           </span>
                         </button>
-                      );
-                    })}
-                  </div>
-                )}
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -3909,8 +3998,8 @@ function AppContent() {
               onRedeem={handleRedeemReward}
               onBuyShopItem={handleBuyShopItem}
               onStartMoveItem={handleStartMoveObject}
-              onStoreItem={handleStoreShopItem}
-              onPlaceStoredItem={handlePlaceStoredShopItem}
+              onStoreItem={handleStoreMovableObject}
+              onPlaceStoredItem={handlePlaceStoredMovableObject}
               onUpgradeItem={handleUpgradeMovableObject}
               onSelectFloorStyle={handleSelectFloorStyle}
               onWatchAd={handleOpenAd}

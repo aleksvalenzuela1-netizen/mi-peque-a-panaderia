@@ -18,7 +18,14 @@ import {
 
 export type GamePhase = 'title' | 'naming' | 'intro' | 'playing' | 'paused';
 export type SimSpeed = 0 | 1 | 2 | 3;
-export type DockTab = 'bake' | 'upgrades' | 'finances' | 'achievements' | 'staff' | 'recipes';
+export type DockTab =
+  | 'bake'
+  | 'upgrades'
+  | 'finances'
+  | 'achievements'
+  | 'staff'
+  | 'recipes'
+  | 'storage';
 
 export type CoreProductId =
   | 'baguette'
