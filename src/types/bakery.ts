@@ -704,10 +704,10 @@ export interface GridOffset {
   dz: number;
 }
 
-export const MAX_EXPANSION_LEVEL = 6;
+export const MAX_EXPANSION_LEVEL = 12;
 
 export interface ExpansionStageConfig {
-  stage: number; // 1..6
+  stage: number; // 1..12
   costMoney: number;
   titleEs: string;
   titleEn: string;
@@ -761,8 +761,56 @@ export const EXPANSION_STAGES: ExpansionStageConfig[] = [
     costMoney: 4800,
     titleEs: 'Ampliación VI · Palacio del Pan',
     titleEn: 'Expansion VI · Bread Palace',
-    descEs: 'Expansión máxima (+24 celdas) con amplitud total de local.',
-    descEn: 'Maximum expansion (+24 tiles) with flagship floor space.',
+    descEs: 'Suma +24 celdas y amplía terrazas para mayor aforo.',
+    descEn: 'Adds +24 tiles and expands terraces for larger capacity.',
+  },
+  {
+    stage: 7,
+    costMoney: 6800,
+    titleEs: 'Ampliación VII · Bistró Imperial',
+    titleEn: 'Expansion VII · Imperial Bistro',
+    descEs: 'Añade +45 celdas útiles para cabinas, barras y cafetería.',
+    descEn: 'Adds +45 usable tiles for booths, bars, and coffee stations.',
+  },
+  {
+    stage: 8,
+    costMoney: 9200,
+    titleEs: 'Ampliación VIII · Ala de Repostería',
+    titleEn: 'Expansion VIII · Pastry Wing',
+    descEs: 'Suma +49 celdas para vitrinas refrigeradas y utensilios.',
+    descEn: 'Adds +49 tiles for chilled displays and pastry tools.',
+  },
+  {
+    stage: 9,
+    costMoney: 12200,
+    titleEs: 'Ampliación IX · Claustro Artesanal',
+    titleEn: 'Expansion IX · Artisan Cloister',
+    descEs: 'Expande +53 celdas para colecciones completas de adornos.',
+    descEn: 'Expands +53 tiles for complete ornament collections.',
+  },
+  {
+    stage: 10,
+    costMoney: 15800,
+    titleEs: 'Ampliación X · Gran Salón Real',
+    titleEn: 'Expansion X · Royal Grand Hall',
+    descEs: 'Añade +57 celdas de salón principal y zona gourmet.',
+    descEn: 'Adds +57 tiles of main dining hall and gourmet zone.',
+  },
+  {
+    stage: 11,
+    costMoney: 20000,
+    titleEs: 'Ampliación XI · Galería Gastronómica',
+    titleEn: 'Expansion XI · Culinary Gallery',
+    descEs: 'Suma +61 celdas para exhibir todo el catálogo sin límites.',
+    descEn: 'Adds +61 tiles to showcase the full catalog comfortably.',
+  },
+  {
+    stage: 12,
+    costMoney: 25000,
+    titleEs: 'Ampliación XII · Catedral del Pan',
+    titleEn: 'Expansion XII · Bread Cathedral',
+    descEs: 'Expansión máxima (Etapa 12/12) con amplitud monumental.',
+    descEn: 'Maximum expansion (Stage 12/12) with monumental floor space.',
   },
 ];
 
@@ -945,7 +993,7 @@ export function getPatioGridBounds(
       side: 'left',
       minGx,
       maxGx,
-      minGz: -3,
+      minGz: m.minGz,
       maxGz: 3,
       gateGx,
       gateX: -(8.5 + m.extraHalfW),
@@ -959,7 +1007,7 @@ export function getPatioGridBounds(
     side: 'right',
     minGx,
     maxGx,
-    minGz: -3,
+    minGz: m.minGz,
     maxGz: 3,
     gateGx,
     gateX: 8.5 + m.extraHalfW,
@@ -1078,17 +1126,56 @@ export function getShopItemLevelCap(id: ShopItemId, level: number): number {
 }
 
 /**
- * Límite máximo de compra por artículo en la Tienda.
- * Sillas, taburetes, mesas y bancas tienen límites amplios para amueblar
- * tanto el salón expandido como los dos patios exteriores desbloqueados.
+ * Límites máximos lógicos de unidades comprables para cada artículo de:
+ * - "Máquinas" (1 a 3 unidades para maquinaria grande/especializada, 4 para Horno/Vitrina Artesanal progresivos)
+ * - "Utensilios" (2 a 5 unidades según el objeto de trabajo)
  */
+const MACHINE_MAX_QUANTITIES: Partial<Record<ShopItemId, number>> = {
+  machArtisanOven: ARTISAN_OVEN_MAX_QUANTITY, // 4 (progresivo por nivel)
+  machArtisanDisplay: ARTISAN_DISPLAY_MAX_QUANTITY, // 4 (progresivo por nivel)
+  objGlassPastryCase: 3,
+  machChilledJuiceDispenser: 2,
+  machGrainMill: 2,
+  machBreadSlicer: 2,
+  machCreamWhipper: 3,
+  machPlanetaryBeatMixer: 3,
+  machGlazeWarmer: 2,
+  machStoneDeckOven: 2,
+  machEspressoBarista: 2,
+  machColdGelatoDisplay: 2,
+  machineDoughMixer: 2,
+  machineCoolingRack: 3,
+  machPastryRollerMini: 2,
+  machFermentationProofer: 2,
+  machCocoaRoaster: 1,
+  machCupcakeDepositor: 2,
+  machineDoughSheeter: 2,
+  machineConvectionOven: 2,
+  machSteamRotaryOven: 1,
+  machColdBlastChiller: 2,
+};
+
+const UTENSIL_MAX_QUANTITIES: Partial<Record<ShopItemId, number>> = {
+  objTrayOrganizer: 3,
+  objSpiceCrateRack: 3,
+  toolPrecisionScale: 4,
+  toolThermalPeels: 4,
+  toolFlourSieve: 3,
+  objMenuStandPodium: 2,
+  objWickerBreadShelf: 3,
+  objFlourBinCart: 3,
+  toolArtisanMolds: 5,
+};
+
 export function getShopItemMaxQuantity(id: ShopItemId): number {
   const baseId = getBaseMovableId(id) as ShopItemId;
-  if (baseId === 'machArtisanOven') {
-    return ARTISAN_OVEN_MAX_QUANTITY;
+  const machineCap = MACHINE_MAX_QUANTITIES[baseId];
+  if (typeof machineCap === 'number') {
+    return machineCap;
   }
-  if (baseId === 'machArtisanDisplay') {
-    return ARTISAN_DISPLAY_MAX_QUANTITY;
+  const utensilCap = UTENSIL_MAX_QUANTITIES[baseId];
+  if (typeof utensilCap === 'number') {
+    return utensilCap;
   }
   if (
     baseId === 'objCafeTable' ||
@@ -1117,13 +1204,12 @@ export function getShopItemMaxQuantity(id: ShopItemId): number {
     baseId === 'objTastingBar' ||
     baseId === 'objPackagingStation' ||
     baseId === 'objBoutiqueCheckoutDesk' ||
-    baseId === 'objPastryDisplayIsland' ||
-    baseId === 'objGlassPastryCase'
+    baseId === 'objPastryDisplayIsland'
   ) {
-    return 6;
+    return 4;
   }
   if (baseId.startsWith('mach') || baseId.startsWith('machine')) {
-    return 6;
+    return 2;
   }
   return 6;
 }
@@ -1384,7 +1470,7 @@ export const BASE_SHOP_ITEM_IDS: ShopItemId[] = Object.keys(
 for (let i = 0; i < BASE_SHOP_ITEM_IDS.length; i++) {
   const baseId = BASE_SHOP_ITEM_IDS[i];
   const basePlacement = DEFAULT_SHOP_ITEM_PLACEMENTS[baseId];
-  const maxQ = getShopItemMaxQuantity(baseId);
+  const maxQ = Math.max(6, getShopItemMaxQuantity(baseId));
   for (let inst = 2; inst <= maxQ; inst++) {
     const instId = makeShopItemInstanceId(baseId, inst);
     DEFAULT_SHOP_ITEM_PLACEMENTS[instId] = {

@@ -63,6 +63,7 @@ import {
   getPatioGridBounds,
   getShopItemAllInstanceIds,
   getShopItemLevelCap,
+  getShopItemMaxQuantity,
   getTableSurfaceHeight,
   getXpRequiredForLevel,
   GoldenRewardId,
@@ -1295,7 +1296,9 @@ export class BakerySimulation {
       return false;
     }
     this.money = Math.max(0, Math.round((this.money - cost) * 100) / 100);
-    this.dayIngredientCosts += Math.round(cost * 0.5);
+    this.dayIngredientCosts = Math.round((this.dayIngredientCosts + cost) * 100) / 100;
+    this.economy.totalIngredientCost =
+      Math.round((this.economy.totalIngredientCost + cost) * 100) / 100;
     this.staffEnergy = 100;
     this.staffLastDayInRed = false;
     this.staffMoraleBoostSeconds = 90;
@@ -2135,8 +2138,9 @@ export class BakerySimulation {
     const totalEndDeductions = staffWages + dailyRent + unpaidExtendedShift;
     this.money = Math.max(0, Math.round((this.money - totalEndDeductions) * 100) / 100);
     this.economy.totalOperatingCost =
-      Math.round((this.economy.totalOperatingCost + totalEndDeductions + this.dayIngredientCosts) * 100) /
-      100;
+      Math.round(
+        (this.economy.totalOperatingCost + totalEndDeductions + this.dayTheftLosses) * 100,
+      ) / 100;
 
     const tipsEarned = Math.round(this.dayTipsEarned * 100) / 100;
     const cafeSales = Math.round(this.dayCafeSales * 100) / 100;
@@ -2526,12 +2530,15 @@ export class BakerySimulation {
       return null;
     }
 
+    const maxQty = getShopItemMaxQuantity(baseId);
     const allInstances = getShopItemAllInstanceIds(baseId);
-    const ownedCount = allInstances.filter((cand) => this.ownedShopItems.has(cand)).length;
+    const ownedCount = Array.from(this.ownedShopItems).filter(
+      (cand) => getBaseMovableId(cand) === baseId,
+    ).length;
     const levelCap = getShopItemLevelCap(baseId, this.level);
 
-    if (ownedCount >= allInstances.length) {
-      this.setNotice(`Límite máximo alcanzado (${allInstances.length}/${allInstances.length}) para ${cfg.name}`);
+    if (ownedCount >= maxQty || ownedCount >= allInstances.length) {
+      this.setNotice(`Límite máximo alcanzado (${maxQty}/${maxQty}) para ${cfg.name}`);
       return null;
     }
 
@@ -2539,8 +2546,8 @@ export class BakerySimulation {
       const nextLv = getNextArtisanMachineUnlockLevel(ownedCount);
       this.setNotice(
         nextLv
-          ? `Tienes ${ownedCount}/${allInstances.length} · Desbloquea más en Nivel ${nextLv}`
-          : `Límite máximo alcanzado (${allInstances.length}/${allInstances.length})`,
+          ? `Tienes ${ownedCount}/${maxQty} · Desbloquea más en Nivel ${nextLv}`
+          : `Límite máximo alcanzado (${maxQty}/${maxQty})`,
       );
       return null;
     }
@@ -3081,6 +3088,14 @@ export class BakerySimulation {
       return false;
     }
 
+    if (
+      this.flourKg < cfg.flourCost &&
+      this.upgrades.autoRestock > 0 &&
+      this.money >= FLOUR_PACK_COST
+    ) {
+      this.buyFlour();
+    }
+
     const flourTransition = adjustStockSafe(this.flourKg, -cfg.flourCost, this.maxFlourKg);
     if (!flourTransition.ok) {
       this.setNotice('Harina insuficiente para hornear este lote');
@@ -3088,7 +3103,6 @@ export class BakerySimulation {
     }
 
     this.flourKg = flourTransition.next;
-    this.dayIngredientCosts += cfg.flourCost * 1.2;
 
     // Calcular duración: si hay Panadero de Hornos contratado usa 1.5s -> 0.4s por pan producido
     let duration = cfg.baseBakeTime;
@@ -3147,7 +3161,10 @@ export class BakerySimulation {
     this.money = Math.max(0, Math.round((this.money - FLOUR_PACK_COST) * 100) / 100);
     this.flourKg = flourTransition.next;
     this.economy.flourPacksBought++;
-    this.dayIngredientCosts += FLOUR_PACK_COST;
+    this.dayIngredientCosts =
+      Math.round((this.dayIngredientCosts + FLOUR_PACK_COST) * 100) / 100;
+    this.economy.totalIngredientCost =
+      Math.round((this.economy.totalIngredientCost + FLOUR_PACK_COST) * 100) / 100;
     return true;
   }
 
@@ -5070,6 +5087,9 @@ export class BakerySimulation {
     this.dayExtendedShiftPaid = false;
     this.dayExtendedShiftCost = 0;
     this.economy.totalRevenue = 0;
+    this.economy.totalIngredientCost = 0;
+    this.economy.totalOperatingCost = 0;
+    this.economy.flourPacksBought = 0;
 
     this.initDefaultPlacements();
     this.initDefaultProducts();
@@ -5295,6 +5315,20 @@ export class BakerySimulation {
 
     if (data.economy && typeof data.economy === 'object') {
       Object.assign(this.economy, data.economy);
+      const minRealFlourCost =
+        Math.max(0, Math.floor(this.economy.flourPacksBought || 0)) * FLOUR_PACK_COST;
+      const curIngCost = Math.max(0, Number(this.economy.totalIngredientCost) || 0);
+      if (curIngCost < minRealFlourCost) {
+        const missingIngCost = minRealFlourCost - curIngCost;
+        this.economy.totalIngredientCost = Math.round(minRealFlourCost * 100) / 100;
+        if (this.economy.totalOperatingCost >= missingIngCost) {
+          this.economy.totalOperatingCost =
+            Math.max(
+              0,
+              Math.round((this.economy.totalOperatingCost - missingIngCost) * 100) / 100,
+            );
+        }
+      }
     }
     if (data.activeBoosts && typeof data.activeBoosts === 'object') {
       Object.assign(this.activeBoosts, data.activeBoosts);
@@ -5575,6 +5609,19 @@ export class BakerySimulation {
       if (b.maxWaitPct !== a.maxWaitPct) return b.maxWaitPct - a.maxWaitPct;
       return b.waitingCount - a.waitingCount;
     });
+
+    const minFlourSpend =
+      Math.max(0, Math.floor(this.economy.flourPacksBought || 0)) * FLOUR_PACK_COST;
+    if ((this.economy.totalIngredientCost || 0) < minFlourSpend) {
+      const diff = minFlourSpend - Math.max(0, this.economy.totalIngredientCost || 0);
+      this.economy.totalIngredientCost = Math.round(minFlourSpend * 100) / 100;
+      if (this.economy.totalOperatingCost >= diff) {
+        this.economy.totalOperatingCost = Math.max(
+          0,
+          Math.round((this.economy.totalOperatingCost - diff) * 100) / 100,
+        );
+      }
+    }
 
     return {
       bakeryName: this.bakeryName,

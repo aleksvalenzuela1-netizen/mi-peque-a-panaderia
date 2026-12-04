@@ -159,7 +159,7 @@ const TITLE_TARGET = new THREE.Vector3(0, 1.3, 1.35);
 const ALL_MOVABLE_IDS: MovableObjectId[] = Object.keys(
   DEFAULT_MOVABLE_PLACEMENTS,
 ) as MovableObjectId[];
-const MAX_GRID_CELLS = 512;
+const MAX_GRID_CELLS = 1024;
 const _offsetVec = new THREE.Vector3();
 const _targetColor = new THREE.Color();
 const _whiteColor = new THREE.Color(0xffffff);
@@ -599,7 +599,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     controls.enableRotate = true;
     controls.enableZoom = true;
     controls.enablePan = true;
-    controls.minZoom = 0.65;
+    controls.minZoom = 0.42;
     controls.maxZoom = 2.15;
     controls.minPolarAngle = 0.35;
     controls.maxPolarAngle = Math.PI / 2.25;
@@ -1928,12 +1928,12 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             (sim.patioRightUnlocked ? 5.6 : 0);
           const desiredTopZoom = THREE.MathUtils.clamp(
             11.8 / Math.max(totalEditWidth * 0.58, expMetrics.floorDepth + 1.8),
-            0.46,
+            0.34,
             0.98,
           );
           const desiredAngledZoom = THREE.MathUtils.clamp(
             12.0 / Math.max(totalEditWidth * 0.66, expMetrics.floorDepth + 2.4),
-            0.5,
+            0.38,
             1.04,
           );
 

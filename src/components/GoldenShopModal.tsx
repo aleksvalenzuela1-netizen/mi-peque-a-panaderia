@@ -460,12 +460,12 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
 
   const renderShopItemCard = (item: ShopItemConfig) => {
     const iText = getShopItemText(item.id, lang);
-    const allInstanceIds = getShopItemAllInstanceIds(item.id);
     const maxQty = getShopItemMaxQuantity(item.id);
-    const ownedInstances = allInstanceIds.filter((id) =>
-      snapshot.ownedShopItems.includes(id),
+    const ownedInstances = snapshot.ownedShopItems.filter(
+      (id) => getBaseMovableId(id) === item.id,
     );
     const ownedCount = ownedInstances.length;
+    const displayedOwnedCount = Math.min(ownedCount, maxQty);
     const owned = ownedCount > 0;
     const storedInstances = ownedInstances.filter(
       (id) =>
@@ -502,9 +502,6 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
     const canAffordUpgrade =
       nextUpgradeCost !== null && snapshot.money >= nextUpgradeCost;
 
-    // Mostrar botón de Mejora como acción principal cuando ya se alcanzó el tope de unidades o bloqueo por nivel de copia
-    const showUpgradeAsPrimary = owned && (isMaxOwned || cappedByLevel);
-
     return (
       <div
         key={item.id}
@@ -518,7 +515,7 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
                 : 'border-[#e3be8a] bg-[#fffaf1]'
         }`}
       >
-        {/* Cabecera: Ilustración SVG + Nombre corto + Badge compacto de stock y nivel */}
+        {/* Cabecera: Ilustración SVG + Nombre corto + Badge compacto de X / Máx y nivel */}
         <div className="flex items-center gap-2">
           <ShopItemIllustration
             itemId={item.id}
@@ -541,13 +538,20 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
             </h4>
             <div className="mt-0.5 flex flex-wrap items-center gap-1">
               <span
+                title={
+                  lang === 'es'
+                    ? `Unidades: ${displayedOwnedCount} de ${maxQty} máx.`
+                    : `Units: ${displayedOwnedCount} of ${maxQty} max`
+                }
                 className={`font-mono-tabular inline-flex items-center rounded border px-1.5 py-0.25 text-[9.5px] font-extrabold ${
-                  owned
-                    ? 'border-[#0d9488]/45 bg-[#ccfbf1] text-[#0f766e]'
-                    : 'border-[#d6b78d] bg-[#fff3dc] text-[#784625]'
+                  isMaxOwned
+                    ? 'border-[#059669]/60 bg-[#d1fae5] text-[#065f46]'
+                    : owned
+                      ? 'border-[#0d9488]/45 bg-[#ccfbf1] text-[#0f766e]'
+                      : 'border-[#d6b78d] bg-[#fff3dc] text-[#784625]'
                 }`}
               >
-                {`${ownedCount}/${maxQty} · ${lang === 'es' ? 'Nv.' : 'Lv.'}${itemLv}`}
+                {`${displayedOwnedCount} / ${lang === 'es' ? 'Máx' : 'Max'} ${maxQty} · ${lang === 'es' ? 'Nv.' : 'Lv.'}${itemLv}`}
               </span>
               {storedInstances.length > 0 && (
                 <span className="font-mono-tabular inline-flex items-center gap-0.5 rounded border border-[#d97706]/50 bg-[#fef3c7] px-1 py-0.25 text-[9px] font-extrabold text-[#92400e]">
@@ -555,7 +559,7 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
                   <span>{storedInstances.length}</span>
                 </span>
               )}
-              {owned && nextUpgradeCost !== null && !showUpgradeAsPrimary && (
+              {owned && nextUpgradeCost !== null && (
                 <button
                   type="button"
                   onClick={() => onUpgradeItem(primaryTargetId)}
@@ -572,7 +576,9 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
                   }`}
                 >
                   <ArrowUpCircle className="h-2.5 w-2.5" />
-                  <span>${nextUpgradeCost.toLocaleString()}</span>
+                  <span>
+                    {`${lang === 'es' ? 'Nv.' : 'Lv.'}${itemLv + 1} · $${nextUpgradeCost.toLocaleString()}`}
+                  </span>
                 </button>
               )}
             </div>
@@ -597,60 +603,50 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
 
         {/* Área de acción limpia inferior: máximo 2 botones bien alineados */}
         <div className="mt-1.5 grid grid-cols-2 gap-1">
-          {/* Botón 1: Compra o Mejora principal con precio claro */}
-          {showUpgradeAsPrimary ? (
-            <button
-              type="button"
-              disabled={nextUpgradeCost === null || !canAffordUpgrade}
-              onClick={() => onUpgradeItem(primaryTargetId)}
-              className={`flex h-7 items-center justify-center gap-1 truncate rounded-lg px-1.5 text-[10px] font-extrabold transition-colors ${
-                nextUpgradeCost === null
-                  ? 'cursor-default border border-[#d97706]/40 bg-[#fef3c7] text-[#92400e]'
-                  : canAffordUpgrade
-                    ? 'cursor-pointer bg-gradient-to-b from-[#f59e0b] to-[#d97706] text-[#2b1105] shadow-2xs hover:from-[#fbbf24] hover:to-[#b45309]'
-                    : 'cursor-not-allowed bg-[#ede0ce] text-[#9b7d66]'
-              }`}
-            >
-              <ArrowUpCircle className="h-3 w-3 shrink-0" />
-              <span className="font-mono-tabular truncate">
-                {nextUpgradeCost === null
-                  ? cappedByLevel && nextUnlockLv
-                    ? lang === 'es'
-                      ? `Copia Nv.${nextUnlockLv}`
-                      : `Copy Lv.${nextUnlockLv}`
-                    : lang === 'es'
-                      ? 'Nv.Máx'
-                      : 'Max Lv'
-                  : `${lang === 'es' ? 'Nv.' : 'Lv.'}${itemLv + 1} · $${nextUpgradeCost.toLocaleString()}`}
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={!canBuyCopy}
-              onClick={() => onBuyShopItem(item.id)}
-              className={`flex h-7 items-center justify-center gap-1 truncate rounded-lg px-1.5 text-[10px] font-extrabold transition-colors ${
-                canBuyCopy
+          {/* Botón 1: Compra de unidad (bloqueada al alcanzar el tope X / Máx) */}
+          <button
+            type="button"
+            disabled={!canBuyCopy}
+            onClick={() => onBuyShopItem(item.id)}
+            className={`flex h-7 items-center justify-center gap-1 truncate rounded-lg px-1.5 text-[10px] font-extrabold transition-colors ${
+              isMaxOwned
+                ? 'cursor-not-allowed border border-[#059669]/40 bg-[#d1fae5]/80 text-[#065f46]'
+                : canBuyCopy
                   ? 'cursor-pointer bg-gradient-to-b from-[#16be7e] to-[#047857] text-white shadow-2xs hover:from-[#1ad18c] hover:to-[#058c65]'
                   : 'cursor-not-allowed bg-[#ede0ce] text-[#9b7d66]'
-              }`}
-            >
-              {locked ? (
-                <>
-                  <Lock className="h-2.5 w-2.5 shrink-0" />
-                  <span className="truncate">
-                    {lang === 'es' ? `Nv.${item.requiredLevel}` : `Lv.${item.requiredLevel}`}
-                  </span>
-                </>
-              ) : (
+            }`}
+          >
+            {isMaxOwned ? (
+              <>
+                <Check className="h-3 w-3 shrink-0" />
                 <span className="font-mono-tabular truncate">
-                  {owned
-                    ? `+1 · $${item.costMoney.toLocaleString()}`
-                    : `${t.buyBtn} · $${item.costMoney.toLocaleString()}`}
+                  {lang === 'es'
+                    ? `Máx (${displayedOwnedCount}/${maxQty})`
+                    : `Max (${displayedOwnedCount}/${maxQty})`}
                 </span>
-              )}
-            </button>
-          )}
+              </>
+            ) : cappedByLevel && nextUnlockLv ? (
+              <>
+                <Lock className="h-2.5 w-2.5 shrink-0" />
+                <span className="font-mono-tabular truncate">
+                  {lang === 'es' ? `Copia Nv.${nextUnlockLv}` : `Copy Lv.${nextUnlockLv}`}
+                </span>
+              </>
+            ) : locked ? (
+              <>
+                <Lock className="h-2.5 w-2.5 shrink-0" />
+                <span className="truncate">
+                  {lang === 'es' ? `Nv.${item.requiredLevel}` : `Lv.${item.requiredLevel}`}
+                </span>
+              </>
+            ) : (
+              <span className="font-mono-tabular truncate">
+                {owned
+                  ? `+1 · $${item.costMoney.toLocaleString()}`
+                  : `${t.buyBtn} · $${item.costMoney.toLocaleString()}`}
+              </span>
+            )}
+          </button>
 
           {/* Botón 2: Colocar desde Almacén / Mover (o estado limpio cuando aún no se compra) */}
           {storedInstances.length > 0 ? (

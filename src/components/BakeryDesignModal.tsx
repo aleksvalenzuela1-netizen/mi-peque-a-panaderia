@@ -133,11 +133,11 @@ export const BakeryDesignModal: React.FC<BakeryDesignModalProps> = ({
                 </p>
 
                 <div className="mt-1 flex flex-wrap items-center gap-2 [@media(max-height:540px)]:mt-0.5">
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-0.5 sm:gap-1">
                     {Array.from({ length: maxStage }).map((_, idx) => (
                       <span
                         key={idx}
-                        className={`h-1.5 w-4 rounded-full sm:w-5 ${
+                        className={`h-1.5 w-2.5 rounded-full sm:w-3.5 ${
                           idx < curStage
                             ? 'bg-gradient-to-r from-[#16be7e] to-[#0d9488]'
                             : 'bg-[#e6cda9]'

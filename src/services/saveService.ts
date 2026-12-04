@@ -183,6 +183,18 @@ function normalizeSaveData(rawObj: unknown): BakerySaveData | null {
     ...defaultEconomy,
     ...(parsed.economy && typeof parsed.economy === 'object' ? parsed.economy : {}),
   };
+  const minFlourSpend =
+    Math.max(0, Math.floor(safeNumber(economy.flourPacksBought, 0))) * 20;
+  if (safeNumber(economy.totalIngredientCost, 0) < minFlourSpend) {
+    const diff = minFlourSpend - Math.max(0, safeNumber(economy.totalIngredientCost, 0));
+    economy.totalIngredientCost = minFlourSpend;
+    if (safeNumber(economy.totalOperatingCost, 0) >= diff) {
+      economy.totalOperatingCost = Math.max(
+        0,
+        Math.round((safeNumber(economy.totalOperatingCost, 0) - diff) * 100) / 100,
+      );
+    }
+  }
 
   const defaultBoosts = { doubleRevenue: 0, turboOven: 0, vipMagnet: 0 };
   const activeBoosts = {
