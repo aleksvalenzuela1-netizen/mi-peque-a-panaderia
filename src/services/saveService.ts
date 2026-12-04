@@ -151,6 +151,7 @@ function normalizeSaveData(rawObj: unknown): BakerySaveData | null {
     autoRestock: 0,
     tartaRecipe: 0,
     cafeSeating: 0,
+    sanitationCare: 0,
   };
   const upgrades = {
     ...defaultUpgrades,
@@ -241,6 +242,11 @@ function normalizeSaveData(rawObj: unknown): BakerySaveData | null {
     serviceStreak: Math.max(0, Math.floor(safeNumber(parsed.serviceStreak, 0))),
     perfectFreshCharges: Math.max(0, Math.floor(safeNumber(parsed.perfectFreshCharges, 0))),
     perfectFreshProductId: parsed.perfectFreshProductId ?? null,
+    floorStyleId: parsed.floorStyleId ?? 'classic_checker',
+    unlockedFloorStyles: Array.isArray(parsed.unlockedFloorStyles) && parsed.unlockedFloorStyles.length > 0
+      ? Array.from(new Set(['classic_checker', ...parsed.unlockedFloorStyles]))
+      : ['classic_checker'],
+    cleanliness: Math.max(0, Math.min(100, Math.round(safeNumber(parsed.cleanliness, 100)))),
   };
 }
 
@@ -395,6 +401,17 @@ export const saveService = {
             ...activeCityState.unlockedWallColors,
           ]);
           parsed.unlockedWallColors = Array.from(mergedWalls);
+        }
+        if (activeCityState.floorStyleId) {
+          parsed.floorStyleId = activeCityState.floorStyleId;
+        }
+        if (activeCityState.unlockedFloorStyles && activeCityState.unlockedFloorStyles.length > 0) {
+          const mergedFloors = new Set([
+            'classic_checker' as const,
+            ...(parsed.unlockedFloorStyles ?? []),
+            ...activeCityState.unlockedFloorStyles,
+          ]);
+          parsed.unlockedFloorStyles = Array.from(mergedFloors);
         }
         if (typeof activeCityState.expansionLevel === 'number') {
           parsed.expansionLevel = Math.max(parsed.expansionLevel ?? 0, activeCityState.expansionLevel);

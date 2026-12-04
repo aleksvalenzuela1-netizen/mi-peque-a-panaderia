@@ -113,9 +113,11 @@ import {
   AdRewardType,
   BakerySnapshot,
   CityDuelConfig,
+  CustomerReviewPayload,
   DailyStreakStatus,
   DockTab,
   EndOfDaySummary,
+  FloorStyleId,
   GamePhase,
   getMovableItemUpgradeCost,
   getMovableItemUpgradeStatInfo,
@@ -275,6 +277,12 @@ function AppContent() {
   const vipReviewTimerRef = useRef<number | null>(null);
   const [vipReviewVisible, setVipReviewVisible] = useState(false);
   const [activeVipReview, setActiveVipReview] = useState<VipReviewPayload | null>(null);
+  const lastCustomerReviewNonceRef = useRef<number>(snapshot.customerReviewNonce);
+  const customerReviewTimerRef = useRef<number | null>(null);
+  const [customerReviewVisible, setCustomerReviewVisible] = useState(false);
+  const [activeCustomerReview, setActiveCustomerReview] = useState<CustomerReviewPayload | null>(
+    null,
+  );
   const [vipCardMode, setVipCardMode] = useState<'expanded' | 'minimized' | 'dismissed'>('expanded');
   const lastVipCriticIdRef = useRef<string | null>(snapshot.activeVipCritic?.id ?? null);
   const [highlightedStation, setHighlightedStation] = useState<StationId | null>(null);
@@ -483,6 +491,26 @@ function AppContent() {
   }, [phase, activeLoader, snapshot.vipReviewNonce, snapshot.lastVipReview]);
 
   useEffect(() => {
+    if (
+      phase === 'playing' &&
+      !activeLoader &&
+      snapshot.customerReviewNonce > lastCustomerReviewNonceRef.current &&
+      snapshot.lastCustomerReview
+    ) {
+      lastCustomerReviewNonceRef.current = snapshot.customerReviewNonce;
+      setActiveCustomerReview(snapshot.lastCustomerReview);
+      setCustomerReviewVisible(true);
+      if (customerReviewTimerRef.current !== null) {
+        window.clearTimeout(customerReviewTimerRef.current);
+      }
+      customerReviewTimerRef.current = window.setTimeout(() => {
+        setCustomerReviewVisible(false);
+        customerReviewTimerRef.current = null;
+      }, 4200);
+    }
+  }, [phase, activeLoader, snapshot.customerReviewNonce, snapshot.lastCustomerReview]);
+
+  useEffect(() => {
     return () => {
       if (rushHourCueTimerRef.current !== null) {
         window.clearTimeout(rushHourCueTimerRef.current);
@@ -491,6 +519,10 @@ function AppContent() {
       if (vipReviewTimerRef.current !== null) {
         window.clearTimeout(vipReviewTimerRef.current);
         vipReviewTimerRef.current = null;
+      }
+      if (customerReviewTimerRef.current !== null) {
+        window.clearTimeout(customerReviewTimerRef.current);
+        customerReviewTimerRef.current = null;
       }
     };
   }, []);
@@ -617,6 +649,13 @@ function AppContent() {
       }
       setVipReviewVisible(false);
       setActiveVipReview(null);
+      lastCustomerReviewNonceRef.current = nextSim.customerReviewNonce;
+      if (customerReviewTimerRef.current !== null) {
+        window.clearTimeout(customerReviewTimerRef.current);
+        customerReviewTimerRef.current = null;
+      }
+      setCustomerReviewVisible(false);
+      setActiveCustomerReview(null);
       setSnapshot(nextSim.getSnapshot());
     },
     [],
@@ -741,6 +780,9 @@ function AppContent() {
     lastDuelNonceRef.current = freshSim.duelTriggerNonce;
     lastRushHourNonceRef.current = freshSim.rushHourNonce;
     lastVipReviewNonceRef.current = freshSim.vipReviewNonce;
+    lastCustomerReviewNonceRef.current = freshSim.customerReviewNonce;
+    setCustomerReviewVisible(false);
+    setActiveCustomerReview(null);
     lastStoryVipNonceRef.current = freshSim.vipReviewNonce;
     lastStoryMidnightNonceRef.current = freshSim.lastDaySummaryNonce;
     lastDaySummaryNonceRef.current = freshSim.lastDaySummaryNonce;
@@ -1547,6 +1589,27 @@ function AppContent() {
     [persistNow, syncHud],
   );
 
+  const handleSelectFloorStyle = useCallback(
+    (styleId: FloorStyleId) => {
+      const ok = simRef.current.selectOrBuyFloorStyle(styleId);
+      if (ok) {
+        soundEngine.playUpgrade();
+        persistNow();
+      }
+      syncHud();
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleCleanBakery = useCallback(() => {
+    const res = simRef.current.cleanBakery();
+    if (res.cleanedAmount > 0) {
+      soundEngine.playPerfectBake();
+      persistNow();
+      syncHud();
+    }
+  }, [persistNow, syncHud]);
+
   const handleSaveLayoutPreset = useCallback(
     (slotId: LayoutPresetSlotId) => {
       const ok = simRef.current.saveFurnitureLayoutPreset(slotId);
@@ -1570,6 +1633,14 @@ function AppContent() {
     },
     [persistNow, syncHud],
   );
+
+  const handleApplyTakeawaySpecialTouch = useCallback(() => {
+    if (simRef.current.addTakeawaySpecialTouch()) {
+      soundEngine.playPerfectBake();
+      persistNow();
+      syncHud();
+    }
+  }, [persistNow, syncHud]);
 
   const handleFulfillTakeawayOrder = useCallback(() => {
     const res = simRef.current.fulfillTakeawayOrder();
@@ -2569,6 +2640,7 @@ function AppContent() {
               setSelectedPlacedItemId(null);
               setStoryLogOpen(true);
             }}
+            onCleanBakery={handleCleanBakery}
           />
 
           <BottomBarHUD
@@ -2657,6 +2729,7 @@ function AppContent() {
             onWatchAd={handleOpenAd}
             onOpenCoinShop={() => openShopOnTab('coins')}
             onOpenDesign={handleOpenDesign}
+            onCleanBakery={handleCleanBakery}
             getNextUpgradeCost={(uid) => simRef.current.getNextUpgradeCost(uid)}
             operatingCostPerCycle={simRef.current.getOperatingCostPerCycle()}
             onHireStaff={(role) => {
@@ -3081,6 +3154,39 @@ function AppContent() {
                     })}
                   </div>
 
+                  {/* Paso extra rápido opcional de Toque Especial (glaseado/bebida) */}
+                  {order.specialTouch && (
+                    <div className="mt-0.5">
+                      {order.specialTouch.completed ? (
+                        <div className="flex items-center justify-between rounded border border-[#10b981]/50 bg-[#064e3b]/65 px-1.5 py-0.5 text-[7.5px] font-extrabold text-[#a7f3d0]">
+                          <span className="inline-flex items-center gap-0.5 truncate">
+                            <Sparkles className="h-2.5 w-2.5 shrink-0" />
+                            <span>{tb.touchDone}</span>
+                          </span>
+                          <span className="font-mono-tabular shrink-0 text-[#fde68a]">
+                            +${order.specialTouch.bonusMoney}
+                          </span>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleApplyTakeawaySpecialTouch}
+                          className="flex w-full cursor-pointer items-center justify-between gap-1 rounded border border-[#fde047]/70 bg-gradient-to-r from-[#d97706] to-[#b45309] px-1.5 py-0.5 text-[7.5px] font-extrabold text-white shadow-2xs transition-colors hover:from-[#f59e0b] hover:to-[#d97706]"
+                        >
+                          <span className="inline-flex items-center gap-0.5 truncate">
+                            <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#fef08a]" />
+                            <span className="truncate">
+                              {tb.touchKinds[order.specialTouch.kind]}
+                            </span>
+                          </span>
+                          <span className="font-mono-tabular shrink-0 rounded bg-black/25 px-1 text-[#fef08a]">
+                            +${order.specialTouch.bonusMoney}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   {/* Botón de entrega con bono o aviso de horneado rápido */}
                   <div className="mt-0.5 flex items-center justify-between gap-1">
                     <span className="min-w-0 truncate text-[7.5px] font-semibold text-[#e5c193]">
@@ -3221,6 +3327,73 @@ function AppContent() {
                           </span>
                         </div>
                         <p className="mt-0.25 truncate text-[8.5px] font-semibold text-[#6b391a]">
+                          {quoteText}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+              {customerReviewVisible &&
+                activeCustomerReview &&
+                !vipReviewVisible &&
+                !rushHourCueVisible && (() => {
+                  const reviewerName =
+                    lang === 'en'
+                      ? activeCustomerReview.customerNameEn
+                      : activeCustomerReview.customerNameEs;
+                  const breadName = getProductText(activeCustomerReview.productId, lang).shortName;
+                  const quoteText = text.customerReview.reasons[
+                    activeCustomerReview.reason
+                  ].replace('{bread}', breadName);
+                  const isPositive =
+                    activeCustomerReview.sentiment === 'great' ||
+                    activeCustomerReview.sentiment === 'good';
+                  const deltaSign = activeCustomerReview.ratingDelta >= 0 ? '+' : '';
+
+                  return (
+                    <div
+                      aria-live="polite"
+                      className={`pointer-events-auto flex max-w-[228px] items-start gap-1 rounded-lg border px-1.5 py-1 shadow-sm sm:max-w-[250px] ${
+                        isPositive
+                          ? 'border-[#10b981]/65 bg-[#fffcf5]/95 text-[#361c10]'
+                          : 'border-[#ef4444]/65 bg-[#fff5f5]/95 text-[#7f1d1d]'
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded text-white ${
+                          isPositive ? 'bg-[#0d9488]' : 'bg-[#dc2626]'
+                        }`}
+                      >
+                        <Star className="h-2.5 w-2.5 fill-current" />
+                      </span>
+                      <div className="min-w-0 flex-1 leading-tight">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="truncate text-[9px] font-extrabold">
+                            {reviewerName} · {text.customerReview.title}
+                          </span>
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <span
+                              className={`font-mono-tabular rounded px-1 text-[8px] font-extrabold ${
+                                isPositive
+                                  ? 'bg-[#d1fae5] text-[#065f46]'
+                                  : 'bg-[#fee2e2] text-[#991b1b]'
+                              }`}
+                            >
+                              {deltaSign}
+                              {activeCustomerReview.ratingDelta.toFixed(2)}★
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setCustomerReviewVisible(false)}
+                              className="cursor-pointer rounded p-0.5 text-current/70 hover:bg-black/10"
+                              aria-label={text.common.close}
+                            >
+                              <X className="h-2.5 w-2.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <p className="mt-0.5 text-[8.5px] font-semibold leading-snug opacity-90">
                           {quoteText}
                         </p>
                       </div>
@@ -3654,6 +3827,7 @@ function AppContent() {
               onBuyPatio={handleBuyPatio}
               onBuyParking={handleBuyParking}
               onSelectWallColor={handleSelectWallColor}
+              onSelectFloorStyle={handleSelectFloorStyle}
               onSaveLayoutPreset={handleSaveLayoutPreset}
               onApplyLayoutPreset={handleApplyLayoutPreset}
               onOpenMoveMode={() => {

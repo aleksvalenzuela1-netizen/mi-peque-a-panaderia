@@ -5,11 +5,13 @@
  */
 
 import React from 'react';
-import { Bookmark, Check, Compass, Maximize2, Move, Paintbrush, Sparkles, Truck, X } from 'lucide-react';
+import { Bookmark, Check, Compass, Layers, Maximize2, Move, Paintbrush, Sparkles, Truck, X } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   BakerySnapshot,
   EXPANSION_STAGES,
+  FLOOR_STYLES_CATALOG,
+  FloorStyleId,
   getBakeryExpansionMetrics,
   LAYOUT_PRESET_SLOTS,
   LayoutPresetSlotId,
@@ -26,6 +28,7 @@ interface BakeryDesignModalProps {
   onBuyPatio: (side: PatioSide) => void;
   onBuyParking: () => void;
   onSelectWallColor: (colorId: WallColorId) => void;
+  onSelectFloorStyle: (styleId: FloorStyleId) => void;
   onSaveLayoutPreset: (slotId: LayoutPresetSlotId) => void;
   onApplyLayoutPreset: (slotId: LayoutPresetSlotId) => void;
   onOpenMoveMode: () => void;
@@ -38,6 +41,7 @@ export const BakeryDesignModal: React.FC<BakeryDesignModalProps> = ({
   onBuyPatio,
   onBuyParking,
   onSelectWallColor,
+  onSelectFloorStyle,
   onSaveLayoutPreset,
   onApplyLayoutPreset,
   onOpenMoveMode,
@@ -65,6 +69,7 @@ export const BakeryDesignModal: React.FC<BakeryDesignModalProps> = ({
   const canAffordExpansion =
     nextStageCfg !== null && snapshot.money >= nextStageCfg.costMoney;
   const unlockedSet = new Set<WallColorId>(snapshot.unlockedWallColors);
+  const unlockedFloorsSet = new Set<FloorStyleId>(snapshot.unlockedFloorStyles);
 
   return (
     <div
@@ -325,6 +330,89 @@ export const BakeryDesignModal: React.FC<BakeryDesignModalProps> = ({
                             ? td.free
                             : td.owned
                           : `$${color.costMoney}`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Bloque 2B: Compra y cambio de estilos/colores de suelo */}
+          <div className="flex shrink-0 flex-col">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Layers className="h-3.5 w-3.5 text-[#0d9488]" />
+                <span className="text-xs font-extrabold text-[#4e2612]">
+                  {td.floorsTitle}
+                </span>
+              </div>
+              <span className="hidden text-[11px] font-medium text-[#784625] sm:inline">
+                {td.floorsHint}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+              {FLOOR_STYLES_CATALOG.map((floor) => {
+                const isActive = snapshot.floorStyleId === floor.id;
+                const isOwned = unlockedFloorsSet.has(floor.id) || floor.costMoney <= 0;
+                const canAfford = isOwned || snapshot.money >= floor.costMoney;
+                const label = lang === 'en' ? floor.nameEn : floor.nameEs;
+
+                return (
+                  <button
+                    key={floor.id}
+                    type="button"
+                    disabled={!canAfford && !isActive}
+                    onClick={() => onSelectFloorStyle(floor.id)}
+                    className={`group flex cursor-pointer flex-col items-stretch rounded-xl border p-1 text-left transition-colors sm:p-1.5 [@media(max-height:540px)]:p-1 ${
+                      isActive
+                        ? 'border-2 border-[#0d9488] bg-[#ecfdf5] shadow-xs'
+                        : isOwned
+                          ? 'border-[#e6be86]/80 bg-[#fffaf0] hover:border-[#d97706] hover:bg-[#fff3dc]'
+                          : canAfford
+                            ? 'border-[#ecc38b]/65 bg-white hover:border-[#16be7e] hover:bg-[#f0fdf4]'
+                            : 'cursor-not-allowed border-[#e7d8c3] bg-[#faf4ea] opacity-55'
+                    }`}
+                  >
+                    <div
+                      className="relative flex h-5 w-full items-center justify-center overflow-hidden rounded-lg border border-black/15 [@media(max-height:540px)]:h-4"
+                      style={{
+                        backgroundImage: `linear-gradient(135deg, ${floor.primaryHex} 0%, ${floor.primaryHex} 48%, ${floor.secondaryHex} 48%, ${floor.secondaryHex} 100%)`,
+                      }}
+                    >
+                      <span
+                        className="h-2.5 w-2.5 rotate-45 rounded-[2px] border border-white/80 shadow-2xs"
+                        style={{ backgroundColor: floor.accentHex }}
+                      />
+                      {isActive && (
+                        <span className="absolute right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#0d9488] text-white shadow-2xs">
+                          <Check className="h-2.5 w-2.5 stroke-[3]" />
+                        </span>
+                      )}
+                    </div>
+
+                    <span className="mt-1 truncate text-center text-[9.5px] font-bold leading-tight text-[#361c10] sm:text-[10px]">
+                      {label}
+                    </span>
+
+                    <span
+                      className={`font-mono-tabular text-center text-[9px] font-extrabold leading-tight ${
+                        isActive
+                          ? 'text-[#047857]'
+                          : isOwned
+                            ? 'text-[#784625]'
+                            : canAfford
+                              ? 'text-[#b45309]'
+                              : 'text-[#9a785c]'
+                      }`}
+                    >
+                      {isActive
+                        ? td.inUse
+                        : isOwned
+                          ? floor.costMoney === 0
+                            ? td.free
+                            : td.owned
+                          : `$${floor.costMoney}`}
                     </span>
                   </button>
                 );

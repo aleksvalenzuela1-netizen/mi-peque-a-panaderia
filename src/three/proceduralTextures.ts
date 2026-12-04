@@ -6,6 +6,7 @@
  */
 
 import * as THREE from 'three';
+import { FloorStyleId } from '../types/bakery';
 
 function finalizeColorTexture(
   canvas: HTMLCanvasElement,
@@ -21,6 +22,183 @@ function finalizeColorTexture(
   tex.anisotropy = maxAnisotropy;
   tex.needsUpdate = true;
   return tex;
+}
+
+export function createFloorStyleTexture(
+  styleId: FloorStyleId,
+  maxAnisotropy: number,
+): THREE.CanvasTexture {
+  if (styleId === 'classic_checker') {
+    return createBakeryTileTexture(maxAnisotropy);
+  }
+
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  if (styleId === 'warm_wood') {
+    ctx.fillStyle = '#c88749';
+    ctx.fillRect(0, 0, size, size);
+    const plankRows = 4;
+    const plankH = size / plankRows;
+    const plankTones = ['#d89b5b', '#c68344', '#cf8f4f', '#be7b3d'];
+    for (let r = 0; r < plankRows; r++) {
+      const y = r * plankH;
+      const offsetX = r % 2 === 0 ? 0 : size * 0.5;
+      for (let seg = -1; seg <= 1; seg++) {
+        const px = offsetX + seg * size * 0.5;
+        ctx.fillStyle = plankTones[(r + (seg < 0 ? 2 : seg)) % plankTones.length];
+        ctx.fillRect(px, y, size * 0.5, plankH);
+
+        for (let g = 0; g < 10; g++) {
+          const gy = y + ((g + 0.5) / 10) * plankH;
+          ctx.strokeStyle =
+            g % 3 === 0 ? 'rgba(92, 46, 16, 0.20)' : 'rgba(255, 224, 178, 0.18)';
+          ctx.lineWidth = 1.5 + (g % 2);
+          ctx.beginPath();
+          ctx.moveTo(px, gy);
+          ctx.bezierCurveTo(
+            px + size * 0.16,
+            gy + Math.sin(g + r) * 5,
+            px + size * 0.34,
+            gy - Math.cos(g + r) * 5,
+            px + size * 0.5,
+            gy,
+          );
+          ctx.stroke();
+        }
+        ctx.strokeStyle = 'rgba(72, 34, 12, 0.45)';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(px, y, size * 0.5, plankH);
+      }
+    }
+    return finalizeColorTexture(canvas, 5, 4, maxAnisotropy);
+  }
+
+  if (styleId === 'light_marble') {
+    const half = size / 2;
+    const marbleTones = ['#f6f3ed', '#ede8de'];
+    for (let y = 0; y < 2; y++) {
+      for (let x = 0; x < 2; x++) {
+        const px = x * half;
+        const py = y * half;
+        ctx.fillStyle = marbleTones[(x + y) % 2];
+        ctx.fillRect(px, py, half, half);
+
+        ctx.strokeStyle = 'rgba(168, 156, 140, 0.28)';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(px + 18, py + 42);
+        ctx.bezierCurveTo(
+          px + half * 0.35,
+          py + half * 0.2,
+          px + half * 0.65,
+          py + half * 0.72,
+          px + half - 14,
+          py + half - 28,
+        );
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(186, 175, 160, 0.2)';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(px + half * 0.25, py + half - 22);
+        ctx.bezierCurveTo(
+          px + half * 0.45,
+          py + half * 0.55,
+          px + half * 0.7,
+          py + half * 0.4,
+          px + half - 20,
+          py + 26,
+        );
+        ctx.stroke();
+      }
+    }
+    ctx.strokeStyle = 'rgba(160, 150, 138, 0.42)';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(0, 0, size, size);
+    ctx.beginPath();
+    ctx.moveTo(half, 0);
+    ctx.lineTo(half, size);
+    ctx.moveTo(0, half);
+    ctx.lineTo(size, half);
+    ctx.stroke();
+    return finalizeColorTexture(canvas, 5, 4, maxAnisotropy);
+  }
+
+  if (styleId === 'talavera_mosaic') {
+    const half = size / 2;
+    ctx.fillStyle = '#f8f4e8';
+    ctx.fillRect(0, 0, size, size);
+    for (let y = 0; y < 2; y++) {
+      for (let x = 0; x < 2; x++) {
+        const cx = x * half + half / 2;
+        const cy = y * half + half / 2;
+        const isAlt = (x + y) % 2 === 1;
+
+        ctx.strokeStyle = '#1e5f9e';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(x * half + 10, y * half + 10, half - 20, half - 20);
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        for (let p = 0; p < 8; p++) {
+          ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = p % 2 === 0 ? '#1e5f9e' : isAlt ? '#d97724' : '#0f9488';
+          ctx.beginPath();
+          ctx.ellipse(0, -44, 14, 28, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(0, 0, 20, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fff9eb';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    ctx.strokeStyle = 'rgba(30, 95, 158, 0.35)';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(0, 0, size, size);
+    ctx.beginPath();
+    ctx.moveTo(half, 0);
+    ctx.lineTo(half, size);
+    ctx.moveTo(0, half);
+    ctx.lineTo(size, half);
+    ctx.stroke();
+    return finalizeColorTexture(canvas, 5, 4, maxAnisotropy);
+  }
+
+  const half = size / 2;
+  const slateTones = ['#475569', '#3f4c5f', '#425064', '#384557'];
+  for (let y = 0; y < 2; y++) {
+    for (let x = 0; x < 2; x++) {
+      const px = x * half;
+      const py = y * half;
+      ctx.fillStyle = slateTones[(x * 2 + y) % slateTones.length];
+      ctx.fillRect(px, py, half, half);
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+      ctx.fillRect(px + 12, py + 12, half - 24, half - 24);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px + 14, py + 14, half - 28, half - 28);
+    }
+  }
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 7;
+  ctx.strokeRect(0, 0, size, size);
+  ctx.beginPath();
+  ctx.moveTo(half, 0);
+  ctx.lineTo(half, size);
+  ctx.moveTo(0, half);
+  ctx.lineTo(size, half);
+  ctx.stroke();
+  return finalizeColorTexture(canvas, 5, 4, maxAnisotropy);
 }
 
 /** Suelo artesanal de azulejos cálidos crema y terracota miel con incrustaciones geométricas */

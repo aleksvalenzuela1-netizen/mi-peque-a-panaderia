@@ -110,6 +110,7 @@ interface ManagementDockProps {
   ) => void;
   onSetPrincipalBakerUniform?: (bakerId: PrincipalBakerId, style: BakerUniformStyleId) => void;
   onInspectEmployee?: (employeeId: PrincipalBakerId) => void;
+  onCleanBakery?: () => void;
 }
 
 export const ManagementDock: React.FC<ManagementDockProps> = ({
@@ -138,6 +139,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
   onUpgradePrincipalBaker,
   onSetPrincipalBakerUniform,
   onInspectEmployee,
+  onCleanBakery,
 }) => {
   const { lang, text } = useLanguage();
   const t = text.dock;
@@ -414,6 +416,65 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 </div>
               )}
 
+              {(snapshot.urgentOrders.length > 0 || (snapshot.cleanliness < 88 && onCleanBakery)) && (
+                <div className="flex flex-wrap items-center justify-between gap-1 rounded-lg border border-[#f59e0b]/45 bg-[#fff8e7] px-2 py-1 text-[10px]">
+                  {snapshot.urgentOrders.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="font-extrabold text-[#92400e]">
+                        {lang === 'en' ? 'Queue demand:' : 'Urge en fila:'}
+                      </span>
+                      {snapshot.urgentOrders.slice(0, 3).map((uo) => {
+                        const uText = getProductText(uo.productId, lang);
+                        return (
+                          <button
+                            key={uo.productId}
+                            type="button"
+                            onClick={() => onStartBake(uo.productId)}
+                            className={`inline-flex cursor-pointer items-center gap-1 rounded border px-1.5 py-0.5 text-[9.5px] font-extrabold transition-colors ${
+                              uo.outOfStock
+                                ? 'border-[#ef4444]/65 bg-[#fee2e2] text-[#991b1b] hover:bg-[#fecaca]'
+                                : 'border-[#f59e0b]/55 bg-[#fef3c7] text-[#92400e] hover:bg-[#fde68a]'
+                            }`}
+                            title={
+                              lang === 'en'
+                                ? `Tap to bake ${uText.name}`
+                                : `Toca para hornear ${uText.name}`
+                            }
+                          >
+                            <span>{uText.shortName}</span>
+                            <span className="font-mono-tabular">×{uo.waitingCount}</span>
+                            {uo.outOfStock && (
+                              <span className="rounded bg-[#dc2626] px-1 text-[8px] text-white">
+                                {lang === 'en' ? '0 left' : 'Agotado'}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {snapshot.cleanliness < 88 && onCleanBakery && (
+                    <button
+                      type="button"
+                      onClick={onCleanBakery}
+                      className={`ml-auto inline-flex cursor-pointer items-center gap-1 rounded border px-1.5 py-0.5 text-[9.5px] font-extrabold transition-colors ${
+                        snapshot.cleanliness < 50
+                          ? 'border-[#ef4444]/70 bg-[#fee2e2] text-[#991b1b] hover:bg-[#fecaca]'
+                          : 'border-[#0d9488]/50 bg-[#e6fbf7] text-[#0f766e] hover:bg-[#ccf7ef]'
+                      }`}
+                    >
+                      <Sparkles className="h-3 w-3 shrink-0" />
+                      <span>
+                        {lang === 'en'
+                          ? `Clean shop (${snapshot.cleanliness}%)`
+                          : `Limpiar local (${snapshot.cleanliness}%)`}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 sm:gap-1.5 lg:grid-cols-4">
               {bakeProductIds.slice(pageStart, pageStart + ITEMS_PER_PAGE).map((pid) => {
                 const cfg = PRODUCTS_CATALOG[pid];
@@ -489,6 +550,8 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   (b) => b.productId === pid,
                 ).length;
                 const isFeatured = pid === snapshot.dailyFeaturedProductId;
+                const urgentCount = snapshot.urgentProductCounts?.[pid] ?? 0;
+                const isUrgentNeed = urgentCount > 0 && state.stock <= 0;
                 const trayExtra = snapshot.hasBakerStaff
                   ? getBakerTrayExtraBreads(snapshot.principalBakers.master_baker.carryLevel)
                   : 0;
@@ -497,11 +560,15 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   <div
                     key={pid}
                     className={`flex flex-col justify-between rounded-lg border p-1 shadow-2xs sm:p-1.5 ${
-                      isFeatured
-                        ? 'border-[#eab308] bg-gradient-to-b from-[#fffbeb] to-[#fef3c7] ring-1 ring-[#facc15]/50'
-                        : originCountry
-                          ? 'border-[#f59e0b]/50 bg-[#fff9e2]'
-                          : 'border-[#ecc38b]/55 bg-[#fffaf1]'
+                      isUrgentNeed
+                        ? 'border-[#ef4444]/80 bg-gradient-to-b from-[#fff5f5] to-[#fee2e2]/45 ring-1 ring-[#ef4444]/35'
+                        : isFeatured
+                          ? 'border-[#eab308] bg-gradient-to-b from-[#fffbeb] to-[#fef3c7] ring-1 ring-[#facc15]/50'
+                          : urgentCount > 0
+                            ? 'border-[#f59e0b]/75 bg-[#fffaf0]'
+                            : originCountry
+                              ? 'border-[#f59e0b]/50 bg-[#fff9e2]'
+                              : 'border-[#ecc38b]/55 bg-[#fffaf1]'
                     }`}
                   >
                     <div>
@@ -517,6 +584,17 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                           <span className="break-words">{pText.name}</span>
                         </span>
                         <div className="flex shrink-0 items-center gap-0.5">
+                          {urgentCount > 0 && (
+                            <span
+                              className={`font-mono-tabular rounded px-1 text-[8px] font-extrabold ${
+                                isUrgentNeed
+                                  ? 'bg-[#dc2626] text-white'
+                                  : 'bg-[#fef3c7] text-[#92400e] ring-1 ring-[#f59e0b]/45'
+                              }`}
+                            >
+                              {lang === 'en' ? `Queue ×${urgentCount}` : `Fila ×${urgentCount}`}
+                            </span>
+                          )}
                           {(state.goldenStock ?? 0) > 0 && (
                             <span
                               className="font-mono-tabular inline-flex items-center gap-0.5 rounded bg-[#fef08a] px-1 text-[8.5px] font-extrabold text-[#92400e]"

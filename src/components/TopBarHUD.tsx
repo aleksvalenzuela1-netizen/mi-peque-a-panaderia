@@ -64,6 +64,7 @@ interface TopBarHUDProps {
   onOpenWorldMap: () => void;
   onOpenGuide: () => void;
   onOpenStoryLog?: () => void;
+  onCleanBakery?: () => void;
 }
 
 export const TopBarHUD: React.FC<TopBarHUDProps> = ({
@@ -79,6 +80,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   onOpenWorldMap,
   onOpenGuide,
   onOpenStoryLog,
+  onCleanBakery,
 }) => {
   const { lang, text } = useLanguage();
   const t = text.topBar;
@@ -383,6 +385,47 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                 : `${showcaseSummary.totalStock}/${showcaseSummary.totalCapacity}`}
           </span>
         </div>
+
+        {/* Estado y mantenimiento de limpieza del local */}
+        {onCleanBakery && (
+          <>
+            <span className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
+            <button
+              type="button"
+              onClick={onCleanBakery}
+              disabled={snapshot.cleanliness >= 98}
+              className={`flex min-h-[24px] shrink-0 items-center gap-0.5 rounded-md px-1.5 font-bold transition-colors whitespace-nowrap ${
+                snapshot.cleanliness < 50
+                  ? 'cursor-pointer border border-[#ef4444]/60 bg-[#fee2e2] text-[#991b1b] hover:bg-[#fecaca]'
+                  : snapshot.cleanliness < 85
+                    ? 'cursor-pointer border border-[#f59e0b]/55 bg-[#fef3c7] text-[#92400e] hover:bg-[#fde68a]'
+                    : 'cursor-default border border-[#10b981]/35 bg-[#ecfdf5] text-[#047857]'
+              }`}
+              title={
+                lang === 'en'
+                  ? `Cleanliness ${snapshot.cleanliness}% — Tap to clean & boost tips`
+                  : `Limpieza ${snapshot.cleanliness}% — Toca para limpiar y mejorar propinas`
+              }
+            >
+              <Sparkles
+                strokeWidth={2}
+                className={`h-3 w-3 shrink-0 ${
+                  snapshot.cleanliness < 50
+                    ? 'text-[#dc2626]'
+                    : snapshot.cleanliness < 85
+                      ? 'text-[#d97706]'
+                      : 'text-[#059669]'
+                }`}
+              />
+              <span className="font-mono-tabular">{snapshot.cleanliness}%</span>
+              {snapshot.cleanliness < 90 && (
+                <span className="rounded bg-white/80 px-1 text-[8px] font-extrabold">
+                  {lang === 'en' ? 'Clean' : 'Limpiar'}
+                </span>
+              )}
+            </button>
+          </>
+        )}
 
         {/* Medidor de Racha de Servicio + Cargas x3 Horneo Perfecto */}
         {(snapshot.serviceStreak >= 2 || snapshot.perfectFreshCharges > 0) && (

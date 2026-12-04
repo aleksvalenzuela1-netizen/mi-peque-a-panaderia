@@ -11,6 +11,7 @@ import {
   CityDuelConfig,
   CoreMovableId,
   getBaseMovableId,
+  getFloorStyleConfig,
   getMovableInstanceNumber,
   GoldenRewardId,
   getWallColorConfig,
@@ -132,6 +133,10 @@ export const UPGRADES_TRANSLATIONS: Record<
       name: 'Terraza y Mesas Café',
       description: 'Suma +1.5s de paciencia y +$0.55 de propina base en mesa por nivel.',
     },
+    sanitationCare: {
+      name: 'Higiene y Mantenimiento',
+      description: 'Reduce 16% el ensuciado del local por nivel y aporta +3% propinas.',
+    },
   },
   en: {
     ovenSpeed: {
@@ -161,6 +166,10 @@ export const UPGRADES_TRANSLATIONS: Record<
     cafeSeating: {
       name: 'Café Terrace & Tables',
       description: 'Adds +1.5s customer patience and +$0.55 base table tip per level.',
+    },
+    sanitationCare: {
+      name: 'Sanitation & Upkeep',
+      description: 'Slows store grime buildup by 16% per level and adds +3% tips.',
     },
   },
 };
@@ -1597,6 +1606,14 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
         return `Distribución de muebles guardada en Diseño ${p.slot}.`;
       case 'layout_preset_applied':
         return `Diseño ${p.slot} aplicado al local y patio.`;
+      case 'floor_style_bought':
+        return `Nuevo suelo instalado: ${getFloorStyleConfig(String(p.styleId ?? '')).nameEs}.`;
+      case 'floor_style_applied':
+        return `Suelo cambiado a ${getFloorStyleConfig(String(p.styleId ?? '')).nameEs}.`;
+      case 'floor_style_no_money':
+        return `Necesitas $${p.cost ?? 0} para comprar el suelo ${getFloorStyleConfig(String(p.styleId ?? '')).nameEs}.`;
+      case 'bakery_cleaned':
+        return `¡Local limpio al 100%! (+${p.xp ?? 2} XP · mejores propinas y reseñas).`;
       default:
         return null;
     }
@@ -1791,6 +1808,14 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
       return `Current furniture arrangement saved to Layout ${p.slot}.`;
     case 'layout_preset_applied':
       return `Layout ${p.slot} applied to shop and patio.`;
+    case 'floor_style_bought':
+      return `Floor installed: ${getFloorStyleConfig(String(p.styleId ?? '')).nameEn}.`;
+    case 'floor_style_applied':
+      return `Floor changed to ${getFloorStyleConfig(String(p.styleId ?? '')).nameEn}.`;
+    case 'floor_style_no_money':
+      return `Need $${p.cost ?? 0} for ${getFloorStyleConfig(String(p.styleId ?? '')).nameEn}.`;
+    case 'bakery_cleaned':
+      return `Bakery cleaned to 100%! (+${p.xp ?? 2} XP · happier reviews & tips).`;
     default:
       return null;
   }
@@ -2624,6 +2649,8 @@ export const UI_TEXT = {
       expandBtn: 'Ampliar',
       wallsTitle: 'Colores de pared (15 tonos)',
       wallsHint: 'Toca un color para comprarlo o aplicarlo al instante.',
+      floorsTitle: 'Estilos y colores de suelo',
+      floorsHint: 'Renueva el piso de tu local y cambia su ambiente al instante.',
       inUse: 'En uso',
       owned: 'Tuyo',
       free: 'Gratis',
@@ -2649,11 +2676,29 @@ export const UI_TEXT = {
         'Sabor sobresaliente; volveré pronto por otro «{bread}».',
       ],
     },
+    customerReview: {
+      title: 'Reseña en vivo',
+      reasons: {
+        fast_fresh: '«{bread}» recién horneado y servicio exprés.',
+        spotless: 'Local impecable y «{bread}» delicioso.',
+        tasty: 'Muy buen sabor en «{bread}»; recomendado.',
+        slow_wait: '«{bread}» rico, aunque tardó un poco en fila.',
+        no_stock: 'Faltaba «{bread}» en vitrina cuando llegué.',
+        messy: 'El «{bread}» está bien, pero falta limpiar el salón.',
+      },
+    },
     takeawayBox: {
       title: 'Para llevar',
       packBtn: 'Entregar',
       bakeHint: 'Toca un pan faltante para hornearlo',
       readyHint: '¡Combo listo para entregar!',
+      touchDone: 'Toque especial listo',
+      touchKinds: {
+        glaze: 'Agregar glaseado',
+        coffee_pairing: 'Sumar bebida',
+        cinnamon_dust: 'Espolvorear canela',
+        espresso_shot: 'Acompañar café',
+      },
     },
   },
 
@@ -3482,6 +3527,8 @@ export const UI_TEXT = {
       expandBtn: 'Expand',
       wallsTitle: 'Wall paint colors (15 shades)',
       wallsHint: 'Tap a swatch to buy or apply immediately.',
+      floorsTitle: 'Floor colors & styles',
+      floorsHint: 'Upgrade your bakery flooring and switch styles anytime.',
       inUse: 'Active',
       owned: 'Owned',
       free: 'Free',
@@ -3507,11 +3554,29 @@ export const UI_TEXT = {
         'Top-notch quality; I will gladly return for "{bread}".',
       ],
     },
+    customerReview: {
+      title: 'Live Review',
+      reasons: {
+        fast_fresh: 'Fresh-baked "{bread}" with lightning service!',
+        spotless: 'Spotless bakery and delicious "{bread}".',
+        tasty: 'Lovely flavor on the "{bread}" — would buy again.',
+        slow_wait: 'Good "{bread}", though the queue felt slow.',
+        no_stock: '"{bread}" was out of stock when I arrived.',
+        messy: 'Nice "{bread}", but the shop needs a quick clean.',
+      },
+    },
     takeawayBox: {
       title: 'Takeaway Box',
       packBtn: 'Deliver',
       bakeHint: 'Tap a missing bread to bake it',
       readyHint: 'Combo ready to deliver!',
+      touchDone: 'Special touch added',
+      touchKinds: {
+        glaze: 'Add glaze',
+        coffee_pairing: 'Pair drink',
+        cinnamon_dust: 'Dust cinnamon',
+        espresso_shot: 'Add espresso',
+      },
     },
   },
 } as const;

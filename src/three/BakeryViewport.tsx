@@ -23,6 +23,7 @@ import {
   CoreProductId,
   CustomerReaction,
   DEFAULT_MOVABLE_PLACEMENTS,
+  FloorStyleId,
   GamePhase,
   getBakeryExpansionMetrics,
   getBaseMovableId,
@@ -50,7 +51,7 @@ import {
   disposeCustomerRig,
   disposeDeliveryRiderRig,
 } from './bakeryModels';
-import { createFloatingBadgeTexture } from './proceduralTextures';
+import { createFloatingBadgeTexture, createFloorStyleTexture } from './proceduralTextures';
 import { soundEngine } from '../audio/soundEngine';
 
 export interface BakeryCameraHandle {
@@ -1518,6 +1519,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     let curExtraBackZ = -1;
     let lastRenderedSignKey = '';
     let lastAppliedWallColor = '';
+    let lastAppliedFloorStyle = '';
+    const floorTexCache = new Map<FloorStyleId, THREE.CanvasTexture>();
     let lastPatioL: boolean | null = null;
     let lastPatioR: boolean | null = null;
     let lastParking: boolean | null = null;
@@ -2184,11 +2187,36 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, targetFogDensity, blend);
       }
 
-      // Skins visuales v1.1 (4 estilos con cambio en vivo + guardado persistente)
+      // Skins visuales v1.1 + estilo de suelo personalizado + pistas 3D de limpieza
       const skinCfg = getBakerySkinConfig(sim.activeSkinId);
       const isCustomSkin = skinCfg.id !== 'classic_brick';
       const wallCfg = getWallColorConfig(sim.wallColorId);
-      const skinKey = `${skinCfg.id}:${wallCfg.id}`;
+      const floorStyleId = sim.floorStyleId;
+      const skinKey = `${skinCfg.id}:${wallCfg.id}:${floorStyleId}`;
+
+      if (floorStyleId !== lastAppliedFloorStyle) {
+        lastAppliedFloorStyle = floorStyleId;
+        let floorTex = floorTexCache.get(floorStyleId);
+        if (!floorTex) {
+          floorTex = createFloorStyleTexture(floorStyleId, renderer.capabilities.getMaxAnisotropy());
+          floorTexCache.set(floorStyleId, floorTex);
+        }
+        world.setFloorStyleMap(floorTex);
+      }
+
+      const visibleGrimeCount =
+        sim.cleanliness >= 80
+          ? 0
+          : sim.cleanliness >= 65
+            ? 1
+            : sim.cleanliness >= 50
+              ? 3
+              : sim.cleanliness >= 35
+                ? 4
+                : world.floorGrimeSpots.length;
+      for (let gIdx = 0; gIdx < world.floorGrimeSpots.length; gIdx++) {
+        world.floorGrimeSpots[gIdx].visible = gIdx < visibleGrimeCount;
+      }
 
       if (isCustomSkin) {
         const pal = skinCfg.palette;
@@ -2197,7 +2225,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           lastAppliedWallColor = wallCfg.id;
           world.plasterMat.color.setHex(pal.plasterHex);
           world.wainscotMat.color.setHex(pal.wainscotHex);
-          world.floorMat.color.setHex(pal.floorTintHex);
+          world.floorMat.color.setHex(
+            floorStyleId === 'classic_checker' ? pal.floorTintHex : 0xffffff,
+          );
           world.marqueeBulbMat.color.setHex(pal.marqueeColorHex);
           world.marqueeBulbMat.emissive.setHex(pal.marqueeEmissiveHex);
         }
@@ -3144,6 +3174,26 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           spawnFloatingBadge(achLabel, '#7c3aed', '#faf5ff', evt.x, evt.y, evt.z);
           emitSparkBurst(evt.x, evt.y, evt.z, 0xc084fc, 8);
           if (isPlayingNow) soundEngine.playAchievementClaim();
+        } else if (evt.type === 'clean_sparkle') {
+          const cleanLabel = evt.label ?? '✨';
+          spawnFloatingBadge(cleanLabel, '#0284c7', '#f0f9ff', evt.x, evt.y, evt.z);
+          emitSparkBurst(evt.x, evt.y, evt.z, 0x38bdf8, 10);
+          if (isPlayingNow) soundEngine.playPerfectBake();
+        } else if (evt.type === 'review_bubble' && evt.label) {
+          const isNegative =
+            evt.label.includes('❌') ||
+            evt.label.includes('😕') ||
+            evt.label.includes('🧹') ||
+            evt.label.includes('⏳');
+          spawnFloatingBadge(
+            evt.label,
+            isNegative ? '#b91c1c' : '#0f766e',
+            isNegative ? '#fef2f2' : '#f0fdfa',
+            evt.x,
+            evt.y,
+            evt.z,
+            false,
+          );
         }
       }
 
@@ -3292,6 +3342,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       perfectRingMat.dispose();
       perfectStarGeo.dispose();
       perfectStarMat.dispose();
+      floorTexCache.forEach((tex) => tex.dispose());
+      floorTexCache.clear();
       envRT.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {

@@ -33,6 +33,9 @@ import {
   CountryRecipeId,
   CustomerEntity,
   CustomerReaction,
+  CustomerReviewPayload,
+  CustomerReviewReason,
+  CustomerReviewSentiment,
   CustomerState,
   CustomerTier,
   DEFAULT_CORE_PLACEMENTS,
@@ -41,6 +44,8 @@ import {
   DeliveryRiderEntity,
   EndOfDaySummary,
   EXPANSION_STAGES,
+  FLOOR_STYLES_CATALOG,
+  FloorStyleId,
   FLOUR_PACK_COST,
   FLOUR_PACK_KG,
   FurnitureLayoutPreset,
@@ -109,9 +114,11 @@ import {
   STORE_ITEM_FEE_USD,
   STORY_MISSIONS_TEMPLATES,
   TakeawayComboOrder,
+  TakeawaySpecialTouchKind,
   ThiefEntity,
   UpgradeId,
   UPGRADES_CATALOG,
+  UrgentOrderSummary,
   WallColorId,
   WALL_COLORS_CATALOG,
 } from '../types/bakery';
@@ -195,6 +202,9 @@ export class BakerySimulation {
   parkingUnlocked = false;
   wallColorId: WallColorId = 'cream_vanilla';
   unlockedWallColors: Set<WallColorId> = new Set(['cream_vanilla']);
+  floorStyleId: FloorStyleId = 'classic_checker';
+  unlockedFloorStyles: Set<FloorStyleId> = new Set(['classic_checker']);
+  cleanliness = 100;
 
   // --- Mejoras y Tienda ---
   upgrades: Record<UpgradeId, number> = {
@@ -205,6 +215,7 @@ export class BakerySimulation {
     autoRestock: 0,
     tartaRecipe: 0,
     cafeSeating: 0,
+    sanitationCare: 0,
   };
   unlockedRewards: Set<GoldenRewardId> = new Set();
   ownedShopItems: Set<ShopItemId> = new Set();
@@ -229,7 +240,7 @@ export class BakerySimulation {
 
   // --- Pedidos para llevar (Takeaway) ---
   activeTakeawayOrder: TakeawayComboOrder | null = null;
-  takeawaySpawnTimer = 40;
+  takeawaySpawnTimer = 14;
 
   // --- Personal y Seguridad Antirrobo ---
   hiredStaff: HiredStaffMember[] = [];
@@ -371,6 +382,8 @@ export class BakerySimulation {
   rushHourNonce = 0;
   vipReviewNonce = 0;
   lastVipReview = null;
+  customerReviewNonce = 0;
+  lastCustomerReview: CustomerReviewPayload | null = null;
   lastNotice: string | null = null;
   lastNoticeSpec: NoticeSpec | null = null;
 
@@ -2065,6 +2078,7 @@ export class BakerySimulation {
       storedShopItems: [...this.storedShopItems],
       storedMovableObjects: [...this.storedMovableObjects],
       wallColorId: this.wallColorId,
+      floorStyleId: this.floorStyleId,
     };
     this.activeLayoutPreset = slotId;
     this.setNotice(`Diseño #${slotId} guardado con éxito.`);
@@ -2086,6 +2100,9 @@ export class BakerySimulation {
     this.storedMovableObjects = [...(cloned.storedMovableObjects ?? [])];
     if (cloned.wallColorId) {
       this.wallColorId = cloned.wallColorId;
+    }
+    if (cloned.floorStyleId) {
+      this.floorStyleId = cloned.floorStyleId;
     }
 
     this.activeLayoutPreset = slotId;
@@ -2155,6 +2172,58 @@ export class BakerySimulation {
     this.wallColorId = colorId;
     this.setNotice(`¡Paredes pintadas en ${cfg.nameEs}!`);
     return true;
+  }
+
+  selectOrBuyFloorStyle(styleId: FloorStyleId): boolean {
+    const cfg = FLOOR_STYLES_CATALOG.find((f) => f.id === styleId);
+    if (!cfg) return false;
+    if (this.unlockedFloorStyles.has(styleId)) {
+      this.floorStyleId = styleId;
+      this.setNoticeSpec('floor_style_applied', { styleId });
+      return true;
+    }
+    if (this.money < cfg.costMoney) {
+      this.setNoticeSpec('floor_style_no_money', { styleId, cost: cfg.costMoney });
+      return false;
+    }
+    this.money -= cfg.costMoney;
+    this.unlockedFloorStyles.add(styleId);
+    this.floorStyleId = styleId;
+    this.setNoticeSpec('floor_style_bought', { styleId });
+    return true;
+  }
+
+  getCleanlinessDecayPerSec(): number {
+    if (!this.isOpen && this.customers.length === 0) return 0;
+    const baseRate = 0.14 + this.customers.length * 0.065 + this.activeBatches.length * 0.04;
+    const careLv = this.upgrades.sanitationCare ?? 0;
+    const careMult = Math.max(0.2, 1 - careLv * 0.16);
+    const staffHelp = this.hasCashierStaff() ? 0.85 : 1;
+    return Math.round(baseRate * careMult * staffHelp * 100) / 100;
+  }
+
+  cleanBakery(): { cleanedAmount: number; xpEarned: number } {
+    const missing = Math.max(0, 100 - this.cleanliness);
+    if (missing < 1) {
+      return { cleanedAmount: 0, xpEarned: 0 };
+    }
+    this.cleanliness = 100;
+    const xpEarned = missing >= 35 ? 4 : 2;
+    this.addXp(xpEarned);
+    if (missing >= 40) {
+      this.popularity = Math.min(100, this.popularity + 1);
+    }
+    this.pendingEvents.push({
+      id: `clean_${Date.now()}`,
+      type: 'clean_sparkle',
+      x: 0,
+      y: 1.35,
+      z: 0.4,
+      amount: Math.round(missing),
+      label: `✨ Local impecable (+${xpEarned} XP)`,
+    });
+    this.setNoticeSpec('bakery_cleaned', { xp: xpEarned });
+    return { cleanedAmount: Math.round(missing), xpEarned };
   }
 
   travelToCity(countryCode: string): boolean {
@@ -2228,7 +2297,10 @@ export class BakerySimulation {
       autoRestock: 0,
       tartaRecipe: 0,
       cafeSeating: 0,
+      sanitationCare: 0,
     };
+    this.cleanliness = 100;
+    this.lastCustomerReview = null;
     this.hiredStaff = [];
     this.securityUpgrades = {
       alarm: 0,
@@ -2319,6 +2391,8 @@ export class BakerySimulation {
       itemLevels: { ...(this.cityItemLevels[city] ?? {}) },
       wallColorId: this.wallColorId,
       unlockedWallColors: Array.from(this.unlockedWallColors),
+      floorStyleId: this.floorStyleId,
+      unlockedFloorStyles: Array.from(this.unlockedFloorStyles),
       expansionLevel: this.expansionLevel,
       patioLeftUnlocked: this.patioLeftUnlocked,
       patioRightUnlocked: this.patioRightUnlocked,
@@ -2339,6 +2413,10 @@ export class BakerySimulation {
       this.storedShopItems = [...(saved.storedShopItems ?? [])];
       this.storedMovableObjects = [...(saved.storedMovableObjects ?? [])];
       this.wallColorId = saved.wallColorId ?? 'cream_vanilla';
+      this.floorStyleId = saved.floorStyleId ?? 'classic_checker';
+      if (Array.isArray(saved.unlockedFloorStyles) && saved.unlockedFloorStyles.length > 0) {
+        this.unlockedFloorStyles = new Set(['classic_checker', ...saved.unlockedFloorStyles]);
+      }
       this.expansionLevel = saved.expansionLevel ?? 0;
       this.patioLeftUnlocked = saved.patioLeftUnlocked ?? false;
       this.patioRightUnlocked = saved.patioRightUnlocked ?? false;
@@ -2470,6 +2548,28 @@ export class BakerySimulation {
   // PEDIDOS PARA LLEVAR (TAKEAWAY)
   // ==========================================
 
+  addTakeawaySpecialTouch(): boolean {
+    if (
+      !this.activeTakeawayOrder ||
+      !this.activeTakeawayOrder.specialTouch ||
+      this.activeTakeawayOrder.specialTouch.completed
+    ) {
+      return false;
+    }
+    this.activeTakeawayOrder.specialTouch.completed = true;
+    const regSpot = BAKERY_LAYOUT.registerPaySpot;
+    this.pendingEvents.push({
+      id: `touch_${Date.now()}`,
+      type: 'clean_sparkle',
+      x: regSpot.x,
+      y: 1.55,
+      z: regSpot.z,
+      amount: this.activeTakeawayOrder.specialTouch.bonusMoney,
+      label: `✨ +$${this.activeTakeawayOrder.specialTouch.bonusMoney}`,
+    });
+    return true;
+  }
+
   fulfillTakeawayOrder(): { completed: boolean; earnedMoney: number; earnedXp: number } {
     if (!this.activeTakeawayOrder) {
       return { completed: false, earnedMoney: 0, earnedXp: 0 };
@@ -2493,22 +2593,24 @@ export class BakerySimulation {
       this.dayUnitsSold += units;
     }
 
-    const { rewardMoney, rewardXp } = this.activeTakeawayOrder;
+    const { rewardMoney, rewardXp, specialTouch } = this.activeTakeawayOrder;
+    const touchMoney = specialTouch?.completed ? specialTouch.bonusMoney : 0;
+    const touchXp = specialTouch?.completed ? specialTouch.bonusXp : 0;
     const revenueMult =
       1 + (this.getSecretRecipeBonusPct() + this.getGoldenCrumbsBonusPct()) / 100;
-    const totalEarned = Math.round(rewardMoney * revenueMult * 100) / 100;
+    const totalEarned = Math.round((rewardMoney + touchMoney) * revenueMult * 100) / 100;
     if (totalEarned > 0) {
       this.money += totalEarned;
       this.dayGrossSales += totalEarned;
       this.economy.totalRevenue += totalEarned;
       this.lifetimeRevenueAllCycles += totalEarned;
     }
-    this.addXp(rewardXp);
+    this.addXp(rewardXp + touchXp);
     this.activeTakeawayOrder = null;
-    this.takeawaySpawnTimer = 45;
+    this.takeawaySpawnTimer = 40;
     this.checkSecretRecipeUnlocks();
     this.syncLeaderboard(false);
-    return { completed: true, earnedMoney: totalEarned, earnedXp: rewardXp };
+    return { completed: true, earnedMoney: totalEarned, earnedXp: rewardXp + touchXp };
   }
 
   private updateTakeaway(dt: number): void {
@@ -2520,20 +2622,35 @@ export class BakerySimulation {
           const shuffled = [...available].sort(() => 0.5 - Math.random());
           const item1 = shuffled[0];
           const item2 = shuffled[1];
+          const touchKinds: TakeawaySpecialTouchKind[] = [
+            'glaze',
+            'coffee_pairing',
+            'cinnamon_dust',
+            'espresso_shot',
+          ];
+          const touchKind = touchKinds[Math.floor(Math.random() * touchKinds.length)];
+          const bonusMoney = 24 + Math.min(20, this.level * 3);
+          const bonusXp = 6 + Math.min(6, this.level);
           this.activeTakeawayOrder = {
             id: `takeaway_${Date.now()}`,
             items: [
               { productId: item1, required: 2 },
-              { productId: item2, required: 3 },
+              { productId: item2, required: 2 },
             ],
-            totalUnits: 5,
-            remaining: 45,
-            duration: 45,
+            totalUnits: 4,
+            remaining: 55,
+            duration: 55,
             rewardMoney: 65,
             rewardXp: 18,
+            specialTouch: {
+              kind: touchKind,
+              completed: false,
+              bonusMoney,
+              bonusXp,
+            },
           };
         }
-        this.takeawaySpawnTimer = 50;
+        this.takeawaySpawnTimer = 45;
       }
       return;
     }
@@ -2541,7 +2658,7 @@ export class BakerySimulation {
     this.activeTakeawayOrder.remaining -= dt * (this.speed > 0 ? this.speed : 1);
     if (this.activeTakeawayOrder.remaining <= 0) {
       this.activeTakeawayOrder = null;
-      this.takeawaySpawnTimer = 40;
+      this.takeawaySpawnTimer = 35;
     }
   }
 
@@ -2665,9 +2782,27 @@ export class BakerySimulation {
       this.serviceStreak = 0;
     }
 
+    const waitRatio = c.maxPatience > 0 ? c.waitTimer / c.maxPatience : 0;
     const prestigePct = this.getPrestigeBonusPct();
-    const baseTipPct =
-      prestigePct + itemTipBonusPct + weatherTipBonusPct + cashierCharismaPct + rushTipPct;
+    const sanitationTipPct = (this.upgrades.sanitationCare ?? 0) * 3;
+    const cleanlinessTipPct =
+      this.cleanliness >= 80
+        ? 15
+        : this.cleanliness < 40
+          ? -30
+          : this.cleanliness < 60
+            ? -12
+            : 0;
+    const baseTipPct = Math.max(
+      0,
+      prestigePct +
+        itemTipBonusPct +
+        weatherTipBonusPct +
+        cashierCharismaPct +
+        rushTipPct +
+        sanitationTipPct +
+        cleanlinessTipPct,
+    );
     const streakMult = getServiceStreakTipMultiplier(this.serviceStreak);
     const effectiveTipPct = Math.round(
       (baseTipPct > 0 ? baseTipPct : this.serviceStreak >= 2 ? 10 : 0) * streakMult,
@@ -2710,6 +2845,44 @@ export class BakerySimulation {
       });
     }
 
+    // Reseña rápida y reputación viva según espera, frescura, stock y limpieza
+    const shouldEmitReview =
+      usedPerfectFreshX3 ||
+      usedGoldenLoaf ||
+      comboTriggered ||
+      this.cleanliness < 45 ||
+      waitRatio > 0.72 ||
+      Math.random() < 0.42;
+    if (shouldEmitReview) {
+      let sentiment: CustomerReviewSentiment = 'good';
+      let reason: CustomerReviewReason = 'tasty';
+      let ratingDelta = 0.02;
+      if (this.cleanliness < 42) {
+        sentiment = 'ok';
+        reason = 'messy';
+        ratingDelta = -0.02;
+      } else if (usedPerfectFreshX3 || usedGoldenLoaf || comboTriggered) {
+        sentiment = 'great';
+        reason = 'fast_fresh';
+        ratingDelta = 0.04;
+      } else if (this.cleanliness >= 82 && waitRatio < 0.45) {
+        sentiment = 'great';
+        reason = 'spotless';
+        ratingDelta = 0.03;
+      } else if (waitRatio > 0.72) {
+        sentiment = 'ok';
+        reason = 'slow_wait';
+        ratingDelta = -0.01;
+      }
+      this.emitQuickCustomerReview(
+        c,
+        sentiment,
+        reason,
+        ratingDelta,
+        Math.round((bonusTip + salonComboTip) * 100) / 100,
+      );
+    }
+
     this.checkSecretRecipeUnlocks();
     this.syncLeaderboard(false);
 
@@ -2730,6 +2903,52 @@ export class BakerySimulation {
       c.targetZ = BAKERY_LAYOUT.entranceOutside.z;
     }
     return true;
+  }
+
+  private emitQuickCustomerReview(
+    c: CustomerEntity,
+    sentiment: CustomerReviewSentiment,
+    reason: CustomerReviewReason,
+    ratingDelta: number,
+    tipAmount = 0,
+  ): void {
+    this.bakeryRating = Math.max(
+      1,
+      Math.min(5, Math.round((this.bakeryRating + ratingDelta) * 100) / 100),
+    );
+    this.customerReviewNonce++;
+    this.lastCustomerReview = {
+      nonce: this.customerReviewNonce,
+      sentiment,
+      reason,
+      customerNameEs: c.castNameEs ?? 'Cliente',
+      customerNameEn: c.castNameEn ?? 'Guest',
+      productId: c.desiredProduct,
+      ratingDelta,
+      tipAmount,
+    };
+    const bubbleLabel =
+      sentiment === 'great'
+        ? reason === 'spotless'
+          ? '✨ ¡Local impecable!'
+          : '⭐ ¡Recién horneado!'
+        : sentiment === 'good'
+          ? '👍 ¡Delicioso!'
+          : sentiment === 'ok'
+            ? reason === 'messy'
+              ? '🧹 Falta limpieza'
+              : '⏳ Algo lento'
+            : reason === 'no_stock'
+              ? '❌ Sin stock'
+              : '😕 Mucha espera';
+    this.pendingEvents.push({
+      id: `rev_${Date.now()}_${this.customerReviewNonce}`,
+      type: 'review_bubble',
+      x: c.x,
+      y: 1.85,
+      z: c.z,
+      label: bubbleLabel,
+    });
   }
 
   private updateCustomers(dt: number): void {
@@ -2854,7 +3073,10 @@ export class BakerySimulation {
               } else {
                 c.state = 'leaving_angry';
                 c.leaveReason = 'no_stock';
+                c.targetX = BAKERY_LAYOUT.entranceOutside.x;
+                c.targetZ = BAKERY_LAYOUT.entranceOutside.z;
                 this.economy.customersLost++;
+                this.emitQuickCustomerReview(c, 'poor', 'no_stock', -0.04, 0);
               }
             }
           }
@@ -2897,6 +3119,7 @@ export class BakerySimulation {
               this.economy.customersLost++;
               this.popularity = Math.max(0, this.popularity - 2);
               this.serviceStreak = 0;
+              this.emitQuickCustomerReview(c, 'poor', 'slow_wait', -0.05, 0);
             }
           }
           break;
@@ -3018,6 +3241,8 @@ export class BakerySimulation {
       coatColor: 0x3b82f6,
       hairColor: 0x27272a,
       walkPhase: 0,
+      castNameEs: cast.nameEs,
+      castNameEn: cast.nameEn,
     });
   }
 
@@ -3143,9 +3368,15 @@ export class BakerySimulation {
     // 5. Personal contratado automatizado (Panadero, Cajero/Mesero, Velador Nocturno)
     this.updateStaff(dt);
 
-    // 6. Clientes y pedidos para llevar
+    // 6. Clientes, pedidos para llevar y desgaste gradual de limpieza
     this.updateCustomers(dt);
     this.updateTakeaway(dt);
+    if (this.speed > 0) {
+      const decay = this.getCleanlinessDecayPerSec();
+      if (decay > 0) {
+        this.cleanliness = Math.max(0, this.cleanliness - decay * dt * this.speed);
+      }
+    }
 
     // 7. Temporizadores de potenciadores
     if (this.activeBoosts.doubleRevenue > 0) {
@@ -3202,6 +3433,11 @@ export class BakerySimulation {
   setNotice(msg: string): void {
     this.lastNotice = msg;
     this.lastNoticeSpec = null;
+  }
+
+  setNoticeSpec(key: string, params?: Record<string, string | number>): void {
+    this.lastNoticeSpec = { key, params };
+    this.lastNotice = null;
   }
 
   toggleOpen(): void {
@@ -4012,7 +4248,10 @@ export class BakerySimulation {
       autoRestock: 0,
       tartaRecipe: 0,
       cafeSeating: 0,
+      sanitationCare: 0,
     };
+    this.cleanliness = 100;
+    this.lastCustomerReview = null;
     this.hiredStaff = [];
     this.securityUpgrades = {
       alarm: 0,
@@ -4120,6 +4359,9 @@ export class BakerySimulation {
       parkingUnlocked: this.parkingUnlocked,
       wallColorId: this.wallColorId,
       unlockedWallColors: Array.from(this.unlockedWallColors),
+      floorStyleId: this.floorStyleId,
+      unlockedFloorStyles: Array.from(this.unlockedFloorStyles),
+      cleanliness: Math.round(Math.max(0, Math.min(100, this.cleanliness))),
       upgrades: { ...this.upgrades },
       unlockedRewards: Array.from(this.unlockedRewards),
       ownedShopItems: Array.from(this.ownedShopItems),
@@ -4229,6 +4471,13 @@ export class BakerySimulation {
     if (data.wallColorId) this.wallColorId = data.wallColorId;
     if (Array.isArray(data.unlockedWallColors)) {
       this.unlockedWallColors = new Set(['cream_vanilla', ...data.unlockedWallColors]);
+    }
+    if (data.floorStyleId) this.floorStyleId = data.floorStyleId;
+    if (Array.isArray(data.unlockedFloorStyles)) {
+      this.unlockedFloorStyles = new Set(['classic_checker', ...data.unlockedFloorStyles]);
+    }
+    if (typeof data.cleanliness === 'number' && Number.isFinite(data.cleanliness)) {
+      this.cleanliness = Math.max(0, Math.min(100, Math.round(data.cleanliness)));
     }
     if (data.upgrades && typeof data.upgrades === 'object') {
       Object.assign(this.upgrades, data.upgrades);
@@ -4451,6 +4700,71 @@ export class BakerySimulation {
       safeProducts[key] = { ...p, stock: clamped, goldenStock: clampedGolden };
     }
 
+    const urgentMap = new Map<
+      ProductId,
+      { waitingCount: number; maxWaitPct: number; isRegisterWaiting: boolean }
+    >();
+    for (let i = 0; i < this.customers.length; i++) {
+      const cust = this.customers[i];
+      if (
+        cust.state === 'entering' ||
+        cust.state === 'browsing' ||
+        cust.state === 'queuing' ||
+        cust.state === 'paying'
+      ) {
+        const entry = urgentMap.get(cust.desiredProduct) ?? {
+          waitingCount: 0,
+          maxWaitPct: 0,
+          isRegisterWaiting: false,
+        };
+        entry.waitingCount++;
+        const waitPct =
+          cust.maxPatience > 0
+            ? Math.min(100, Math.round((cust.waitTimer / cust.maxPatience) * 100))
+            : 0;
+        if (waitPct > entry.maxWaitPct) entry.maxWaitPct = waitPct;
+        if (cust.state === 'paying' || cust.state === 'queuing') {
+          entry.isRegisterWaiting = true;
+        }
+        urgentMap.set(cust.desiredProduct, entry);
+      }
+    }
+    if (this.activeTakeawayOrder) {
+      for (const it of this.activeTakeawayOrder.items) {
+        const st = safeProducts[it.productId];
+        if (st && st.stock < it.required) {
+          const entry = urgentMap.get(it.productId) ?? {
+            waitingCount: 0,
+            maxWaitPct: 50,
+            isRegisterWaiting: false,
+          };
+          entry.waitingCount += 1;
+          entry.maxWaitPct = Math.max(entry.maxWaitPct, 60);
+          urgentMap.set(it.productId, entry);
+        }
+      }
+    }
+    const urgentProductCounts: Partial<Record<ProductId, number>> = {};
+    const urgentOrders: UrgentOrderSummary[] = [];
+    for (const [pid, info] of urgentMap.entries()) {
+      urgentProductCounts[pid] = info.waitingCount;
+      const curStock = safeProducts[pid]?.stock ?? 0;
+      urgentOrders.push({
+        productId: pid,
+        waitingCount: info.waitingCount,
+        stock: curStock,
+        outOfStock: curStock <= 0,
+        maxWaitPct: info.maxWaitPct,
+        isRegisterWaiting: info.isRegisterWaiting,
+      });
+    }
+    urgentOrders.sort((a, b) => {
+      if (a.outOfStock !== b.outOfStock) return a.outOfStock ? -1 : 1;
+      if (a.isRegisterWaiting !== b.isRegisterWaiting) return a.isRegisterWaiting ? -1 : 1;
+      if (b.maxWaitPct !== a.maxWaitPct) return b.maxWaitPct - a.maxWaitPct;
+      return b.waitingCount - a.waitingCount;
+    });
+
     return {
       bakeryName: this.bakeryName,
       expansionLevel: this.expansionLevel,
@@ -4461,6 +4775,10 @@ export class BakerySimulation {
       activeDeliveryCount: this.deliveryRiders.length,
       wallColorId: this.wallColorId,
       unlockedWallColors: Array.from(this.unlockedWallColors),
+      floorStyleId: this.floorStyleId,
+      unlockedFloorStyles: Array.from(this.unlockedFloorStyles),
+      cleanliness: Math.round(Math.max(0, Math.min(100, this.cleanliness))),
+      cleanlinessDecayPerSec: this.getCleanlinessDecayPerSec(),
       isOpen: this.isOpen,
       speed: this.speed,
       money: Math.round(this.money * 100) / 100,
@@ -4528,10 +4846,22 @@ export class BakerySimulation {
       rushHourNonce: this.rushHourNonce,
       sessionMissions: [...this.sessionMissions],
       dailyFeaturedProductId: this.dailyFeaturedProductId,
-      activeTakeawayOrder: this.activeTakeawayOrder,
+      activeTakeawayOrder: this.activeTakeawayOrder
+        ? {
+            ...this.activeTakeawayOrder,
+            items: this.activeTakeawayOrder.items.map((it) => ({ ...it })),
+            specialTouch: this.activeTakeawayOrder.specialTouch
+              ? { ...this.activeTakeawayOrder.specialTouch }
+              : null,
+          }
+        : null,
       cateringOrder: this.cateringOrder,
       lastVipReview: this.lastVipReview,
       vipReviewNonce: this.vipReviewNonce,
+      lastCustomerReview: this.lastCustomerReview,
+      customerReviewNonce: this.customerReviewNonce,
+      urgentOrders: urgentOrders.slice(0, 4),
+      urgentProductCounts,
       lastNotice: this.lastNotice,
       lastNoticeSpec: this.lastNoticeSpec,
       clockTimeStr: this.getClockTimeStr(),

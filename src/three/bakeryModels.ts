@@ -91,6 +91,8 @@ export interface BakerySceneRefs {
   movableClickTargets: THREE.Object3D[];
   updateExpansion: (extraHalfW: number, extraBackZ: number) => void;
   setOutdoorZones: (patioLeft: boolean, patioRight: boolean, parking: boolean) => void;
+  setFloorStyleMap: (tex: THREE.CanvasTexture) => void;
+  floorGrimeSpots: THREE.Object3D[];
   updateBakerySignName: (bakeryName: string, lang?: 'es' | 'en') => void;
   clickTargets: THREE.Object3D[];
   contactShadowTex: THREE.CanvasTexture;
@@ -545,6 +547,9 @@ export function buildBakeryWorld(
   // Suelo interior de azulejo artesanal expandible progresivamente al subir de nivel
   const baseTileRepeatX = tileTex.repeat.x;
   const baseTileRepeatY = tileTex.repeat.y;
+  let activeFloorMap: THREE.CanvasTexture = tileTex;
+  let curFloorScaleW = 1;
+  let curFloorScaleD = 1;
   const floorMat = new THREE.MeshStandardMaterial({
     map: tileTex,
     roughness: 0.36,
@@ -557,6 +562,35 @@ export function buildBakeryWorld(
   interiorFloor.position.set(0, 0.04, 0);
   interiorFloor.receiveShadow = true;
   scene.add(interiorFloor);
+
+  // Manchas/migas visuales sutiles en el suelo cuando baja la limpieza del local (0 GC en runtime)
+  const grimeSpotGeo = new THREE.CircleGeometry(0.28, 7);
+  grimeSpotGeo.rotateX(-Math.PI / 2);
+  const grimeSpotMat = new THREE.MeshBasicMaterial({
+    color: 0x7c4d26,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const grimePositions: Array<[number, number, number]> = [
+    [-1.4, 1.2, 0.9],
+    [1.1, 1.5, 1.15],
+    [-0.25, 2.25, 0.85],
+    [2.05, -0.45, 1.05],
+    [-2.25, -0.2, 0.95],
+    [0.5, 0.45, 1.1],
+  ];
+  const floorGrimeSpots: THREE.Object3D[] = grimePositions.map(([gx, gz, sc]) => {
+    const spot = new THREE.Mesh(grimeSpotGeo, grimeSpotMat);
+    spot.position.set(gx, 0.075, gz);
+    spot.scale.setScalar(sc);
+    spot.visible = false;
+    scene.add(spot);
+    return spot;
+  });
 
   // Tapete acogedor de entrada ampliado para puerta doble
   const welcomeMat = new THREE.Mesh(
@@ -3323,9 +3357,11 @@ export function buildBakeryWorld(
     const scaleD = totalD / 9.0;
     const centerZ = -safeD / 2;
 
+    curFloorScaleW = scaleW;
+    curFloorScaleD = scaleD;
     interiorFloor.scale.set(scaleW, 1, scaleD);
     interiorFloor.position.set(0, 0.04, centerZ);
-    tileTex.repeat.set(baseTileRepeatX * scaleW, baseTileRepeatY * scaleD);
+    activeFloorMap.repeat.set(baseTileRepeatX * scaleW, baseTileRepeatY * scaleD);
 
     // Pared trasera retrocede y se ensancha limpiamente
     backWallGroup.position.z = -4.5 - safeD;
@@ -3456,6 +3492,17 @@ export function buildBakeryWorld(
     movableClickTargets,
     updateExpansion,
     setOutdoorZones,
+    setFloorStyleMap: (tex: THREE.CanvasTexture) => {
+      activeFloorMap = tex;
+      activeFloorMap.repeat.set(
+        baseTileRepeatX * curFloorScaleW,
+        baseTileRepeatY * curFloorScaleD,
+      );
+      activeFloorMap.needsUpdate = true;
+      floorMat.map = activeFloorMap;
+      floorMat.needsUpdate = true;
+    },
+    floorGrimeSpots,
     updateBakerySignName: (bakeryName: string, lang: 'es' | 'en' = 'es') => {
       const displayTitle = (bakeryName.trim() || 'Miga Mía').toUpperCase();
       const facadeSubtitle =

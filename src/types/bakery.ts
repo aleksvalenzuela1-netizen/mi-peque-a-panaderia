@@ -203,7 +203,8 @@ export type UpgradeId =
   | 'cashierBot'
   | 'autoRestock'
   | 'tartaRecipe'
-  | 'cafeSeating';
+  | 'cafeSeating'
+  | 'sanitationCare';
 
 export interface UpgradeConfig {
   id: UpgradeId;
@@ -692,6 +693,75 @@ export const WALL_COLORS_CATALOG: WallColorConfig[] = [
 
 export function getWallColorConfig(id?: string | null): WallColorConfig {
   return WALL_COLORS_CATALOG.find((c) => c.id === id) ?? WALL_COLORS_CATALOG[0];
+}
+
+export type FloorStyleId =
+  | 'classic_checker'
+  | 'warm_wood'
+  | 'light_marble'
+  | 'talavera_mosaic'
+  | 'modern_slate';
+
+export interface FloorStyleConfig {
+  id: FloorStyleId;
+  primaryHex: string;
+  secondaryHex: string;
+  accentHex: string;
+  nameEs: string;
+  nameEn: string;
+  costMoney: number;
+}
+
+export const FLOOR_STYLES_CATALOG: FloorStyleConfig[] = [
+  {
+    id: 'classic_checker',
+    primaryHex: '#FCF7EC',
+    secondaryHex: '#CF8253',
+    accentHex: '#18A89A',
+    nameEs: 'Ajedrez Clásico',
+    nameEn: 'Classic Checker',
+    costMoney: 0,
+  },
+  {
+    id: 'warm_wood',
+    primaryHex: '#D79A5A',
+    secondaryHex: '#B6783D',
+    accentHex: '#7A471D',
+    nameEs: 'Madera Cálida',
+    nameEn: 'Warm Oak Wood',
+    costMoney: 85,
+  },
+  {
+    id: 'light_marble',
+    primaryHex: '#F4F1EC',
+    secondaryHex: '#D8CFC2',
+    accentHex: '#B6A896',
+    nameEs: 'Mármol Claro',
+    nameEn: 'Light Marble',
+    costMoney: 190,
+  },
+  {
+    id: 'talavera_mosaic',
+    primaryHex: '#F7F4EA',
+    secondaryHex: '#1E5F9E',
+    accentHex: '#D97724',
+    nameEs: 'Mosaico Talavera',
+    nameEn: 'Talavera Mosaic',
+    costMoney: 340,
+  },
+  {
+    id: 'modern_slate',
+    primaryHex: '#475569',
+    secondaryHex: '#334155',
+    accentHex: '#94A3B8',
+    nameEs: 'Pizarra Moderna',
+    nameEn: 'Modern Slate',
+    costMoney: 520,
+  },
+];
+
+export function getFloorStyleConfig(id?: string | null): FloorStyleConfig {
+  return FLOOR_STYLES_CATALOG.find((f) => f.id === id) ?? FLOOR_STYLES_CATALOG[0];
 }
 
 export interface BakeryExpansionMetrics {
@@ -1547,6 +1617,19 @@ export interface TakeawayOrderItem {
   required: number;
 }
 
+export type TakeawaySpecialTouchKind =
+  | 'glaze'
+  | 'coffee_pairing'
+  | 'cinnamon_dust'
+  | 'espresso_shot';
+
+export interface TakeawaySpecialTouch {
+  kind: TakeawaySpecialTouchKind;
+  completed: boolean;
+  bonusMoney: number;
+  bonusXp: number;
+}
+
 export interface TakeawayComboOrder {
   id: string;
   items: TakeawayOrderItem[];
@@ -1555,6 +1638,7 @@ export interface TakeawayComboOrder {
   duration: number;
   rewardMoney: number;
   rewardXp: number;
+  specialTouch?: TakeawaySpecialTouch | null;
 }
 
 export type LayoutPresetSlotId = 1 | 2 | 3;
@@ -1567,6 +1651,7 @@ export interface FurnitureLayoutPreset {
   storedShopItems: ShopItemId[];
   storedMovableObjects?: MovableObjectId[];
   wallColorId?: WallColorId;
+  floorStyleId?: FloorStyleId;
 }
 
 /**
@@ -1584,6 +1669,8 @@ export interface CityPlacementSaveState {
   itemLevels: Partial<Record<MovableObjectId, number>>;
   wallColorId: WallColorId;
   unlockedWallColors?: WallColorId[];
+  floorStyleId?: FloorStyleId;
+  unlockedFloorStyles?: FloorStyleId[];
   expansionLevel?: number;
   patioLeftUnlocked?: boolean;
   patioRightUnlocked?: boolean;
@@ -1602,6 +1689,9 @@ export interface BakerySaveData {
   parkingUnlocked?: boolean;
   wallColorId?: WallColorId;
   unlockedWallColors?: WallColorId[];
+  floorStyleId?: FloorStyleId;
+  unlockedFloorStyles?: FloorStyleId[];
+  cleanliness?: number;
   isOpen: boolean;
   money: number;
   goldenTickets: number;
@@ -1678,6 +1768,35 @@ export interface VipReviewPayload {
   reviewVariant: number;
 }
 
+export type CustomerReviewSentiment = 'great' | 'good' | 'ok' | 'poor';
+export type CustomerReviewReason =
+  | 'fast_fresh'
+  | 'spotless'
+  | 'tasty'
+  | 'slow_wait'
+  | 'no_stock'
+  | 'messy';
+
+export interface CustomerReviewPayload {
+  nonce: number;
+  sentiment: CustomerReviewSentiment;
+  reason: CustomerReviewReason;
+  customerNameEs: string;
+  customerNameEn: string;
+  productId: ProductId;
+  ratingDelta: number;
+  tipAmount: number;
+}
+
+export interface UrgentOrderSummary {
+  productId: ProductId;
+  waitingCount: number;
+  stock: number;
+  outOfStock: boolean;
+  maxWaitPct: number;
+  isRegisterWaiting: boolean;
+}
+
 export interface NoticeSpec {
   key: string;
   params?: Record<string, string | number>;
@@ -1697,7 +1816,9 @@ export interface SimEvent {
     | 'thief_alert'
     | 'security_reward'
     | 'recipe_unlock'
-    | 'achievement';
+    | 'achievement'
+    | 'clean_sparkle'
+    | 'review_bubble';
   x: number;
   y: number;
   z: number;
@@ -1768,6 +1889,10 @@ export interface BakerySnapshot {
   activeDeliveryCount: number;
   wallColorId: WallColorId;
   unlockedWallColors: WallColorId[];
+  floorStyleId: FloorStyleId;
+  unlockedFloorStyles: FloorStyleId[];
+  cleanliness: number; // 0..100
+  cleanlinessDecayPerSec: number;
   isOpen: boolean;
   speed: SimSpeed;
   money: number;
@@ -1826,6 +1951,10 @@ export interface BakerySnapshot {
   cateringOrder: CateringOrder | null;
   lastVipReview: VipReviewPayload | null;
   vipReviewNonce: number;
+  lastCustomerReview: CustomerReviewPayload | null;
+  customerReviewNonce: number;
+  urgentOrders: UrgentOrderSummary[];
+  urgentProductCounts: Partial<Record<ProductId, number>>;
   lastNotice: string | null;
   lastNoticeSpec: NoticeSpec | null;
   clockTimeStr: string;
@@ -2507,6 +2636,15 @@ export const UPGRADES_CATALOG: UpgradeConfig[] = [
     costs: [210, 390],
     category: 'equipment',
     requiredLevel: 2,
+  },
+  {
+    id: 'sanitationCare',
+    name: 'Higiene y Mantenimiento',
+    description: 'Reduce 16% el ensuciado del local por nivel y aporta +3% propinas.',
+    maxLevel: 5,
+    costs: [95, 195, 340, 560, 880],
+    category: 'equipment',
+    requiredLevel: 1,
   },
 ];
 
