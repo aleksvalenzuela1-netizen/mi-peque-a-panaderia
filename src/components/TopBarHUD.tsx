@@ -498,6 +498,19 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           ) : null}
         </button>
 
+        {nextLocked && (
+          <span
+            className="font-mono-tabular hidden rounded border border-[#f59e0b]/40 bg-[#fef3c7] px-1.5 py-0.5 text-[8.5px] font-extrabold text-[#92400e] xl:inline"
+            title={
+              lang === 'en'
+                ? `City Conquest Target: ${nextLocked.city.cityEn} at Level ${nextLocked.city.requiredLevel}`
+                : `Meta de Conquista: ${nextLocked.city.cityEs} al Nivel ${nextLocked.city.requiredLevel}`
+            }
+          >
+            🎯 {lang === 'en' ? 'Target' : 'Meta'}: {lang === 'en' ? nextLocked.city.cityEn : nextLocked.city.cityEs} (Lv.{nextLocked.city.requiredLevel})
+          </span>
+        )}
+
         {/* Nombre de panadería */}
         <button
           type="button"

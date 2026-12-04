@@ -1732,7 +1732,7 @@ export class BakerySimulation {
         );
       const walkSpeed = 1.95 * waiterSpeedMult * moraleMult;
       const cashierHome = this.getCashierStandSpot();
-      const payingCustomer = this.customers.find((c) => c.state === 'paying');
+      const payingCustomer = this.isOpen ? this.customers.find((c) => c.state === 'paying') : null;
 
       const dx = cashierHome.x - this.staff.cashierX;
       const dz = cashierHome.z - this.staff.cashierZ;
@@ -1835,13 +1835,15 @@ export class BakerySimulation {
       const serverMember = this.hiredStaff.find((s) => s.role === 'server');
       const serverLv = serverMember?.level ?? 1;
       const serverWalkSpeed = (1.9 + (serverLv - 1) * 0.2) * moraleMult;
-      const seatedNeedingDelivery = this.customers.find(
-        (c) =>
-          c.state === 'sitting' &&
-          c.seatedTableId &&
-          !c.hasWaitedInSeat &&
-          Math.hypot(c.targetX - c.x, c.targetZ - c.z) <= 0.35,
-      );
+      const seatedNeedingDelivery = this.isOpen
+        ? this.customers.find(
+            (c) =>
+              c.state === 'sitting' &&
+              c.seatedTableId &&
+              !c.hasWaitedInSeat &&
+              Math.hypot(c.targetX - c.x, c.targetZ - c.z) <= 0.35,
+          )
+        : null;
 
       if (seatedNeedingDelivery) {
         if (this.serverTargetCustomerId !== seatedNeedingDelivery.id) {
@@ -2170,12 +2172,14 @@ export class BakerySimulation {
 
     const tipsEarned = Math.round(this.dayTipsEarned * 100) / 100;
     const cafeSales = Math.round(this.dayCafeSales * 100) / 100;
+    const vendingCount = Array.from(this.placedObjects.keys()).filter((id) => getBaseMovableId(id) === 'machVendingSnacks').length;
+    const vendingSales = Math.round((vendingCount * (16 + this.level * 4)) * 100) / 100;
     const rawBakerySales =
       this.dayBakerySales > 0
         ? this.dayBakerySales
         : Math.max(0, this.dayGrossSales - cafeSales - tipsEarned);
     const bakerySales = Math.round(rawBakerySales * 100) / 100;
-    const grossSales = Math.round((bakerySales + cafeSales + tipsEarned) * 100) / 100;
+    const grossSales = Math.round((bakerySales + cafeSales + tipsEarned + vendingSales) * 100) / 100;
     const ingredientCosts = Math.round(this.dayIngredientCosts * 100) / 100;
     const securityBonus = Math.round(this.daySecurityBonus * 100) / 100;
 
@@ -2186,6 +2190,9 @@ export class BakerySimulation {
           ingredientCosts -
           staffWages -
           dailyRent -
+          electricCost -
+          waterCost -
+          permitsCost -
           extendedShiftCost -
           this.dayTheftLosses) *
           100,
@@ -2209,8 +2216,10 @@ export class BakerySimulation {
       grossSales,
       bakerySales,
       cafeSales,
+      vendingSales,
       staffWages,
       staffWageBreakdown,
+      staffActiveCount: this.hiredStaff.length,
       dailyRent,
       electricCost,
       waterCost,
@@ -2219,6 +2228,8 @@ export class BakerySimulation {
       theftLosses: this.dayTheftLosses,
       ingredientCosts,
       netProfit,
+      totalCashInBox: this.money,
+      expansionLevel: this.expansionLevel,
       unitsSold: this.dayUnitsSold,
       tipsEarned,
       dailyMissionsCompleted,

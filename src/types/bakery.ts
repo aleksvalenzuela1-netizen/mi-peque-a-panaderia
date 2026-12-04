@@ -2299,8 +2299,10 @@ export interface EndOfDaySummary {
   grossSales: number;
   bakerySales: number;
   cafeSales: number;
+  vendingSales?: number;
   staffWages: number;
   staffWageBreakdown: StaffWageBreakdownItem[];
+  staffActiveCount?: number;
   dailyRent: number;
   electricCost?: number;
   waterCost?: number;
@@ -2309,6 +2311,8 @@ export interface EndOfDaySummary {
   theftLosses: number;
   ingredientCosts: number;
   netProfit: number;
+  totalCashInBox?: number;
+  expansionLevel?: number;
   unitsSold?: number;
   tipsEarned?: number;
   dailyMissionsCompleted?: number;
