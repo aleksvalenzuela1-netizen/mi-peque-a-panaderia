@@ -951,16 +951,16 @@ export interface BakeryExpansionMetrics {
 
 export function getBakeryExpansionMetrics(expansionLevel: number): BakeryExpansionMetrics {
   const steps = Math.min(MAX_EXPANSION_LEVEL, Math.max(0, Math.floor(expansionLevel)));
-  const extraHalfW = steps * 0.9;
-  const extraBackZ = steps * 0.85;
+  const extraHalfW = Math.min(0.25, steps * 0.02);
+  const extraBackZ = steps * 0.75;
   const floorWidth = 11.0 + extraHalfW * 2;
   const floorDepth = 9.0 + extraBackZ;
   const minX = -(5.5 + extraHalfW);
   const maxX = 5.5 + extraHalfW;
   const minZ = -(4.5 + extraBackZ);
   const maxZ = 4.5;
-  const minGx = Math.ceil(minX + 0.65);
-  const maxGx = Math.floor(maxX - 0.65);
+  const minGx = Math.max(-7, Math.ceil(minX + 0.65));
+  const maxGx = Math.min(7, Math.floor(maxX - 0.65));
   const minGz = Math.ceil(minZ + 0.65);
   const maxGz = Math.floor(maxZ - 0.85);
   return {

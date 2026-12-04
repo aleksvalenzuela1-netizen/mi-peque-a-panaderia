@@ -909,7 +909,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     let lastAppliedSkinId = '';
     let lastAppliedUniformKey = '';
     let maxTitlePedestrians = titlePedestrians.length;
-    let maxFloatingSprites = 14;
+    let maxFloatingSprites = graphicsSettingsRef.current.quality === 'low' ? 6 : 14;
 
     const clearTransientEffects = () => {
       for (let i = floatingSprites.length - 1; i >= 0; i--) {
@@ -933,6 +933,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
 
     // Aplicador en tiempo real de los ajustes de rendimiento (portada y partida sincronizadas)
     const applyGraphicsSettings = (settings: GraphicsSettings) => {
+      maxFloatingSprites = settings.quality === 'low' ? 6 : 14;
       const baseDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
       const scaledDpr = Math.max(0.45, baseDpr * settings.resolutionScale);
       renderer.setPixelRatio(scaledDpr);
