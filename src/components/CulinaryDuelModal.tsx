@@ -1627,13 +1627,15 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                     onClick={() => onWin(playerScore)}
                     className="flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#16be7e] to-[#047857] px-4 py-1 text-xs font-bold text-white shadow-sm transition-colors hover:from-[#1ad18c] hover:to-[#058c65] sm:text-sm"
                   >
-                    <Plane className="h-3.5 w-3.5" />
+                    <Trophy className="h-3.5 w-3.5" />
                     <span>
                       {challenge.isCityFinale
                         ? lang === 'en'
                           ? 'Claim City Victory!'
                           : '¡Reclamar Victoria de Ciudad!'
-                        : text.duel.claimAndTravel.replace('{lv}', String(challenge.targetLevel))}
+                        : lang === 'en'
+                          ? `Claim Level ${challenge.targetLevel} Victory!`
+                          : `¡Reclamar Victoria Nivel ${challenge.targetLevel}!`}
                     </span>
                   </button>
                 ) : (

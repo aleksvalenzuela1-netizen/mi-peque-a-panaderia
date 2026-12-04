@@ -179,10 +179,8 @@ function formatTimer(sec: number): string {
 
 const FURNITURE_BAR_IDS: ReadonlySet<ShopItemId> = new Set<ShopItemId>([
   'objCutleryCondimentBar',
-  'objTastingBar',
   'objPastryDisplayIsland',
   'objPackagingStation',
-  'objBoutiqueCheckoutDesk',
 ]);
 
 const MACHINE_EXTRA_IDS: ReadonlySet<ShopItemId> = new Set<ShopItemId>([
@@ -194,15 +192,10 @@ const FURNITURE_ORDER: ShopItemId[] = [
   'objOakBistroTable',
   'objRoundCafeTable',
   'objCushionedBooth',
-  'objPaddedChair',
-  'objWroughtIronChair',
-  'objTuftedBench',
   'objCornerBench',
   'objCutleryCondimentBar',
-  'objTastingBar',
   'objPastryDisplayIsland',
   'objPackagingStation',
-  'objBoutiqueCheckoutDesk',
 ];
 
 export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({

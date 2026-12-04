@@ -1663,6 +1663,7 @@ function AppContent() {
   const handleBuyExpansion = useCallback(() => {
     const ok = simRef.current.buyExpansion();
     if (ok) {
+      soundEngine.playUpgrade();
       persistNow();
     }
     syncHud();
@@ -1880,9 +1881,7 @@ function AppContent() {
     const result = simRef.current.completeLevelDuelWin();
     setDuelStage('none');
     setPostDuelContext(null);
-    if (result.fromCountryCode !== result.toCountryCode) {
-      setTravelSummary(result);
-    }
+    setTravelSummary(null); // El duelo jamás desencadena mudanza ni reinicio de partida
     juiceRef.current?.triggerCelebration('victory');
     spawnCenterBonusCoins(result.rewardMoney);
     persistNow();
@@ -1896,9 +1895,12 @@ function AppContent() {
   }, [persistNow, syncHud]);
 
   const handleStartPostLoseDialogue = useCallback(() => {
+    simRef.current.completeLevelDuelLoss();
     setPostDuelContext(null);
     setDuelStage('none');
-  }, []);
+    persistNow();
+    syncHud();
+  }, [persistNow, syncHud]);
 
   const handleOpenDailyStreak = useCallback(() => {
     const accountId = getAccountProfileId(userRef.current);
@@ -2217,7 +2219,13 @@ function AppContent() {
           if (duelStage === 'post_win_dialogue') {
             handleCompleteWinDuel();
           } else {
+            if (duelStage === 'duel') {
+              simRef.current.completeLevelDuelLoss();
+            }
             setDuelStage('none');
+            setPostDuelContext(null);
+            persistNow();
+            syncHud();
           }
         } else if (shopOpen) {
           setShopOpen(false);
@@ -2884,6 +2892,7 @@ function AppContent() {
             onWatchAd={handleOpenAd}
             onOpenCoinShop={() => openShopOnTab('machines')}
             onOpenDesign={handleOpenDesign}
+            onBuyExpansion={handleBuyExpansion}
             onCleanBakery={handleCleanBakery}
             onSelectOrBuyPromoterSkin={handleSelectOrBuyPromoterSkin}
             getNextUpgradeCost={(uid) => simRef.current.getNextUpgradeCost(uid)}
@@ -4518,7 +4527,12 @@ function AppContent() {
             <LevelChallengeOverlay
               challenge={snapshot.cityChallenge}
               onStartDuel={() => setDuelStage('duel')}
-              onPostpone={() => setDuelStage('none')}
+              onPostpone={() => {
+                setDuelStage('none');
+                setPostDuelContext(null);
+                persistNow();
+                syncHud();
+              }}
             />
           )}
 
@@ -4530,7 +4544,13 @@ function AppContent() {
               onDefeatContinue={handleStartPostLoseDialogue}
               onAdRetry={handleDuelAdRetry}
               onVictoryCelebration={() => juiceRef.current?.triggerCelebration('victory')}
-              onClose={() => setDuelStage('none')}
+              onClose={() => {
+                simRef.current.completeLevelDuelLoss();
+                setDuelStage('none');
+                setPostDuelContext(null);
+                persistNow();
+                syncHud();
+              }}
             />
           )}
 
@@ -4558,10 +4578,14 @@ function AppContent() {
               onComplete={() => {
                 setDuelStage('none');
                 setPostDuelContext(null);
+                persistNow();
+                syncHud();
               }}
               onSkip={() => {
                 setDuelStage('none');
                 setPostDuelContext(null);
+                persistNow();
+                syncHud();
               }}
             />
           )}

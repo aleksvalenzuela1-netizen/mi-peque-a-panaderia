@@ -287,13 +287,23 @@ function getSaveProgressScore(data: BakerySaveData): number {
 }
 
 function isFreshUninitializedSave(data: BakerySaveData): boolean {
+  const name = (data.bakeryName ?? '').trim().toLowerCase();
+  const isDefaultName = !name || name === 'miga mia' || name === 'miga mía';
+  const customers = data.economy?.customersServed ?? 0;
+  const batches = data.economy?.batchesBaked ?? 0;
+  const ownedCount = data.ownedShopItems?.length ?? 0;
+  const level = data.level ?? 1;
+  const xp = data.xp ?? 0;
+  const placedCount = data.placedObjects ? Object.keys(data.placedObjects).length : 0;
+
   return (
-    (data.level ?? 1) <= 1 &&
-    (data.xp ?? 0) === 0 &&
-    (data.economy?.customersServed ?? 0) === 0 &&
-    (data.economy?.batchesBaked ?? 0) === 0 &&
-    (data.ownedShopItems?.length ?? 0) === 0 &&
-    !data.bakeryName?.trim()
+    level <= 1 &&
+    xp <= 0 &&
+    customers <= 0 &&
+    batches <= 0 &&
+    ownedCount <= 2 &&
+    placedCount <= 6 &&
+    isDefaultName
   );
 }
 
@@ -357,10 +367,16 @@ export const saveService = {
       let parsed = readNormalizedKey(primaryKey);
       const backup = readNormalizedKey(backupKey);
 
-      // Si el guardado principal falta o se vio sobrescrito por un estado vacío, recuperar respaldo
+      // Si el guardado principal falta o se vio sobrescrito/degradado respecto al respaldo, recuperar respaldo
       if (!parsed && backup) {
         parsed = backup;
-      } else if (parsed && backup && isFreshUninitializedSave(parsed) && getSaveProgressScore(backup) > getSaveProgressScore(parsed)) {
+      } else if (
+        parsed &&
+        backup &&
+        (isFreshUninitializedSave(parsed) ||
+          (backup.level ?? 1) > (parsed.level ?? 1) ||
+          getSaveProgressScore(backup) > getSaveProgressScore(parsed))
+      ) {
         parsed = backup;
       }
 
@@ -398,10 +414,23 @@ export const saveService = {
         if (activeCityState.placedObjects && Object.keys(activeCityState.placedObjects).length > 0) {
           parsed.placedObjects = JSON.parse(JSON.stringify(activeCityState.placedObjects));
         }
-        parsed.storedShopItems = JSON.parse(JSON.stringify(activeCityState.storedShopItems ?? parsed.storedShopItems ?? []));
-        parsed.storedMovableObjects = JSON.parse(
-          JSON.stringify(activeCityState.storedMovableObjects ?? parsed.storedMovableObjects ?? []),
+        // Preservar siempre ítems del almacén: nunca borrarlos con un arreglo vacío
+        const mergedStoredShop = Array.from(
+          new Set([
+            ...(parsed.storedShopItems ?? []),
+            ...(activeCityState.storedShopItems ?? []),
+          ]),
         );
+        parsed.storedShopItems = mergedStoredShop;
+
+        const mergedStoredMovable = Array.from(
+          new Set([
+            ...(parsed.storedMovableObjects ?? []),
+            ...(activeCityState.storedMovableObjects ?? []),
+          ]),
+        );
+        parsed.storedMovableObjects = mergedStoredMovable;
+
         if (activeCityState.ownedShopItems && activeCityState.ownedShopItems.length > 0) {
           const mergedOwned = new Set([
             ...(parsed.ownedShopItems ?? []),
@@ -465,16 +494,53 @@ export const saveService = {
       const normalized = normalizeSaveData(data);
       if (!normalized) return;
 
-      // Protección anti-regresión: nunca sobrescribir progreso real con un estado vacío de Nivel 1
       const primaryKey = getSaveKey(accountId);
-      const existing = readNormalizedKey(primaryKey);
-      if (
-        existing &&
-        isFreshUninitializedSave(normalized) &&
-        !isFreshUninitializedSave(existing) &&
-        getSaveProgressScore(existing) > getSaveProgressScore(normalized)
-      ) {
-        return;
+      const backupKey = getBackupSaveKey(accountId);
+      const existing = readNormalizedKey(primaryKey) ?? readNormalizedKey(backupKey);
+
+      if (existing) {
+        const existingIsReal = !isFreshUninitializedSave(existing);
+        const incomingIsFresh = isFreshUninitializedSave(normalized);
+        const existingLevel = existing.level ?? 1;
+        const incomingLevel = normalized.level ?? 1;
+        const existingScore = getSaveProgressScore(existing);
+        const incomingScore = getSaveProgressScore(normalized);
+
+        // 1. Protección contra regresión: nunca sobrescribir progreso real con un estado inicial o de menor avance
+        if (existingIsReal) {
+          if (incomingIsFresh || incomingLevel < existingLevel || incomingScore < existingScore) {
+            return;
+          }
+        }
+
+        // 2. Proteger colocaciones si la lectura entrante viene accidentalmente vacía
+        const existingPlacedCount = existing.placedObjects ? Object.keys(existing.placedObjects).length : 0;
+        const incomingPlacedCount = normalized.placedObjects ? Object.keys(normalized.placedObjects).length : 0;
+        if (existingPlacedCount > 0 && incomingPlacedCount === 0) {
+          normalized.placedObjects = JSON.parse(JSON.stringify(existing.placedObjects));
+        }
+
+        // 3. Proteger y fusionar almacén para no perder ítems guardados
+        if (existing.storedShopItems && existing.storedShopItems.length > 0) {
+          const mergedStored = Array.from(
+            new Set([...(normalized.storedShopItems ?? []), ...existing.storedShopItems]),
+          );
+          normalized.storedShopItems = mergedStored;
+        }
+
+        if (existing.storedMovableObjects && existing.storedMovableObjects.length > 0) {
+          const mergedMovable = Array.from(
+            new Set([...(normalized.storedMovableObjects ?? []), ...existing.storedMovableObjects]),
+          );
+          normalized.storedMovableObjects = mergedMovable;
+        }
+
+        if (existing.ownedShopItems && existing.ownedShopItems.length > 0) {
+          const mergedOwned = Array.from(
+            new Set([...(normalized.ownedShopItems ?? []), ...existing.ownedShopItems]),
+          );
+          normalized.ownedShopItems = mergedOwned;
+        }
       }
 
       const serialized = JSON.stringify(normalized);
@@ -482,7 +548,7 @@ export const saveService = {
 
       // Mantener respaldo automático en cuanto haya progreso del jugador
       if (!isFreshUninitializedSave(normalized)) {
-        localStorage.setItem(getBackupSaveKey(accountId), serialized);
+        localStorage.setItem(backupKey, serialized);
       }
 
       if (normalized.cityLayouts) {

@@ -567,6 +567,16 @@ export class BakerySimulation {
     if (this.level < STAFF_SECURITY_UNLOCK_LEVEL) {
       this.activeThief = null;
     }
+
+    // Ampliación de espacio progresiva según el nivel de panadería alcanzado
+    const minExpansionForLevel = Math.min(
+      MAX_EXPANSION_LEVEL,
+      Math.max(0, (this.level - 1) * 2),
+    );
+    if (this.expansionLevel < minExpansionForLevel) {
+      this.expansionLevel = minExpansionForLevel;
+      this.syncUnlockedCoreObjects();
+    }
   }
 
   private isMissionEligibleForCurrentLevel(mission: MissionItem): boolean {
@@ -2604,6 +2614,11 @@ export class BakerySimulation {
     const REMOVED_ITEM_REFUNDS: Record<string, number> = {
       objCopperBarStool: 205,
       objVelvetBarStool: 230,
+      objPaddedChair: 130,
+      objWroughtIronChair: 145,
+      objTuftedBench: 300,
+      objTastingBar: 780,
+      objBoutiqueCheckoutDesk: 1560,
       objMenuStandPodium: 860,
       ornBrassTableLamp: 270,
       ornVintagePendulumClock: 245,
@@ -3252,13 +3267,18 @@ export class BakerySimulation {
     if (this.expansionLevel >= MAX_EXPANSION_LEVEL) return false;
     const stage = EXPANSION_STAGES[this.expansionLevel];
     if (!stage || this.money < stage.costMoney) {
-      this.setNotice(`Requiere $${stage?.costMoney ?? 0} para ampliar`);
+      this.setNotice(`Requiere $${stage?.costMoney ?? 0} para ampliar el local`);
       return false;
     }
     this.money -= stage.costMoney;
     this.expansionLevel++;
     this.syncUnlockedCoreObjects();
-    this.setNotice(`¡Local ampliado! Nivel ${this.expansionLevel}`);
+    const curMetrics = getBakeryExpansionMetrics(this.expansionLevel);
+    const cols = curMetrics.maxGx - curMetrics.minGx + 1;
+    const rows = curMetrics.maxGz - curMetrics.minGz + 1;
+    this.setNotice(
+      `¡Local ampliado a Etapa ${this.expansionLevel}/${MAX_EXPANSION_LEVEL}! Salón de ${cols}×${rows} celdas.`,
+    );
     return true;
   }
 
@@ -5139,7 +5159,7 @@ export class BakerySimulation {
       this.xp = 0;
       this.syncLevelUnlocks();
       this.setNotice(
-        `¡DUELO GANADO! Ascendiste al Nivel ${this.level} (+$${challenge.rewardMoney}).`,
+        `¡DUELO GANADO! Ascendiste al Nivel ${this.level} (+$${challenge.rewardMoney}) y se amplió el espacio del local.`,
       );
     } else {
       // Duelo Final de Nivel 6 ganado: conquista la ciudad y habilita mudanza opcional
@@ -5152,6 +5172,10 @@ export class BakerySimulation {
         `¡CIUDAD CONQUISTADA! +$${challenge.rewardMoney} · Ya puedes mudarte a una nueva ciudad cuando quieras.`,
       );
     }
+
+    this.sanitizeStorageConsistency();
+    this.saveCurrentCityState();
+    this.placementVersion++;
 
     return {
       fromCountryCode: fromCode,
@@ -5166,6 +5190,8 @@ export class BakerySimulation {
   }
 
   completeLevelDuelLoss(): void {
+    this.sanitizeStorageConsistency();
+    this.saveCurrentCityState();
     this.setNotice('¡Duelo perdido! Tu dinero y panadería siguen intactos; reintenta cuando quieras.');
   }
 

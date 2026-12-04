@@ -15,6 +15,7 @@ import {
   Coffee,
   Lock,
   MapPin,
+  Maximize2,
   Minus,
   Paintbrush,
   Play,
@@ -81,6 +82,9 @@ import {
   MAX_MOVABLE_ITEM_LEVEL,
   MovableObjectId,
   PricingTier,
+  EXPANSION_STAGES,
+  getBakeryExpansionMetrics,
+  MAX_EXPANSION_LEVEL,
   ProductId,
   PRODUCTS_CATALOG,
   PROMOTER_SKINS_CATALOG,
@@ -111,6 +115,7 @@ interface ManagementDockProps {
   onWatchAd: (adType: AdRewardType) => void;
   onOpenCoinShop: () => void;
   onOpenDesign: () => void;
+  onBuyExpansion?: () => void;
   getNextUpgradeCost: (upgradeId: UpgradeId) => number | null;
   operatingCostPerCycle: number;
   onHireStaff: (role: StaffRole) => void;
@@ -148,6 +153,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
   onWatchAd,
   onOpenCoinShop,
   onOpenDesign,
+  onBuyExpansion,
   getNextUpgradeCost,
   operatingCostPerCycle,
   onHireStaff,
@@ -849,7 +855,91 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
           )}
 
           {activeTab === 'upgrades' && (
-            <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 sm:gap-1.5 lg:grid-cols-4">
+            <div className="space-y-1.5">
+              {(() => {
+                const curStage = Math.max(0, Math.min(MAX_EXPANSION_LEVEL, snapshot.expansionLevel));
+                const nextStageCfg = curStage < MAX_EXPANSION_LEVEL ? EXPANSION_STAGES[curStage] : null;
+                const curMetrics = getBakeryExpansionMetrics(curStage);
+                const curCols = curMetrics.maxGx - curMetrics.minGx + 1;
+                const curRows = curMetrics.maxGz - curMetrics.minGz + 1;
+                const curCells = curCols * curRows;
+                const nextMetrics = nextStageCfg ? getBakeryExpansionMetrics(curStage + 1) : null;
+                const nextCols = nextMetrics ? nextMetrics.maxGx - nextMetrics.minGx + 1 : curCols;
+                const nextRows = nextMetrics ? nextMetrics.maxGz - nextMetrics.minGz + 1 : curRows;
+                const nextCells = nextMetrics ? nextCols * nextRows : curCells;
+                const addedCells = nextCells - curCells;
+                const isMax = curStage >= MAX_EXPANSION_LEVEL;
+                const canAfford = nextStageCfg !== null && snapshot.money >= nextStageCfg.costMoney;
+
+                return (
+                  <div className="flex flex-col gap-1 rounded-xl border border-[#0d9488]/40 bg-gradient-to-r from-[#f0fdfa] via-[#fffbf5] to-[#f0fdf4] p-1.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:p-2">
+                    <div className="flex items-center gap-2">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#14b8a6] to-[#047857] text-white shadow-2xs sm:h-9 sm:w-9">
+                        <Maximize2 className="h-4 w-4 sm:h-5 sm:w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-extrabold text-[#134e4a] sm:text-[11.5px]">
+                            {lang === 'en' ? 'Bakery Space Expansion' : 'Ampliación Progresiva del Local'}
+                          </span>
+                          <span className="font-mono-tabular inline-flex items-center gap-1 rounded-full bg-[#ccfbf1] px-1.5 py-0.2 text-[8.5px] font-extrabold text-[#0f766e] ring-1 ring-[#14b8a6]/30 sm:px-2 sm:text-[9.5px]">
+                            {lang === 'en' ? `Stage ${curStage}/${MAX_EXPANSION_LEVEL}` : `Etapa ${curStage}/${MAX_EXPANSION_LEVEL}`}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[9.5px] leading-snug text-[#4d3625] sm:text-[10px]">
+                          {isMax
+                            ? (lang === 'en'
+                                ? 'Maximum floor space unlocked! Full capacity for ovens, seating, and displays.'
+                                : '¡Espacio máximo de salón desbloqueado! Capacidad total para hornos, vitrinas y mesas.')
+                            : nextStageCfg
+                              ? (lang === 'en'
+                                  ? `${nextStageCfg.descEn} (${curCols}×${curRows} → ${nextCols}×${nextRows} tiles · +${addedCells} slots).`
+                                  : `${nextStageCfg.descEs} (${curCols}×${curRows} → ${nextCols}×${nextRows} celdas · +${addedCells} casillas útiles).`)
+                              : ''}
+                        </p>
+                        <span className="text-[8.5px] font-semibold text-[#0d9488] sm:text-[9px]">
+                          {lang === 'en'
+                            ? `Grows with Bakery Level (Current: Lv. ${snapshot.level}) or expand now.`
+                            : `Crece con tu Nivel de Panadería (Actual: Nv. ${snapshot.level}) o amplía de inmediato.`}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-center">
+                      <button
+                        type="button"
+                        onClick={onOpenDesign}
+                        className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#0d9488]/30 bg-white px-2 py-0.5 text-[9.5px] font-bold text-[#0f766e] hover:bg-[#f0fdfa] sm:py-1 sm:text-[10px]"
+                        title={lang === 'en' ? 'View architecture & terraces' : 'Ver arquitectura y terrazas'}
+                      >
+                        <Paintbrush className="h-3 w-3" />
+                        <span>{t.designBtn}</span>
+                      </button>
+
+                      {!isMax && nextStageCfg ? (
+                        <button
+                          type="button"
+                          onClick={onBuyExpansion}
+                          disabled={!canAfford}
+                          className="font-mono-tabular flex cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#10b981] to-[#047857] px-2.5 py-0.5 text-[10px] font-extrabold text-white shadow-2xs hover:from-[#1cd193] hover:to-[#058a64] disabled:cursor-not-allowed disabled:opacity-40 sm:px-3 sm:py-1 sm:text-[11px]"
+                        >
+                          <Sparkles className="h-3 w-3 text-[#fef08a] sm:h-3.5 sm:w-3.5" />
+                          <span>
+                            {lang === 'en' ? 'Expand' : 'Ampliar'} · ${nextStageCfg.costMoney}
+                          </span>
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-[#d1fae5] px-2 py-0.5 text-[9.5px] font-extrabold text-[#065f46] sm:px-2.5 sm:py-1 sm:text-[10px]">
+                          <Check className="h-3 w-3 text-[#059669] sm:h-3.5 sm:w-3.5" />
+                          <span>{lang === 'en' ? 'Max Space' : 'Espacio Máximo'}</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 sm:gap-1.5 lg:grid-cols-4">
               {UPGRADES_CATALOG.slice(pageStart, pageStart + ITEMS_PER_PAGE).map((u) => {
                 const uText = getUpgradeText(u.id, lang);
                 const lv = snapshot.upgrades[u.id];
@@ -949,6 +1039,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   </div>
                 );
               })}
+              </div>
             </div>
           )}
 

@@ -321,11 +321,8 @@ export const PARKING_COST = 1550;
 
 export const SEATING_SHOP_ITEM_IDS: ReadonlyArray<ShopItemId> = [
   'objCafeTable',
-  'objPaddedChair',
-  'objWroughtIronChair',
   'objOakBistroTable',
   'objRoundCafeTable',
-  'objTuftedBench',
   'objCornerBench',
   'objCushionedBooth',
 ];
@@ -1060,9 +1057,7 @@ export const TABLE_SURFACE_BASE_IDS: ReadonlySet<MovableObjectId> = new Set<Mova
   'objOakBistroTable',
   'objRoundCafeTable',
   'objCushionedBooth',
-  'objTastingBar',
   'objPackagingStation',
-  'objBoutiqueCheckoutDesk',
   'objPastryDisplayIsland',
 ]);
 
@@ -1079,10 +1074,7 @@ export function getTableSurfaceHeight(tableId: MovableObjectId): number {
   const baseId = getBaseMovableId(tableId);
   switch (baseId) {
     case 'station_register':
-    case 'objBoutiqueCheckoutDesk':
       return 0.9;
-    case 'objTastingBar':
-      return 0.96;
     case 'objPastryDisplayIsland':
       return 0.86;
     case 'objPackagingStation':
@@ -1193,10 +1185,7 @@ export function getShopItemMaxQuantity(id: ShopItemId): number {
   }
   if (
     baseId === 'objCafeTable' ||
-    baseId === 'objPaddedChair' ||
-    baseId === 'objWroughtIronChair' ||
     baseId === 'objRoundCafeTable' ||
-    baseId === 'objTuftedBench' ||
     baseId === 'objCornerBench' ||
     baseId === 'objCushionedBooth'
   ) {
@@ -1211,9 +1200,7 @@ export function getShopItemMaxQuantity(id: ShopItemId): number {
     return 8;
   }
   if (
-    baseId === 'objTastingBar' ||
     baseId === 'objPackagingStation' ||
-    baseId === 'objBoutiqueCheckoutDesk' ||
     baseId === 'objPastryDisplayIsland'
   ) {
     return 4;
@@ -1622,19 +1609,13 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
     id === 'station_table_1' ||
     id === 'station_table_2' ||
     id === 'objCafeTable' ||
-    id === 'objPaddedChair' ||
-    id === 'objWroughtIronChair' ||
     id === 'objOakBistroTable' ||
     id === 'objRoundCafeTable' ||
-    id === 'objRusticWoodenTable' ||
-    id === 'objTuftedBench' ||
     id === 'objCornerBench' ||
     id === 'objCushionedBooth' ||
     id === 'ornamentDeluxePlanters' ||
     id === 'ornLavenderPlanterBox' ||
     id === 'ornAromaticFlowerPlanter' ||
-    id === 'ornVintageWallClock' ||
-    id === 'ornVintagePendulumClock' ||
     id === 'machChilledJuiceDispenser'
   ) {
     return {
@@ -1649,15 +1630,10 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
   }
   if (
     id === 'decorBrassLamp' ||
-    id === 'objCopperBarStool' ||
-    id === 'objVelvetBarStool' ||
     id === 'objCutleryCondimentBar' ||
     id === 'ornamentBunting' ||
-    id === 'ornamentWallLanterns' ||
-    id === 'ornBrassTableLamp' ||
     id === 'ornWarmPendantLamp' ||
     id === 'ornArtisanPaintingFrame' ||
-    id === 'ornFramedPastryArt' ||
     id === 'ornCeramicCookieJars' ||
     id === 'ornChocolateFountain' ||
     id === 'machEspressoBarista'
@@ -1677,7 +1653,6 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
     id === 'station_plant_b' ||
     id === 'station_plant_c' ||
     id === 'decorGoldenMonument' ||
-    id === 'objMenuStandPodium' ||
     id === 'objWickerBreadShelf' ||
     id === 'ornamentChalkEasel' ||
     id === 'ornTerracottaOlivePot' ||
@@ -1685,8 +1660,6 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
     id === 'ornMiniGarlandStand' ||
     id === 'ornGoldenWheatSheaf' ||
     id === 'ornRoseVasePedestal' ||
-    id === 'ornNeonCroissantSign' ||
-    id === 'ornWoodenBakerySign' ||
     id === 'ornMenuChalkboard' ||
     id === 'ornParisianStreetLamp' ||
     id === 'ornMasterTrophyCase' ||
@@ -2990,30 +2963,6 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
     bonusBadgeEn: '+2 Patience pts',
   },
   {
-    id: 'objPaddedChair',
-    category: 'tool',
-    name: 'Silla Acolchada Artesanal',
-    description: 'Asiento cómodo de roble y tela: +0.4s de paciencia para los clientes.',
-    costMoney: 130,
-    requiredLevel: 1,
-    has3DModel: true,
-    isSeating: true,
-    bonusBadgeEs: '🪑 Asiento · +0.4s Paciencia',
-    bonusBadgeEn: '🪑 Seat · +0.4s Patience',
-  },
-  {
-    id: 'objWroughtIronChair',
-    category: 'tool',
-    name: 'Silla de Hierro Forjado',
-    description: 'Silla bistró con cojín crema para salón o terraza: +0.5s paciencia y +2% propina.',
-    costMoney: 145,
-    requiredLevel: 1,
-    has3DModel: true,
-    isSeating: true,
-    bonusBadgeEs: '🪑 Asiento · +0.5s Paciencia · +2% Propina',
-    bonusBadgeEn: '🪑 Seat · +0.5s Patience · +2% Tips',
-  },
-  {
     id: 'objOakBistroTable',
     category: 'tool',
     name: 'Mesa Bistró de Roble',
@@ -3036,18 +2985,6 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
     isSeating: true,
     bonusBadgeEs: '🪑 Mesa 2 Asientos · +0.5s Paciencia · +2% Pop.',
     bonusBadgeEn: '🪑 2-Seat Table · +0.5s Patience · +2% Pop.',
-  },
-  {
-    id: 'objTuftedBench',
-    category: 'tool',
-    name: 'Banco Tapizado de Espera',
-    description: 'Banco acolchado para esperar o degustar: +0.8s de paciencia en clientes.',
-    costMoney: 300,
-    requiredLevel: 1,
-    has3DModel: true,
-    isSeating: true,
-    bonusBadgeEs: '🪑 Banca 2 Asientos · +0.8s Paciencia',
-    bonusBadgeEn: '🪑 2-Seat Bench · +0.8s Patience',
   },
   {
     id: 'objTrayOrganizer',
@@ -3140,17 +3077,6 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
     bonusBadgeEn: '+4% Table Tips',
   },
   {
-    id: 'objTastingBar',
-    category: 'tool',
-    name: 'Barra de Degustación',
-    description: 'Barra alta para probar piezas recién salidas: +3% valor en ventas.',
-    costMoney: 780,
-    requiredLevel: 2,
-    has3DModel: true,
-    bonusBadgeEs: '+3% Valor de Venta',
-    bonusBadgeEn: '+3% Sale Value',
-  },
-  {
     id: 'objWickerBreadShelf',
     category: 'tool',
     name: 'Estante de Pan con Cestas',
@@ -3215,17 +3141,6 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
     has3DModel: true,
     bonusBadgeEs: '+4% Velocidad de Cobro',
     bonusBadgeEn: '+4% Checkout Speed',
-  },
-  {
-    id: 'objBoutiqueCheckoutDesk',
-    category: 'tool',
-    name: 'Mostrador Boutique de Caja',
-    description: 'Mueble elegante de cobro adicional: +5% valor de venta y +3% propinas.',
-    costMoney: 1560,
-    requiredLevel: 3,
-    has3DModel: true,
-    bonusBadgeEs: '+5% Valor Venta · +3% Propinas',
-    bonusBadgeEn: '+5% Sale Value · +3% Tips',
   },
 
   // Adornos 3D (ordenados por impacto visual/bono y nivel, precios únicos)
