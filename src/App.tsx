@@ -3840,7 +3840,7 @@ function AppContent() {
 
           {/* Barra compacta de Modo Edición en espera de seleccionar/arrastrar cualquier objeto */}
           {phase === 'playing' && editMode && !placementDraft && (
-            <div className="pointer-events-none fixed inset-x-0 bottom-11 z-20 flex justify-center px-2">
+            <div className="pointer-events-none fixed inset-x-0 bottom-20 z-20 flex justify-center px-2">
               <div className="pointer-events-auto flex max-w-3xl flex-col gap-1 rounded-xl border-2 border-[#2dd4bf] bg-[#134e4a] px-2.5 py-1.5 text-[#f0fdfa] shadow-2xl">
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <div className="flex flex-col">
@@ -3853,6 +3853,22 @@ function AppContent() {
                     </div>
                     <p className="text-[10.5px] text-[#ccfbf1]">{text.placement.editModeIdleHint}</p>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sim = simRef.current;
+                      if (sim) {
+                        sim.storeAllPlacedObjectsToWarehouse();
+                        setSnapshot(sim.getSnapshot());
+                      }
+                    }}
+                    className="flex cursor-pointer items-center gap-1 rounded-xl border border-[#f59e0b]/60 bg-[#d97706] px-2.5 py-1.5 text-xs font-extrabold text-white transition-colors hover:bg-[#b45309] shadow-xs"
+                    title={lang === 'es' ? 'Guardar todos los objetos colocados en el Almacén' : 'Save all placed objects to Warehouse'}
+                  >
+                    <Archive className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{lang === 'es' ? 'Guardar todo en el almacén' : 'Save all to Warehouse'}</span>
+                  </button>
 
                   {/* Presets rápidos de distribución (Diseño 1, 2, 3) */}
                   <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#5eead4]/35 bg-[#0f3f3c] px-2 py-1">

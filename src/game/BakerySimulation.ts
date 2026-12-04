@@ -2672,6 +2672,30 @@ export class BakerySimulation {
     return true;
   }
 
+  storeAllPlacedObjectsToWarehouse(): number {
+    const placedIds = Array.from(this.placedObjects.keys());
+    let count = 0;
+    for (const id of placedIds) {
+      if (this.storeMovableObject(id)) {
+        count++;
+      }
+    }
+    if (count > 0) {
+      this.setNotice(
+        this.currentCountryCode === 'en'
+          ? `Successfully stored ${count} items in Warehouse!`
+          : `¡${count} objetos guardados en el Almacén con éxito!`,
+      );
+    } else {
+      this.setNotice(
+        this.currentCountryCode === 'en'
+          ? 'No placed items to store.'
+          : 'No hay objetos colocados para guardar en el Almacén.',
+      );
+    }
+    return count;
+  }
+
   placeStoredMovableObject(objectId: MovableObjectId): boolean {
     const inShopIdx = this.storedShopItems.indexOf(objectId as ShopItemId);
     const inCoreIdx = this.storedMovableObjects.indexOf(objectId);
