@@ -14,6 +14,7 @@ export type ExtraShopItemId = Exclude<
   ShopItemId,
   | 'machArtisanOven'
   | 'machArtisanDisplay'
+  | 'objCafeTable'
   | 'toolPrecisionScale'
   | 'toolThermalPeels'
   | 'toolArtisanMolds'

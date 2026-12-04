@@ -2645,7 +2645,7 @@ function AppContent() {
             cashCounterRef={cashCounterRef}
             cashHighlight={cashHighlight}
             dailyStreakCanClaim={dailyStreakStatus.canClaimToday}
-            onOpenShop={() => openShopOnTab('paypal')}
+            onOpenShop={() => openShopOnTab('vip')}
             onOpenDuelChallenge={() => {
               setShopOpen(false);
               setDesignOpen(false);
@@ -2754,7 +2754,7 @@ function AppContent() {
               setPlacementDraft(null);
               setStatsOpen(true);
             }}
-            onOpenShop={() => openShopOnTab('tools')}
+            onOpenShop={() => openShopOnTab('seating')}
             onOpenDesign={handleOpenDesign}
             onOpenStudio={handleOpenStudio}
             onOpenRewards={handleOpenRewards}
@@ -2795,7 +2795,7 @@ function AppContent() {
             onBuyUpgrade={handleBuyUpgrade}
             onClaimAchievement={handleClaimAchievement}
             onWatchAd={handleOpenAd}
-            onOpenCoinShop={() => openShopOnTab('coins')}
+            onOpenCoinShop={() => openShopOnTab('machines')}
             onOpenDesign={handleOpenDesign}
             onCleanBakery={handleCleanBakery}
             onSelectOrBuyPromoterSkin={handleSelectOrBuyPromoterSkin}
@@ -3904,10 +3904,6 @@ function AppContent() {
           {shopOpen && (
             <GoldenShopModal
               snapshot={snapshot}
-              user={user}
-              referralBonusTickets={activeReferralLedger?.totalBonusTicketsEarned ?? 0}
-              referralPendingFraction={activeReferralLedger?.pendingTicketFraction ?? 0}
-              payoutHistory={payoutHistory}
               initialTab={shopInitialTab}
               onClose={() => setShopOpen(false)}
               onRedeem={handleRedeemReward}
@@ -3916,8 +3912,7 @@ function AppContent() {
               onStoreItem={handleStoreShopItem}
               onPlaceStoredItem={handlePlaceStoredShopItem}
               onUpgradeItem={handleUpgradeMovableObject}
-              onCreditCoinPack={handleCreditCoinPack}
-              onRequestPayPalPayout={handleRequestPayPalPayout}
+              onSelectFloorStyle={handleSelectFloorStyle}
               onWatchAd={handleOpenAd}
             />
           )}
@@ -3949,7 +3944,7 @@ function AppContent() {
               shareBonusClaimed={shareBonusClaimed}
               onClaimShareBonus={handleClaimShareBonus}
               onWatchAd={handleOpenAd}
-              onOpenPayPalExchange={() => openShopOnTab('paypal')}
+              onOpenPayPalExchange={() => openShopOnTab('vip')}
               onClose={() => setRewardsOpen(false)}
             />
           )}
@@ -4830,7 +4825,7 @@ function AppContent() {
                     onClick={() => {
                       setConfirmReset(false);
                       setPhase('playing');
-                      openShopOnTab('paypal');
+                      openShopOnTab('vip');
                     }}
                     className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-b from-[#2563eb] to-[#1d4ed8] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition-colors hover:from-[#3b82f6] hover:to-[#1e40af]"
                   >

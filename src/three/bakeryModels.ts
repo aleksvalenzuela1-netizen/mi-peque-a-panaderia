@@ -1542,9 +1542,13 @@ export function buildBakeryWorld(
 
     tableGroup.add(legBase, pole, top, topRim, cup, vase, vaseFlower, chairSeat, chairBack, chairLeg);
     tagStation(tableGroup, 'seating', clickTargets);
-    const tableMovableId: MovableObjectId =
-      idx === 0 ? 'station_table_0' : idx === 1 ? 'station_table_1' : 'station_table_2';
-    tagMovable(tableGroup, tableMovableId, movableClickTargets);
+    if (idx === 0) {
+      tagShopItem(tableGroup, 'objCafeTable', shopItemClickTargets);
+      tagMovable(tableGroup, 'objCafeTable', movableClickTargets);
+    } else {
+      const tableMovableId: MovableObjectId = idx === 1 ? 'station_table_1' : 'station_table_2';
+      tagMovable(tableGroup, tableMovableId, movableClickTargets);
+    }
     tableGroups.push(tableGroup);
     scene.add(tableGroup);
 
@@ -3726,6 +3730,7 @@ export function buildBakeryWorld(
   const shopItemGroups: Record<ShopItemId, THREE.Group> = {
     machArtisanOven: ovenGroups[0],
     machArtisanDisplay: displayGroups[0],
+    objCafeTable: tableGroups[0],
     toolPrecisionScale,
     toolThermalPeels,
     toolFlourSieve,
@@ -3749,6 +3754,8 @@ export function buildBakeryWorld(
   legacyOvenAlias.visible = false;
   const legacyDisplayAlias = new THREE.Group();
   legacyDisplayAlias.visible = false;
+  const legacyTableAlias = new THREE.Group();
+  legacyTableAlias.visible = false;
 
   const movableGroups: Record<MovableObjectId, THREE.Group> = {
     station_oven_0: legacyOvenAlias,
@@ -3757,7 +3764,7 @@ export function buildBakeryWorld(
     station_display_1: displayGroups[1],
     station_register: counter,
     station_flour: rack,
-    station_table_0: tableGroups[0],
+    station_table_0: legacyTableAlias,
     station_table_1: tableGroups[1],
     station_table_2: tableGroups[2],
     station_plant_a: indoorPlantA,

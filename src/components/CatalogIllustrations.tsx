@@ -33,6 +33,28 @@ export const ShopItemIllustration: React.FC<ShopIllustrationProps> = ({
   const id = String(itemId);
 
   // 1) MESAS Y ASIENTOS
+  if (id === 'objCafeTable' || id.startsWith('station_table_')) {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
+        {/* Silla lateral de roble */}
+        <path d="M9 17V36M9 27H16.5V36" stroke="#92400E" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        <ellipse cx="13" cy="26.5" rx="4.2" ry="1.6" fill="#D97706" stroke="#78350F" strokeWidth="1.1" />
+        {/* Pedestal de hierro y base */}
+        <rect x="24.8" y="23" width="2.4" height="13" fill="#44403C" />
+        <ellipse cx="26" cy="36.5" rx="6.2" ry="2" fill="#292524" />
+        {/* Cubierta de mármol con aro de latón */}
+        <ellipse cx="26" cy="21.5" rx="11.5" ry="4.2" fill="#F59E0B" stroke="#B45309" strokeWidth="1.2" />
+        <ellipse cx="26" cy="20.8" rx="10.2" ry="3.4" fill="#FFFBEB" stroke="#E7E5E4" strokeWidth="1" />
+        {/* Florero menta con flor coral y taza de café */}
+        <rect x="21.5" y="15.5" width="3.2" height="4.8" rx="1.2" fill="#2DD4BF" stroke="#0F766E" strokeWidth="1" />
+        <circle cx="23.1" cy="14.2" r="2.2" fill="#FB7185" />
+        <rect x="27.5" y="17.2" width="3.8" height="3.2" rx="0.9" fill="#FFFFFF" stroke="#78350F" strokeWidth="1.1" />
+        <path d="M31.3 18H32.3C33 18 33 19.8 32.3 19.8H31.3" stroke="#78350F" strokeWidth="1.1" />
+      </svg>
+    );
+  }
+
   if (isSeating || id.startsWith('obj') && (id.includes('Table') || id.includes('Chair') || id.includes('Bench') || id.includes('Booth') || id.includes('Stool') || id.includes('Sofa') || id.includes('Terrace'))) {
     const isBoothOrSofa = id.includes('Booth') || id.includes('Sofa') || id.includes('Bench');
     const isTerrace = id.includes('Terrace') || id.includes('Parasol');

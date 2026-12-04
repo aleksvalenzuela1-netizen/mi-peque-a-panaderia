@@ -313,6 +313,7 @@ export const PATIO_COSTS: Record<PatioSide, number> = {
 export const PARKING_COST = 1550;
 
 export const SEATING_SHOP_ITEM_IDS: ReadonlyArray<ShopItemId> = [
+  'objCafeTable',
   'objPaddedChair',
   'objWroughtIronChair',
   'objOakBistroTable',
@@ -536,6 +537,7 @@ export type ShopItemId =
   | 'toolThermalPeels'
   | 'toolArtisanMolds'
   | 'toolFlourSieve'
+  | 'objCafeTable'
   | 'objOakBistroTable'
   | 'objRoundCafeTable'
   | 'objRusticWoodenTable'
@@ -985,6 +987,7 @@ export const TABLE_SURFACE_BASE_IDS: ReadonlySet<MovableObjectId> = new Set<Mova
   'station_table_1',
   'station_table_2',
   'station_register',
+  'objCafeTable',
   'objOakBistroTable',
   'objRoundCafeTable',
   'objRusticWoodenTable',
@@ -1022,6 +1025,7 @@ export function getTableSurfaceHeight(tableId: MovableObjectId): number {
     case 'station_table_0':
     case 'station_table_1':
     case 'station_table_2':
+    case 'objCafeTable':
     case 'objOakBistroTable':
     case 'objRoundCafeTable':
     case 'objRusticWoodenTable':
@@ -1080,6 +1084,7 @@ export function getShopItemMaxQuantity(id: ShopItemId): number {
     return ARTISAN_DISPLAY_MAX_QUANTITY;
   }
   if (
+    baseId === 'objCafeTable' ||
     baseId === 'objPaddedChair' ||
     baseId === 'objWroughtIronChair' ||
     baseId === 'objCopperBarStool' ||
@@ -1282,17 +1287,17 @@ export const DEFAULT_CORE_PLACEMENTS: Record<CoreMovableId, PlacedItemTransform>
   decorGoldenMonument: { gx: 1, gz: -3, rotSteps: 0 },
 };
 
-/** Solo las estaciones esenciales del arranque limpio (Horno y Vitrina unificados se colocan como machArtisanOven / machArtisanDisplay) */
+/** Solo las estaciones esenciales del arranque limpio (Horno, Vitrina y Mesa de Café unificados se colocan como machArtisanOven / machArtisanDisplay / objCafeTable) */
 export const INITIAL_CORE_PLACEMENTS: Partial<Record<CoreMovableId, PlacedItemTransform>> = {
   station_register: DEFAULT_CORE_PLACEMENTS.station_register,
   station_flour: DEFAULT_CORE_PLACEMENTS.station_flour,
-  station_table_0: DEFAULT_CORE_PLACEMENTS.station_table_0,
   station_plant_a: DEFAULT_CORE_PLACEMENTS.station_plant_a,
 };
 
 export const DEFAULT_SHOP_ITEM_PLACEMENTS: Record<ShopItemId, PlacedItemTransform> = {
   machArtisanOven: { gx: -4, gz: -3, rotSteps: 0 },
   machArtisanDisplay: { gx: -3, gz: 1, rotSteps: 0 },
+  objCafeTable: { gx: 4, gz: 3, rotSteps: 0 },
   toolPrecisionScale: { gx: -3, gz: -1, rotSteps: 0 },
   toolThermalPeels: { gx: -2, gz: -2, rotSteps: 0 },
   toolFlourSieve: { gx: -3, gz: -2, rotSteps: 0 },
@@ -1512,6 +1517,7 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
     id === 'station_table_0' ||
     id === 'station_table_1' ||
     id === 'station_table_2' ||
+    id === 'objCafeTable' ||
     id === 'objPaddedChair' ||
     id === 'objWroughtIronChair' ||
     id === 'objOakBistroTable' ||
@@ -2837,6 +2843,18 @@ export const UPGRADES_CATALOG: UpgradeConfig[] = [
 
 export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
   // Objetos útiles y mobiliario funcional (ordenados por utilidad y nivel, precios únicos)
+  {
+    id: 'objCafeTable',
+    category: 'tool',
+    name: 'Mesa de Café',
+    description: 'Mesa clásica de café con silla y florero para clientes del salón: +2 pts Paciencia.',
+    costMoney: 140,
+    requiredLevel: 1,
+    has3DModel: true,
+    isSeating: true,
+    bonusBadgeEs: '+2 pts Paciencia',
+    bonusBadgeEn: '+2 Patience pts',
+  },
   {
     id: 'objPaddedChair',
     category: 'tool',

@@ -707,6 +707,9 @@ export class BakerySimulation {
     migrateLegacy('station_oven_1', 'machArtisanOven__2' as ShopItemId);
     migrateLegacy('station_display_0', 'machArtisanDisplay');
     migrateLegacy('station_display_1', 'machArtisanDisplay__2' as ShopItemId);
+    migrateLegacy('station_table_0', 'objCafeTable');
+    migrateLegacy('station_table_1', 'objCafeTable__2' as ShopItemId);
+    migrateLegacy('station_table_2', 'objCafeTable__3' as ShopItemId);
 
     // Garantizar al menos 1 Horno Artesanal inicial
     if (this.getOwnedArtisanOvenIds().length === 0) {
@@ -747,6 +750,38 @@ export class BakerySimulation {
         parentTableId: null,
       });
     }
+
+    // Garantizar al menos 1 Mesa de Café inicial en el salón (o en bodega si el jugador la guardó)
+    const ownedCafeTables = getShopItemAllInstanceIds('objCafeTable').filter((id) =>
+      this.ownedShopItems.has(id),
+    );
+    if (ownedCafeTables.length === 0) {
+      this.ownedShopItems.add('objCafeTable');
+      const tf =
+        this.findAvailablePlacementForObject('objCafeTable') ??
+        DEFAULT_SHOP_ITEM_PLACEMENTS.objCafeTable;
+      this.placedObjects.set('objCafeTable', {
+        ...tf,
+        itemId: 'objCafeTable',
+        instanceId: 'objCafeTable',
+        parentTableId: null,
+      });
+    } else if (
+      !ownedCafeTables.some(
+        (id) => this.placedObjects.has(id) || this.storedShopItems.includes(id),
+      )
+    ) {
+      const firstTable = ownedCafeTables[0] ?? 'objCafeTable';
+      const tf =
+        this.findAvailablePlacementForObject(firstTable) ??
+        DEFAULT_SHOP_ITEM_PLACEMENTS.objCafeTable;
+      this.placedObjects.set(firstTable, {
+        ...tf,
+        itemId: firstTable,
+        instanceId: firstTable,
+        parentTableId: null,
+      });
+    }
   }
 
   getOwnedArtisanOvenIds(): ShopItemId[] {
@@ -781,9 +816,26 @@ export class BakerySimulation {
       }
     }
 
+    // Desbloquear Mesas de Café adicionales si la mejora cafeSeating está activa
+    const extraCafeTables: Array<{ id: ShopItemId; unlocked: boolean }> = [
+      { id: 'objCafeTable__2' as ShopItemId, unlocked: (this.upgrades.cafeSeating ?? 0) >= 1 },
+      { id: 'objCafeTable__3' as ShopItemId, unlocked: (this.upgrades.cafeSeating ?? 0) >= 2 },
+    ];
+    for (const entry of extraCafeTables) {
+      if (entry.unlocked && !this.ownedShopItems.has(entry.id)) {
+        this.ownedShopItems.add(entry.id);
+        if (!this.placedObjects.has(entry.id) && !this.storedShopItems.includes(entry.id)) {
+          const tf = this.findAvailablePlacementForObject(entry.id);
+          if (tf) {
+            this.setMovableObjectPlacement(entry.id, tf);
+          } else {
+            this.storedShopItems.push(entry.id);
+          }
+        }
+      }
+    }
+
     const conditionalCore: Array<{ id: CoreMovableId; unlocked: boolean }> = [
-      { id: 'station_table_1', unlocked: (this.upgrades.cafeSeating ?? 0) >= 1 },
-      { id: 'station_table_2', unlocked: (this.upgrades.cafeSeating ?? 0) >= 2 },
       { id: 'station_plant_b', unlocked: this.expansionLevel >= 1 },
       { id: 'station_plant_c', unlocked: this.expansionLevel >= 2 },
     ];
@@ -3695,6 +3747,7 @@ export class BakerySimulation {
       if (occupied.has(id)) continue;
       const base = getBaseMovableId(id);
       if (
+        base === 'objCafeTable' ||
         base === 'objOakBistroTable' ||
         base === 'objRoundCafeTable' ||
         base === 'objRusticWoodenTable' ||
