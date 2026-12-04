@@ -981,36 +981,35 @@ export function getBakeryExpansionMetrics(expansionLevel: number): BakeryExpansi
 }
 
 export function getPatioGridBounds(
-  expansionLevel: number,
+  _expansionLevel: number,
   side: PatioSide,
 ): PatioGridBounds {
-  const m = getBakeryExpansionMetrics(expansionLevel);
   if (side === 'left') {
-    const minGx = m.minGx - 6;
-    const maxGx = m.minGx - 3;
-    const gateGx = Math.round((minGx + maxGx) / 2);
+    const minGx = -11;
+    const maxGx = -8;
+    const gateGx = -10;
     return {
       side: 'left',
       minGx,
       maxGx,
-      minGz: m.minGz,
+      minGz: -3,
       maxGz: 3,
       gateGx,
-      gateX: -(8.5 + m.extraHalfW),
+      gateX: -8.5,
       gateZ: 4.5,
     };
   }
-  const minGx = m.maxGx + 3;
-  const maxGx = m.maxGx + 6;
-  const gateGx = Math.round((minGx + maxGx) / 2);
+  const minGx = 8;
+  const maxGx = 11;
+  const gateGx = 10;
   return {
     side: 'right',
     minGx,
     maxGx,
-    minGz: m.minGz,
+    minGz: -3,
     maxGz: 3,
     gateGx,
-    gateX: 8.5 + m.extraHalfW,
+    gateX: 8.5,
     gateZ: 4.5,
   };
 }
