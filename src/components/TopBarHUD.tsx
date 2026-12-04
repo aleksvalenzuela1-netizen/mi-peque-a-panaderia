@@ -309,6 +309,24 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             </span>
           </div>
         </div>
+
+        {/* Indicador discreto cuando el local está CERRADO */}
+        {!snapshot.isOpen && (
+          <>
+            <div className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
+            <div
+              className="flex min-h-[26px] shrink-0 items-center gap-1 rounded-md border border-[#ef4444]/65 bg-[#fee2e2] px-1.5 py-0.5 text-[9px] font-black text-[#991b1b] shadow-2xs whitespace-nowrap"
+              title={
+                lang === 'en'
+                  ? 'Bakery is CLOSED · No new guests or delivery orders until reopened'
+                  : 'Panadería CERRADA · Sin nuevos clientes ni pedidos de delivery hasta reabrir'
+              }
+            >
+              <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#dc2626] animate-pulse" />
+              <span>{lang === 'en' ? 'CLOSED' : 'CERRADA'}</span>
+            </div>
+          </>
+        )}
       </div>
 
       {/* FILA 2 (OPERACIÓN Y ACCESOS): Hornos, Harina, Vitrina, Racha, Ciudad/Sucursal, Nombre, Regalo, Crónicas, Guía */}

@@ -557,6 +557,7 @@ class BakerySoundEngine {
   // --- Efectos de sonido (SFX) ---
 
   private getSfxDestination(): { ctx: AudioContext; dest: AudioNode } | null {
+    if (this.externalMediaActive) return null;
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain || this.sfxVolume <= 0.001) return null;
     return { ctx, dest: this.sfxGain };
@@ -659,6 +660,64 @@ class BakerySoundEngine {
       osc.start(t);
       osc.stop(t + 0.3);
     });
+  }
+
+  /** Sonido suave y discreto de máquina expendedora al despachar snacks/refrescos (sin ruido molesto) */
+  public playVendingDispense() {
+    if (!this.canPlayThrottled('vendingDispense', 2600)) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    // 1. Breve toque suave de moneda/botón
+    const clickOsc = ctx.createOscillator();
+    const clickGain = ctx.createGain();
+    clickOsc.type = 'sine';
+    clickOsc.frequency.setValueAtTime(660, now);
+    clickOsc.frequency.exponentialRampToValueAtTime(880, now + 0.045);
+
+    clickGain.gain.setValueAtTime(0.0005, now);
+    clickGain.gain.linearRampToValueAtTime(0.038, now + 0.008);
+    clickGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.09);
+
+    clickOsc.connect(clickGain);
+    clickGain.connect(dest);
+    clickOsc.onended = () => {
+      try {
+        clickOsc.disconnect();
+        clickGain.disconnect();
+      } catch {
+        // Ignorar
+      }
+    };
+    clickOsc.start(now);
+    clickOsc.stop(now + 0.1);
+
+    // 2. Caída amortiguada y timbre discreto de entrega
+    const dropOsc = ctx.createOscillator();
+    const dropGain = ctx.createGain();
+    dropOsc.type = 'triangle';
+    const t2 = now + 0.075;
+    dropOsc.frequency.setValueAtTime(340, t2);
+    dropOsc.frequency.exponentialRampToValueAtTime(220, t2 + 0.075);
+
+    dropGain.gain.setValueAtTime(0.0005, t2);
+    dropGain.gain.linearRampToValueAtTime(0.032, t2 + 0.01);
+    dropGain.gain.exponentialRampToValueAtTime(0.0005, t2 + 0.11);
+
+    dropOsc.connect(dropGain);
+    dropGain.connect(dest);
+    dropOsc.onended = () => {
+      try {
+        dropOsc.disconnect();
+        dropGain.disconnect();
+      } catch {
+        // Ignorar
+      }
+    };
+    dropOsc.start(t2);
+    dropOsc.stop(t2 + 0.12);
   }
 
   /** Sonido suave al iniciar horneado o comprar harina */

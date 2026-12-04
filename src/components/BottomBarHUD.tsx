@@ -302,19 +302,30 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
         <button
           type="button"
           onClick={onToggleOpen}
-          className={`flex cursor-pointer items-center justify-center rounded p-1 text-white shadow-2xs transition-colors ${
+          className={`flex cursor-pointer items-center justify-center gap-1 rounded px-1.5 py-1 text-white shadow-2xs transition-colors whitespace-nowrap ${
             snapshot.isOpen
               ? 'bg-gradient-to-b from-[#16be7e] to-[#047857] hover:from-[#1ed08c] hover:to-[#058c65]'
-              : 'bg-gradient-to-b from-[#ff6b60] to-[#dc3d36] hover:from-[#ff7e74] hover:to-[#e54b44]'
+              : 'bg-gradient-to-b from-[#dc2626] to-[#991b1b] ring-1 ring-[#fca5a5]/80 hover:from-[#ef4444] hover:to-[#b91c1c]'
           }`}
-          title={snapshot.isOpen ? t.openTitle : t.closedTitle}
+          title={
+            snapshot.isOpen
+              ? t.openTitle
+              : lang === 'en'
+                ? 'Bakery closed · No new guests or delivery orders (click to open)'
+                : 'Panadería cerrada · Sin nuevos clientes ni delivery (clic para abrir)'
+          }
           aria-label={snapshot.isOpen ? t.openTitle : t.closedTitle}
         >
           {snapshot.isOpen ? (
-            <DoorOpen strokeWidth={2} className="h-3 w-3" />
+            <DoorOpen strokeWidth={2} className="h-3 w-3 shrink-0" />
           ) : (
-            <DoorClosed strokeWidth={2} className="h-3 w-3" />
+            <DoorClosed strokeWidth={2} className="h-3 w-3 shrink-0" />
           )}
+          <span className="text-[8.5px] font-black uppercase tracking-tight">
+            {snapshot.isOpen
+              ? (lang === 'en' ? 'Open' : 'Abierta')
+              : (lang === 'en' ? 'Closed' : 'Cerrada')}
+          </span>
         </button>
 
         <button

@@ -30,10 +30,13 @@ import {
   getObjectFootprintCells,
   getObjectWorldCenter,
   getPatioGridBounds,
+  getSidewalkGridBounds,
   getTableSurfaceHeight,
   getWallColorConfig,
   GraphicsSettings,
+  isDoorReservedCell,
   isShopItemId,
+  isSidewalkBlockedCell,
   isTabletopMovable,
   MovableObjectId,
   PlacementValidationReason,
@@ -1104,6 +1107,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         cachedGridValidity.clear();
         const zones: Array<{ minGx: number; maxGx: number; minGz: number; maxGz: number }> = [
           getBakeryExpansionMetrics(sim.expansionLevel),
+          getSidewalkGridBounds(sim.expansionLevel),
         ];
         if (sim.patioLeftUnlocked) zones.push(getPatioGridBounds(sim.expansionLevel, 'left'));
         if (sim.patioRightUnlocked) zones.push(getPatioGridBounds(sim.expansionLevel, 'right'));
@@ -1132,6 +1136,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       if (!clampNearest) return null;
       const zones: Array<{ minGx: number; maxGx: number; minGz: number; maxGz: number }> = [
         getBakeryExpansionMetrics(sim.expansionLevel),
+        getSidewalkGridBounds(sim.expansionLevel),
       ];
       if (sim.patioLeftUnlocked) zones.push(getPatioGridBounds(sim.expansionLevel, 'left'));
       if (sim.patioRightUnlocked) zones.push(getPatioGridBounds(sim.expansionLevel, 'right'));
@@ -2096,18 +2101,24 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           );
         }
 
-        const gridZones: Array<{ minGx: number; maxGx: number; minGz: number; maxGz: number }> = [
-          expMetrics,
+        const sidewalkBounds = getSidewalkGridBounds(sim.expansionLevel);
+        const gridZones: Array<{ minGx: number; maxGx: number; minGz: number; maxGz: number; tileY: number }> = [
+          { ...expMetrics, tileY: 0.085 },
+          { ...sidewalkBounds, tileY: 0.115 },
         ];
-        if (sim.patioLeftUnlocked) gridZones.push(getPatioGridBounds(sim.expansionLevel, 'left'));
-        if (sim.patioRightUnlocked) gridZones.push(getPatioGridBounds(sim.expansionLevel, 'right'));
+        if (sim.patioLeftUnlocked) {
+          gridZones.push({ ...getPatioGridBounds(sim.expansionLevel, 'left'), tileY: 0.085 });
+        }
+        if (sim.patioRightUnlocked) {
+          gridZones.push({ ...getPatioGridBounds(sim.expansionLevel, 'right'), tileY: 0.085 });
+        }
 
         let idx = 0;
         for (const zb of gridZones) {
           for (let gz = zb.minGz; gz <= zb.maxGz; gz++) {
             for (let gx = zb.minGx; gx <= zb.maxGx; gx++) {
               if (idx >= MAX_GRID_CELLS) break;
-              _gridDummy.position.set(gx, 0.085, gz);
+              _gridDummy.position.set(gx, zb.tileY, gz);
               _gridDummy.rotation.set(0, 0, 0);
               _gridDummy.scale.set(1, 1, 1);
               _gridDummy.updateMatrix();
@@ -2137,7 +2148,10 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
                   gridMesh.setColorAt(idx, _gridColorFree);
                 }
               } else {
-                const occupied = sim.isCellOccupied(gx, gz);
+                const occupied =
+                  sim.isCellOccupied(gx, gz) ||
+                  isDoorReservedCell(gx, gz) ||
+                  isSidewalkBlockedCell(gx, gz);
                 if (occupied) {
                   gridMesh.setColorAt(idx, _gridColorBlocked);
                 } else if (isHovered) {
@@ -2653,22 +2667,27 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
 
         const tf = isDraftItem ? activeDraft : sim.getMovablePlacement(id);
         const worldCenter = getObjectWorldCenter(id, tf);
-        let baseY =
-          isShopItemId(id) ||
-          id === 'station_plant_a' ||
-          id === 'station_plant_b' ||
-          id === 'station_plant_c' ||
-          id === 'decorBrassLamp' ||
-          id === 'decorGoldenMonument'
+        const placedZone = sim.getGridZone(tf.gx, tf.gz);
+        const isOnSidewalk = placedZone === 'sidewalk';
+        let baseY = isOnSidewalk
+          ? 0.105
+          : isShopItemId(id) ||
+              id === 'station_plant_a' ||
+              id === 'station_plant_b' ||
+              id === 'station_plant_c' ||
+              id === 'decorBrassLamp' ||
+              id === 'decorGoldenMonument'
             ? 0.07
             : 0.04;
         if (isTabletopMovable(id)) {
           const parentTableId =
             sim.findTableSurfaceAtCell(tf.gx, tf.gz, id) ?? tf.parentTableId ?? null;
-          const surfaceY = parentTableId
-            ? getTableSurfaceHeight(parentTableId)
-            : (tf.surfaceY ?? 0.78);
-          baseY = surfaceY + 0.01;
+          if (parentTableId) {
+            const surfaceY = getTableSurfaceHeight(parentTableId);
+            baseY = surfaceY + (isOnSidewalk ? 0.045 : 0.01);
+          } else if (tf.surfaceY && tf.surfaceY > 0.2) {
+            baseY = tf.surfaceY + (isOnSidewalk ? 0.045 : 0.01);
+          }
         }
         const liftY = isDraftItem ? baseY + 0.09 + Math.sin(nowSec * 6.0) * 0.035 : baseY;
         grp.position.set(worldCenter.x, liftY, worldCenter.z);
@@ -3322,6 +3341,29 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           );
           emitSparkBurst(evt.x, evt.y, evt.z, isFeaturedSale ? 0xf59e0b : 0xfbbf24, 5);
           if (isPlayingNow) soundEngine.playCashRegister();
+          if (onMoneyEventRef.current && canvasRect) {
+            _projVec.set(evt.x, evt.y + 0.15, evt.z).project(camera);
+            const sx = canvasRect.left + (_projVec.x * 0.5 + 0.5) * canvasRect.width;
+            const sy = canvasRect.top + (-_projVec.y * 0.5 + 0.5) * canvasRect.height;
+            onMoneyEventRef.current({
+              amount: evt.amount,
+              screenX: sx,
+              screenY: sy,
+              kind: 'sale',
+            });
+          }
+        } else if (evt.type === 'vending_sale' && typeof evt.amount === 'number' && evt.amount > 0) {
+          const amtText = formatCompactCurrency(evt.amount);
+          spawnFloatingBadge(
+            evt.label ?? `+${amtText}`,
+            '#0d9488',
+            '#fffdf7',
+            evt.x,
+            evt.y,
+            evt.z,
+          );
+          emitSparkBurst(evt.x, evt.y, evt.z, 0x2dd4bf, 3);
+          if (isPlayingNow) soundEngine.playVendingDispense();
           if (onMoneyEventRef.current && canvasRect) {
             _projVec.set(evt.x, evt.y + 0.15, evt.z).project(camera);
             const sx = canvasRect.left + (_projVec.x * 0.5 + 0.5) * canvasRect.width;

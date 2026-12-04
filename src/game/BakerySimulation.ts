@@ -21,6 +21,7 @@ import {
   BakerySaveData,
   BakerySnapshot,
   canPlaceMovableInPatio,
+  canPlaceMovableOnSidewalk,
   CATERING_UNLOCK_LEVEL,
   CateringOrder,
   CateringOrderItem,
@@ -64,6 +65,7 @@ import {
   getShopItemAllInstanceIds,
   getShopItemLevelCap,
   getShopItemMaxQuantity,
+  getSidewalkGridBounds,
   getTableSurfaceHeight,
   getXpRequiredForLevel,
   GoldenRewardId,
@@ -75,6 +77,7 @@ import {
   isProductEligibleForOrders,
   isProgressiveArtisanMachine,
   isShopItemId,
+  isSidewalkBlockedCell,
   isTableSurfaceMovable,
   isTabletopMovable,
   LAYOUT_PRESET_SLOTS,
@@ -268,6 +271,9 @@ export class BakerySimulation {
   dayGrossSales = 0;
   dayBakerySales = 0;
   dayCafeSales = 0;
+  dayVendingSales = 0;
+  private vendingSaleTimer = 14;
+  private vendingCycleIndex = 0;
   dayStaffWages = 0;
   dayTheftLosses = 0;
   dayIngredientCosts = 0;
@@ -1732,7 +1738,8 @@ export class BakerySimulation {
         );
       const walkSpeed = 1.95 * waiterSpeedMult * moraleMult;
       const cashierHome = this.getCashierStandSpot();
-      const payingCustomer = this.isOpen ? this.customers.find((c) => c.state === 'paying') : null;
+      // Atiende a clientes que ya están en caja incluso si la panadería acaba de cerrar
+      const payingCustomer = this.customers.find((c) => c.state === 'paying');
 
       const dx = cashierHome.x - this.staff.cashierX;
       const dz = cashierHome.z - this.staff.cashierZ;
@@ -1835,15 +1842,14 @@ export class BakerySimulation {
       const serverMember = this.hiredStaff.find((s) => s.role === 'server');
       const serverLv = serverMember?.level ?? 1;
       const serverWalkSpeed = (1.9 + (serverLv - 1) * 0.2) * moraleMult;
-      const seatedNeedingDelivery = this.isOpen
-        ? this.customers.find(
-            (c) =>
-              c.state === 'sitting' &&
-              c.seatedTableId &&
-              !c.hasWaitedInSeat &&
-              Math.hypot(c.targetX - c.x, c.targetZ - c.z) <= 0.35,
-          )
-        : null;
+      // Atiende mesas ocupadas que aún esperan servicio incluso si la panadería acaba de cerrar
+      const seatedNeedingDelivery = this.customers.find(
+        (c) =>
+          c.state === 'sitting' &&
+          c.seatedTableId &&
+          !c.hasWaitedInSeat &&
+          Math.hypot(c.targetX - c.x, c.targetZ - c.z) <= 0.35,
+      );
 
       if (seatedNeedingDelivery) {
         if (this.serverTargetCustomerId !== seatedNeedingDelivery.id) {
@@ -2172,12 +2178,11 @@ export class BakerySimulation {
 
     const tipsEarned = Math.round(this.dayTipsEarned * 100) / 100;
     const cafeSales = Math.round(this.dayCafeSales * 100) / 100;
-    const vendingCount = Array.from(this.placedObjects.keys()).filter((id) => getBaseMovableId(id) === 'machVendingSnacks').length;
-    const vendingSales = Math.round((vendingCount * (16 + this.level * 4)) * 100) / 100;
+    const vendingSales = Math.round(this.dayVendingSales * 100) / 100;
     const rawBakerySales =
       this.dayBakerySales > 0
         ? this.dayBakerySales
-        : Math.max(0, this.dayGrossSales - cafeSales - tipsEarned);
+        : Math.max(0, this.dayGrossSales - cafeSales - tipsEarned - vendingSales);
     const bakerySales = Math.round(rawBakerySales * 100) / 100;
     const grossSales = Math.round((bakerySales + cafeSales + tipsEarned + vendingSales) * 100) / 100;
     const ingredientCosts = Math.round(this.dayIngredientCosts * 100) / 100;
@@ -2208,18 +2213,67 @@ export class BakerySimulation {
       }
     }
 
-    const possibleCommentsEs = [
-      '¡El pan de masa madre estaba crujiente y caliente! Volveré sin duda.',
-      'Excelente ambiente en el local y el café con leche es el mejor.',
-      '¡Los roles de canela recién horneados son mi perdición!',
-      'Muy acogedora la panadería, felicidades por el nuevo diseño.',
-      'La fila estuvo algo movida hoy, pero el servicio fue muy atento.',
-      '¡Qué gran variedad de panes y snacks! Todo súper fresco.',
-    ];
-    const customerComments = [
-      possibleCommentsEs[(this.dayNumber - 1) % possibleCommentsEs.length],
-      possibleCommentsEs[(this.dayNumber + 2) % possibleCommentsEs.length],
-    ];
+    const commentPairs: Array<{ es: string; en: string }> = [];
+    if (this.dayUnitsSold >= 12) {
+      commentPairs.push({
+        es: '¡El pan recién horneado voló hoy! Crujiente, calientito y con un aroma increíble.',
+        en: 'The freshly baked bread flew off the shelves today! Crispy, warm, and smelled amazing.',
+      });
+    } else if (this.dayUnitsSold > 0) {
+      commentPairs.push({
+        es: 'Qué rico el pan de hoy, volveré mañana por otro par para el café.',
+        en: 'Today’s bread was delicious, I will definitely come back tomorrow for more.',
+      });
+    } else {
+      commentPairs.push({
+        es: 'Pasé frente al local y huele delicioso, ¡espero alcanzar pan recién salido mañana!',
+        en: 'Walked past the shop and it smells wonderful—hope to catch fresh bread tomorrow!',
+      });
+    }
+
+    if (vendingSales > 0) {
+      commentPairs.push({
+        es: 'Súper práctica la máquina expendedora para llevar un refresco o galletas al paso.',
+        en: 'The vending machine is super handy for grabbing a quick drink or snack on the go.',
+      });
+    } else if (cafeSales > 0) {
+      commentPairs.push({
+        es: 'Excelente ambiente y el café recién preparado combina perfecto con la repostería.',
+        en: 'Great atmosphere and the freshly brewed coffee pairs wonderfully with the pastries.',
+      });
+    }
+
+    if (this.cleanliness >= 78) {
+      commentPairs.push({
+        es: 'Todo impecable, muy acogedora la panadería y el servicio fue muy atento.',
+        en: 'Everything was spotless, such a cozy bakery and super attentive service.',
+      });
+    } else if (this.cleanliness < 52) {
+      commentPairs.push({
+        es: 'El pan estuvo muy bueno, aunque un poco más de limpieza haría el salón perfecto.',
+        en: 'The bread tasted great, though a bit more tidying would make the shop shine.',
+      });
+    } else {
+      const fillerPool: Array<{ es: string; en: string }> = [
+        {
+          es: 'La fila estuvo algo movida, pero valió totalmente la pena la espera.',
+          en: 'The line got a bit busy, but it was totally worth the wait.',
+        },
+        {
+          es: '¡Qué gran variedad de panes! Me encanta venir a ver qué sale del horno.',
+          en: 'Such a great variety of breads! I love dropping by to see what is fresh.',
+        },
+        {
+          es: 'Muy bonito el diseño del local, se siente como la panadería favorita del barrio.',
+          en: 'Love the shop layout—it feels like the neighborhood’s favorite bakery.',
+        },
+      ];
+      commentPairs.push(fillerPool[(this.dayNumber - 1) % fillerPool.length]);
+    }
+
+    const selectedPairs = commentPairs.slice(0, 3);
+    const customerComments = selectedPairs.map((p) => p.es);
+    const customerCommentsEn = selectedPairs.map((p) => p.en);
 
     const dailyMissionsCompleted = this.dailyMissions.filter(
       (m) => m.claimed || m.progress >= m.target,
@@ -2253,6 +2307,7 @@ export class BakerySimulation {
       extendedShiftCost,
       staffMoraleMood: this.getStaffMood(),
       customerComments,
+      customerCommentsEn,
     };
     this.lastDaySummaryNonce++;
 
@@ -2261,6 +2316,7 @@ export class BakerySimulation {
     this.dayGrossSales = 0;
     this.dayBakerySales = 0;
     this.dayCafeSales = 0;
+    this.dayVendingSales = 0;
     this.dayStaffWages = 0;
     this.dayTheftLosses = 0;
     this.dayIngredientCosts = 0;
@@ -2302,7 +2358,7 @@ export class BakerySimulation {
   // GESTIÓN DE ESPACIO, GRID & SOBREMESA
   // ==========================================
 
-  getGridZone(gx: number, gz: number): 'interior' | 'patio_left' | 'patio_right' | null {
+  getGridZone(gx: number, gz: number): 'interior' | 'patio_left' | 'patio_right' | 'sidewalk' | null {
     const m = getBakeryExpansionMetrics(this.expansionLevel);
     if (gx >= m.minGx && gx <= m.maxGx && gz >= m.minGz && gz <= m.maxGz) {
       return 'interior';
@@ -2318,6 +2374,10 @@ export class BakerySimulation {
       if (gx >= pr.minGx && gx <= pr.maxGx && gz >= pr.minGz && gz <= pr.maxGz) {
         return 'patio_right';
       }
+    }
+    const sw = getSidewalkGridBounds(this.expansionLevel);
+    if (gx >= sw.minGx && gx <= sw.maxGx && gz >= sw.minGz && gz <= sw.maxGz) {
+      return 'sidewalk';
     }
     return null;
   }
@@ -2356,10 +2416,18 @@ export class BakerySimulation {
     const zone = this.getGridZone(gx, gz);
     if (!zone) return 'out_of_bounds';
 
-    // Restricciones para patio exterior
+    // Restricciones para patio exterior y banqueta frontal
     if (zone === 'patio_left' || zone === 'patio_right') {
       if (!canPlaceMovableInPatio(itemId)) {
         return 'out_of_bounds';
+      }
+    }
+    if (zone === 'sidewalk') {
+      if (!canPlaceMovableOnSidewalk(itemId)) {
+        return 'out_of_bounds';
+      }
+      if (isSidewalkBlockedCell(gx, gz)) {
+        return 'blocks_path';
       }
     }
 
@@ -2384,7 +2452,7 @@ export class BakerySimulation {
     }
 
     // El umbral de la puerta debe permanecer libre
-    if (isDoorReservedCell(gx, gz)) {
+    if (isDoorReservedCell(gx, gz) || isSidewalkBlockedCell(gx, gz)) {
       return 'blocks_path';
     }
 
@@ -2392,10 +2460,17 @@ export class BakerySimulation {
     const draftTransform: PlacedItemTransform = { gx, gz, rotSteps };
     const footprint = getObjectFootprintCells(itemId, draftTransform);
     for (const cell of footprint) {
-      if (!this.getGridZone(cell.gx, cell.gz)) {
+      const cellZone = this.getGridZone(cell.gx, cell.gz);
+      if (!cellZone || cellZone !== zone) {
         return 'out_of_bounds';
       }
-      if (isDoorReservedCell(cell.gx, cell.gz)) {
+      if ((cellZone === 'patio_left' || cellZone === 'patio_right') && !canPlaceMovableInPatio(itemId)) {
+        return 'out_of_bounds';
+      }
+      if (cellZone === 'sidewalk' && !canPlaceMovableOnSidewalk(itemId)) {
+        return 'out_of_bounds';
+      }
+      if (isDoorReservedCell(cell.gx, cell.gz) || isSidewalkBlockedCell(cell.gx, cell.gz)) {
         return 'blocks_path';
       }
       if (this.isCellOccupied(cell.gx, cell.gz, itemId)) {
@@ -2557,6 +2632,9 @@ export class BakerySimulation {
     }
     if (this.patioRightUnlocked && canPlaceMovableInPatio(objectId)) {
       zones.push(getPatioGridBounds(this.expansionLevel, 'right'));
+    }
+    if (canPlaceMovableOnSidewalk(objectId)) {
+      zones.push(getSidewalkGridBounds(this.expansionLevel));
     }
 
     for (const z of zones) {
@@ -3037,6 +3115,8 @@ export class BakerySimulation {
     this.dayGrossSales = 0;
     this.dayBakerySales = 0;
     this.dayCafeSales = 0;
+    this.dayVendingSales = 0;
+    this.vendingSaleTimer = 14;
     this.dayStaffWages = 0;
     this.dayTheftLosses = 0;
     this.dayIngredientCosts = 0;
@@ -3348,6 +3428,11 @@ export class BakerySimulation {
 
   private updateTakeaway(dt: number): void {
     if (!this.activeTakeawayOrder) {
+      // Bloqueo total de nuevos pedidos de delivery cuando el local está CERRADO
+      if (!this.isOpen) {
+        this.takeawaySpawnTimer = 35;
+        return;
+      }
       this.takeawaySpawnTimer -= dt * (this.speed > 0 ? this.speed : 0);
       if (this.takeawaySpawnTimer <= 0) {
         const available = this.getOrderableProductIds();
@@ -3391,7 +3476,110 @@ export class BakerySimulation {
     this.activeTakeawayOrder.remaining -= dt * (this.speed > 0 ? this.speed : 1);
     if (this.activeTakeawayOrder.remaining <= 0) {
       this.activeTakeawayOrder = null;
-      this.takeawaySpawnTimer = 35;
+      this.takeawaySpawnTimer = this.isOpen ? 35 : 50;
+    }
+  }
+
+  /** Gestión de repartidores 3D en la bahía de estacionamiento de delivery */
+  private updateDeliveryRiders(dt: number): void {
+    if (!this.parkingUnlocked) {
+      if (this.deliveryRiders.length > 0) this.deliveryRiders = [];
+      return;
+    }
+
+    const timeScale = this.speed;
+    if (timeScale === 0) return;
+
+    // Si la panadería está CERRADA, ningún nuevo repartidor puede llegar.
+    // Los que ya estaban en el estacionamiento terminan su entrega y se retiran ordenadamente.
+    if (!this.isOpen) {
+      for (let i = this.deliveryRiders.length - 1; i >= 0; i--) {
+        const r = this.deliveryRiders[i];
+        r.phase = 'leaving';
+        r.targetX = -24;
+        r.targetZ = 11.6;
+        r.speed = 4.8;
+        const dx = r.targetX - r.x;
+        const dz = r.targetZ - r.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.4) {
+          r.x += (dx / dist) * r.speed * dt * timeScale;
+          r.z += (dz / dist) * r.speed * dt * timeScale;
+          r.rotY = Math.atan2(dx, dz);
+          r.wheelPhase += dt * 9 * timeScale;
+        } else {
+          this.deliveryRiders.splice(i, 1);
+        }
+      }
+      return;
+    }
+
+    // Panadería ABIERTA: Llega un repartidor si hay un pedido de delivery en curso
+    const wantsRider = Boolean(this.activeTakeawayOrder);
+    if (wantsRider && this.deliveryRiders.length === 0) {
+      this.deliveryRiders.push({
+        id: `rider_${Date.now()}`,
+        slotIndex: 0,
+        phase: 'arriving',
+        x: 18,
+        z: 11.6,
+        targetX: 4.2,
+        targetZ: 9.85,
+        rotY: -Math.PI / 2,
+        speed: 4.2,
+        waitTimer: 0,
+        wheelPhase: 0,
+        productId: this.activeTakeawayOrder?.items[0]?.productId ?? null,
+        accentColor: 0xf97316,
+      });
+    }
+
+    for (let i = this.deliveryRiders.length - 1; i >= 0; i--) {
+      const r = this.deliveryRiders[i];
+      switch (r.phase) {
+        case 'arriving': {
+          const dx = r.targetX - r.x;
+          const dz = r.targetZ - r.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.25) {
+            r.x += (dx / dist) * r.speed * dt * timeScale;
+            r.z += (dz / dist) * r.speed * dt * timeScale;
+            r.rotY = Math.atan2(dx, dz);
+            r.wheelPhase += dt * 8 * timeScale;
+          } else {
+            r.phase = 'picking';
+            r.x = r.targetX;
+            r.z = r.targetZ;
+            r.rotY = Math.PI;
+            r.waitTimer = 0;
+          }
+          break;
+        }
+        case 'picking': {
+          r.waitTimer += dt * timeScale;
+          if (!this.activeTakeawayOrder || r.waitTimer >= 60) {
+            r.phase = 'leaving';
+            r.targetX = -24;
+            r.targetZ = 11.6;
+            r.speed = 4.8;
+          }
+          break;
+        }
+        case 'leaving': {
+          const dx = r.targetX - r.x;
+          const dz = r.targetZ - r.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.4) {
+            r.x += (dx / dist) * r.speed * dt * timeScale;
+            r.z += (dz / dist) * r.speed * dt * timeScale;
+            r.rotY = Math.atan2(dx, dz);
+            r.wheelPhase += dt * 9 * timeScale;
+          } else {
+            this.deliveryRiders.splice(i, 1);
+          }
+          break;
+        }
+      }
     }
   }
 
@@ -3821,10 +4009,15 @@ export class BakerySimulation {
       pricingTrafficMult *
       promoterTrafficMult;
 
-    this.customerSpawnTimer -= dt * timeScale * trafficMult;
-    if (this.customerSpawnTimer <= 0 && this.customers.length < MAX_CUSTOMERS && this.isOpen) {
-      this.spawnCustomer();
-      this.customerSpawnTimer = (this.rushHourActive ? 2.1 : 3.5) + Math.random() * 2.2;
+    // Bloqueo total de nuevos clientes cuando el local está CERRADO
+    if (this.isOpen) {
+      this.customerSpawnTimer -= dt * timeScale * trafficMult;
+      if (this.customerSpawnTimer <= 0 && this.customers.length < MAX_CUSTOMERS) {
+        this.spawnCustomer();
+        this.customerSpawnTimer = (this.rushHourActive ? 2.1 : 3.5) + Math.random() * 2.2;
+      }
+    } else {
+      this.customerSpawnTimer = 2.5;
     }
 
     // Cobro automático SOLO cuando hay Cajero / Recepcionista contratado (1.50s Nv.1 -> 0.40s Nv.10 a 1x)
@@ -3841,6 +4034,14 @@ export class BakerySimulation {
 
       switch (c.state) {
         case 'entering': {
+          // Si el local está cerrado, no permitir que clientes que apenas van en la acera/entrada ingresen
+          if (!this.isOpen) {
+            c.state = 'leaving_happy';
+            c.targetX = BAKERY_LAYOUT.entranceOutside.x;
+            c.targetZ = BAKERY_LAYOUT.entranceOutside.z;
+            break;
+          }
+
           // Desplazamiento hacia el mostrador o vitrina a través de la entrada
           const target = getDisplaySpotForProduct(c.desiredProduct);
           const dx = target.x - c.x;
@@ -4119,15 +4320,17 @@ export class BakerySimulation {
     this.updateThief(dt);
 
     // 3. Encargos especiales / catering (desbloqueado en Nivel 4)
-    if (this.level >= CATERING_UNLOCK_LEVEL && this.isOpen) {
+    if (this.level >= CATERING_UNLOCK_LEVEL) {
       if (this.cateringOrder) {
+        // Pedido en curso: permitir concluir o liquidar de forma ordenada antes de cerrar
         this.cateringOrder.timeRemaining -= dt * (this.speed > 0 ? this.speed : 1);
         if (this.cateringOrder.timeRemaining <= 0) {
           this.cateringOrder = null;
           this.cateringSpawnTimer = 60 + Math.random() * 60;
           this.setNotice('El Encargo Especial de la ciudad ha caducado.');
         }
-      } else {
+      } else if (this.isOpen) {
+        // Solo generar nuevos encargos cuando la panadería esté ABIERTA
         this.cateringSpawnTimer -= dt * (this.speed > 0 ? this.speed : 0);
         if (this.cateringSpawnTimer <= 0) {
           this.spawnCateringOrder();
@@ -4216,9 +4419,11 @@ export class BakerySimulation {
     // 5. Personal contratado automatizado (Panadero, Cajero/Mesero, Velador Nocturno)
     this.updateStaff(dt);
 
-    // 6. Clientes, pedidos para llevar y desgaste gradual de limpieza
+    // 6. Clientes, pedidos para llevar, delivery parking, máquinas expendedoras y desgaste gradual
     this.updateCustomers(dt);
     this.updateTakeaway(dt);
+    this.updateDeliveryRiders(dt);
+    this.updateVendingMachines(dt);
     if (this.speed > 0) {
       const decay = this.getCleanlinessDecayPerSec();
       if (decay > 0) {
@@ -4236,6 +4441,56 @@ export class BakerySimulation {
     if (this.activeBoosts.vipMagnet > 0) {
       this.activeBoosts.vipMagnet = Math.max(0, this.activeBoosts.vipMagnet - dt);
     }
+  }
+
+  /** Ventas automáticas discretas de máquinas expendedoras (interior, terraza o banqueta) */
+  private updateVendingMachines(dt: number): void {
+    if (!this.isOpen || this.speed <= 0) return;
+    const placedVendingIds: MovableObjectId[] = [];
+    for (const id of this.placedObjects.keys()) {
+      if (getBaseMovableId(id) === 'machVendingSnacks') {
+        placedVendingIds.push(id);
+      }
+    }
+    if (placedVendingIds.length === 0) return;
+
+    this.vendingSaleTimer -= dt * this.speed;
+    if (this.vendingSaleTimer > 0) return;
+
+    const paceDivisor = Math.min(2.4, 1 + (placedVendingIds.length - 1) * 0.45);
+    this.vendingSaleTimer = (18 + Math.random() * 7) / paceDivisor;
+
+    const chosenId = placedVendingIds[this.vendingCycleIndex % placedVendingIds.length];
+    this.vendingCycleIndex++;
+    const tf = this.placedObjects.get(chosenId);
+    if (!tf) return;
+
+    const zone = this.getGridZone(tf.gx, tf.gz);
+    const outdoorTrafficMult = zone === 'sidewalk' || zone === 'patio_left' || zone === 'patio_right' ? 1.15 : 1.0;
+    const cityIdx = Math.max(
+      0,
+      WORLD_CITIES.findIndex((c) => c.code === this.currentCountryCode),
+    );
+    const cityMult = 1 + cityIdx * 0.14;
+    const revMult = this.activeBoosts.doubleRevenue > 0 ? 2 : 1;
+    const saleAmount =
+      Math.round((4.0 + this.level * 0.75) * cityMult * outdoorTrafficMult * revMult * 100) / 100;
+
+    this.money = Math.round((this.money + saleAmount) * 100) / 100;
+    this.economy.totalRevenue = Math.round((this.economy.totalRevenue + saleAmount) * 100) / 100;
+    this.dayVendingSales = Math.round((this.dayVendingSales + saleAmount) * 100) / 100;
+    this.dayGrossSales = Math.round((this.dayGrossSales + saleAmount) * 100) / 100;
+
+    const center = getObjectWorldCenter(chosenId, tf);
+    this.pendingEvents.push({
+      id: `vending-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      type: 'vending_sale',
+      x: center.x,
+      y: zone === 'sidewalk' ? 1.65 : 1.55,
+      z: center.z,
+      amount: saleAmount,
+      eventKey: 'vending_sale',
+    });
   }
 
   // ==========================================
@@ -4290,6 +4545,44 @@ export class BakerySimulation {
 
   toggleOpen(): void {
     this.isOpen = !this.isOpen;
+    if (!this.isOpen) {
+      // 1. Resetear el temporizador de clientes a un valor fresco para que no spawnee instantáneamente al abrir
+      this.customerSpawnTimer = 2.5;
+
+      // 2. Si no hay pedido de delivery en curso, congelar temporizadores de nuevos pedidos
+      if (!this.activeTakeawayOrder) {
+        this.takeawaySpawnTimer = 35;
+      }
+      if (!this.cateringOrder) {
+        this.cateringSpawnTimer = 60;
+      }
+
+      // 3. Hacer que los clientes que apenas van en la acera/entrada se retiren con normalidad
+      for (const c of this.customers) {
+        if (c.state === 'entering') {
+          c.state = 'leaving_happy';
+          c.targetX = BAKERY_LAYOUT.entranceOutside.x;
+          c.targetZ = BAKERY_LAYOUT.entranceOutside.z;
+        }
+      }
+
+      // 4. Despachar ordenadamente a cualquier repartidor que esté en el estacionamiento
+      for (const r of this.deliveryRiders) {
+        if (r.phase !== 'leaving') {
+          r.phase = 'leaving';
+          r.targetX = -24;
+          r.targetZ = 11.6;
+          r.speed = 4.8;
+        }
+      }
+
+      this.setNotice(
+        'Panadería CERRADA · Concluyendo pedidos en curso; no ingresarán nuevos clientes ni delivery.',
+      );
+    } else {
+      this.customerSpawnTimer = 1.8;
+      this.setNotice('¡Panadería ABIERTA! Recibiendo clientes y pedidos de delivery.');
+    }
   }
 
   setSpeed(spd: SimSpeed): void {
@@ -4703,17 +4996,17 @@ export class BakerySimulation {
   // ==========================================
 
   private updateRushHourAndVipCritic(dt: number): void {
-    if (this.speed === 0 || !this.isOpen) return;
+    if (this.speed === 0) return;
     const step = dt * this.speed;
 
-    // 1. Hora Pico periódica
+    // 1. Hora Pico periódica (solo mientras esté ABIERTA)
     if (this.rushHourActive) {
       this.rushHourRemaining = Math.max(0, this.rushHourRemaining - step);
       if (this.rushHourRemaining <= 0) {
         this.rushHourActive = false;
         this.rushHourCooldown = 95;
       }
-    } else {
+    } else if (this.isOpen) {
       this.rushHourCooldown -= step;
       if (this.rushHourCooldown <= 0) {
         this.rushHourActive = true;
@@ -4725,6 +5018,7 @@ export class BakerySimulation {
     }
 
     // 2. Crítico Gastronómico VIP con pedido combo y Cofre de Recompensa
+    // Si ya había un crítico VIP en curso antes de cerrar, permitir concluirlo ordenadamente
     if (this.activeVipCritic) {
       this.activeVipCritic.remainingSeconds -= dt;
       if (this.activeVipCritic.remainingSeconds <= 0) {
@@ -4735,7 +5029,7 @@ export class BakerySimulation {
       return;
     }
 
-    if (this.pendingVipChest) return;
+    if (this.pendingVipChest || !this.isOpen) return;
 
     this.vipCriticSpawnTimer -= step;
     if (this.vipCriticSpawnTimer <= 0) {
@@ -4944,8 +5238,7 @@ export class BakerySimulation {
   }
 
   private updateGlobalExportOrders(dt: number): void {
-    if (!this.isSuperBakeryUnlocked() || this.speed === 0 || !this.isOpen) return;
-    const step = dt * this.speed;
+    if (!this.isSuperBakeryUnlocked() || this.speed === 0) return;
     if (this.activeExportOrder) {
       this.activeExportOrder.remainingSeconds -= dt;
       if (this.activeExportOrder.remainingSeconds <= 0) {
@@ -4954,7 +5247,9 @@ export class BakerySimulation {
       }
       return;
     }
-    this.exportOrderSpawnTimer -= step;
+    // Bloquear nuevos pedidos de exportación internacional si está CERRADA
+    if (!this.isOpen) return;
+    this.exportOrderSpawnTimer -= dt * this.speed;
     if (this.exportOrderSpawnTimer <= 0) {
       this.spawnGlobalExportOrder();
     }
@@ -5149,6 +5444,8 @@ export class BakerySimulation {
     this.dayGrossSales = 0;
     this.dayBakerySales = 0;
     this.dayCafeSales = 0;
+    this.dayVendingSales = 0;
+    this.vendingSaleTimer = 14;
     this.dayStaffWages = 0;
     this.dayTheftLosses = 0;
     this.dayIngredientCosts = 0;

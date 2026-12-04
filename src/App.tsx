@@ -2240,6 +2240,10 @@ function AppContent() {
         } else if (editMode) {
           setEditMode(false);
           setPlacementView('top');
+        } else if (activeEndOfDaySummary) {
+          setActiveEndOfDaySummary(null);
+        } else if (cleanView) {
+          setCleanView(false);
         } else if (selectedPlacedItemId) {
           setSelectedPlacedItemId(null);
         } else if (selectedEmployeeId) {
@@ -2283,6 +2287,8 @@ function AppContent() {
         handleSetSpeed(nextSpd);
       } else if (e.key.toLowerCase() === 'h') {
         setDockCollapsed((c) => !c);
+      } else if (e.key.toLowerCase() === 'v' && !editMode) {
+        setCleanView((v) => !v);
       } else if (e.key.toLowerCase() === 'q') {
         cameraRef.current?.rotateBy(-Math.PI / 4);
       } else if (e.key.toLowerCase() === 'e') {
@@ -2313,6 +2319,8 @@ function AppContent() {
     placementDraft,
     selectedPlacedItemId,
     selectedEmployeeId,
+    activeEndOfDaySummary,
+    cleanView,
     activeWebAd,
     isAdActive,
     offlineReport,
@@ -2564,6 +2572,7 @@ function AppContent() {
     Boolean(offlineReport) ||
     Boolean(travelSummary) ||
     Boolean(arrivalTravel) ||
+    Boolean(activeEndOfDaySummary) ||
     duelStage !== 'none';
 
   // Sincronización CrazyGames SDK v3: gameplayStart en juego activo / gameplayStop en modales, videos o pausa
@@ -2586,6 +2595,7 @@ function AppContent() {
     if (hasModalOpen || editMode || placementDraft) {
       setSelectedEmployeeId(null);
       setSelectedEmployeeAnchor(null);
+      setCleanView(false);
     }
   }, [hasModalOpen, editMode, placementDraft]);
 
@@ -2700,6 +2710,21 @@ function AppContent() {
       {/* HUD de Gestión (solo durante juego o pausa) */}
       {(phase === 'playing' || phase === 'paused') && (
         <>
+          {/* Botón discreto para salir de Vista Limpia (Sin HUD) */}
+          {phase === 'playing' && cleanView && !hasModalOpen && (
+            <button
+              type="button"
+              onClick={() => setCleanView(false)}
+              className="fixed right-3 bottom-3 z-30 flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#f4ba54]/70 bg-[#2b1409]/78 px-3 py-1.5 text-xs font-extrabold text-[#fff7e6] shadow-lg transition-colors hover:bg-[#3e1d0d]/95"
+              title={lang === 'en' ? 'Show HUD (Esc or V)' : 'Mostrar HUD (Esc o V)'}
+            >
+              <Eye className="h-3.5 w-3.5 text-[#ffd54f]" />
+              <span>{lang === 'en' ? 'Show HUD' : 'Mostrar HUD'}</span>
+            </button>
+          )}
+
+          {!cleanView && (
+            <>
           <TopBarHUD
             snapshot={snapshot}
             cashCounterRef={cashCounterRef}
@@ -3281,9 +3306,16 @@ function AppContent() {
                       <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded bg-[#f59e0b]/25 text-[#ffd24c]">
                         <Package className="h-2.5 w-2.5" />
                       </span>
-                      <span className="truncate text-[9px] font-extrabold tracking-wide text-[#ffe0a3]">
-                        {tb.title}
-                      </span>
+                      <div className="flex flex-col min-w-0 leading-none">
+                        <span className="truncate text-[9px] font-extrabold tracking-wide text-[#ffe0a3]">
+                          {tb.title}
+                        </span>
+                        {!snapshot.isOpen && (
+                          <span className="text-[7px] font-bold text-[#fca5a5]">
+                            {lang === 'en' ? 'Closing order' : 'En curso (cierre)'}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-0.5">
                       <span className="font-mono-tabular rounded bg-[#16be7e]/25 px-1 py-0.2 text-[8px] font-extrabold text-[#6ee7b7]">
@@ -3613,6 +3645,8 @@ function AppContent() {
                 })()}
             </div>
           )}
+            </>
+          )}
 
           {offlineReport && !isAdActive && (
             <OfflineEarningsModal
@@ -3697,7 +3731,9 @@ function AppContent() {
                           {placementValidation === 'blocks_path'
                             ? text.placement.blocksPathWarning
                             : placementValidation === 'out_of_bounds'
-                              ? (lang === 'es' ? 'Zona incorrecta / Fuera de límites (Interior vs. Terraza)' : 'Wrong zone or out of bounds (Indoor vs. Terrace)')
+                              ? (lang === 'es'
+                                  ? 'Zona inválida o solo interior (Interior / Terraza / Banqueta)'
+                                  : 'Invalid zone or indoor-only item (Indoor / Terrace / Sidewalk)')
                               : text.placement.invalidSpaceWarning}
                         </span>
                       ) : (
@@ -4235,15 +4271,29 @@ function AppContent() {
             const wageVal = activeEndOfDaySummary.staffWages ?? 0;
             const staffCount = activeEndOfDaySummary.staffActiveCount ?? activeEndOfDaySummary.staffWageBreakdown?.reduce((acc, w) => acc + w.count, 0) ?? 0;
             const rentVal = activeEndOfDaySummary.dailyRent ?? 0;
-            const electricVal = activeEndOfDaySummary.electricCost ?? 12;
-            const waterVal = activeEndOfDaySummary.waterCost ?? 8;
-            const permitsVal = activeEndOfDaySummary.permitsCost ?? 10;
+            const electricVal = activeEndOfDaySummary.electricCost ?? 0;
+            const waterVal = activeEndOfDaySummary.waterCost ?? 0;
+            const permitsVal = activeEndOfDaySummary.permitsCost ?? 0;
             const extShiftVal = activeEndOfDaySummary.extendedShiftCost ?? 0;
             const theftVal = activeEndOfDaySummary.theftLosses ?? 0;
             const wageBreakdown = activeEndOfDaySummary.staffWageBreakdown ?? [];
             const expansionStage = activeEndOfDaySummary.expansionLevel ?? 0;
-            const expansionLabelEs = expansionStage === 0 ? 'Salón Compacto (6x6)' : expansionStage === 1 ? 'Salón Estándar (8x8)' : 'Salón Ampliado (10x10)';
-            const expansionLabelEn = expansionStage === 0 ? 'Compact Salon (6x6)' : expansionStage === 1 ? 'Standard Salon (8x8)' : 'Expanded Salon (10x10)';
+            const expansionLabelEs =
+              expansionStage === 0
+                ? 'Salón Compacto'
+                : expansionStage === 1
+                  ? 'Salón Estándar'
+                  : `Salón Ampliado Nv.${expansionStage}`;
+            const expansionLabelEn =
+              expansionStage === 0
+                ? 'Compact Salon'
+                : expansionStage === 1
+                  ? 'Standard Salon'
+                  : `Expanded Salon Lv.${expansionStage}`;
+            const localizedComments =
+              lang === 'en' && activeEndOfDaySummary.customerCommentsEn?.length
+                ? activeEndOfDaySummary.customerCommentsEn
+                : activeEndOfDaySummary.customerComments ?? [];
 
             const totalExpenses = Number(
               (ingVal + wageVal + rentVal + electricVal + waterVal + permitsVal + extShiftVal + theftVal).toFixed(2),
@@ -4424,14 +4474,14 @@ function AppContent() {
                     </div>
                   </div>
 
-                  {activeEndOfDaySummary.customerComments && activeEndOfDaySummary.customerComments.length > 0 && (
+                  {localizedComments.length > 0 && (
                     <div className="mt-2.5 rounded-xl border border-[#d97706]/40 bg-[#fffbeb] p-2.5 text-[11px]">
                       <div className="mb-1.5 flex items-center gap-1 font-extrabold text-[#92400e]">
                         <MessageSquare className="h-3.5 w-3.5 text-[#d97706]" />
-                        <span>{lang === 'es' ? '💬 Opiniones y Comentarios de Clientes' : '💬 Customer Feedback & Comments'}</span>
+                        <span>{lang === 'es' ? 'Opiniones de Clientes' : 'Customer Feedback'}</span>
                       </div>
                       <div className="space-y-1 text-[#6b4228] italic">
-                        {activeEndOfDaySummary.customerComments.map((comment, idx) => (
+                        {localizedComments.map((comment, idx) => (
                           <div key={idx} className="rounded-lg bg-white/75 px-2 py-1 text-[10.5px] border border-[#fde047]/40">
                             "{comment}"
                           </div>

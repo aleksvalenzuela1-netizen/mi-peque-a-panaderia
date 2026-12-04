@@ -60,7 +60,13 @@ function detectIOSDevice(): boolean {
 function detectEmbeddedOrPortalEnvironment(): boolean {
   if (typeof window === 'undefined') return false;
 
-  // Solo ocultar si corre dentro del iframe oficial de CrazyGames Portal
+  // Ocultar siempre dentro de CrazyGames, portales de juegos o cualquier iframe embebido
+  try {
+    if (window.self !== window.top) return true;
+  } catch {
+    return true;
+  }
+
   try {
     const cgEnv = window.CrazyGames?.SDK?.environment;
     if (cgEnv === 'crazygames') return true;
@@ -68,7 +74,9 @@ function detectEmbeddedOrPortalEnvironment(): boolean {
     const ref = (document.referrer || '').toLowerCase();
     const combined = `${host} ${ref}`;
     if (
-      combined.includes('crazygames-gameframe.com')
+      combined.includes('crazygames.com') ||
+      combined.includes('crazygames-gameframe.com') ||
+      combined.includes('1001juegos.com')
     ) {
       return true;
     }
@@ -76,7 +84,7 @@ function detectEmbeddedOrPortalEnvironment(): boolean {
     // Ignore
   }
 
-  // Mantener visible en Vercel, localhost y navegadores móviles estándar
+  // Visible en accesos directos (Vercel, localhost y navegadores móviles estándar en ventana principal)
   return false;
 }
 

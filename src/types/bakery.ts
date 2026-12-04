@@ -342,6 +342,7 @@ export const PATIO_ALLOWED_CORE_IDS: ReadonlySet<CoreMovableId> = new Set<CoreMo
   'station_plant_c',
   'decorBrassLamp',
   'decorGoldenMonument',
+  'machVendingSnacks' as CoreMovableId,
 ]);
 
 export function getBaseMovableId(id: MovableObjectId): MovableObjectId {
@@ -378,10 +379,15 @@ export function canPlaceMovableInPatio(id: MovableObjectId): boolean {
   ) {
     return false;
   }
-  if (baseId.startsWith('obj') || baseId.startsWith('orn') || isTabletopMovable(baseId)) {
+  if (baseId.startsWith('obj') || baseId.startsWith('orn') || baseId.startsWith('machVending') || isTabletopMovable(baseId)) {
     return true;
   }
   return false;
+}
+
+/** Objetos permitidos en la banqueta frontal (incluye máquina expendedora y mobiliario exterior) */
+export function canPlaceMovableOnSidewalk(id: MovableObjectId): boolean {
+  return canPlaceMovableInPatio(id);
 }
 
 export type PromoterSkinId =
@@ -1013,6 +1019,28 @@ export function getPatioGridBounds(
     gateX: 9.5,
     gateZ: 4.5,
   };
+}
+
+export interface SidewalkGridBounds {
+  minGx: number;
+  maxGx: number;
+  minGz: number;
+  maxGz: number;
+}
+
+/** Límites de celdas válidas sobre la banqueta frontal (sin alterar terrazas, pasto ni barandales) */
+export function getSidewalkGridBounds(_expansionLevel: number): SidewalkGridBounds {
+  return {
+    minGx: -7,
+    maxGx: 7,
+    minGz: 6,
+    maxGz: 7,
+  };
+}
+
+/** Celdas reservadas en la banqueta frente a la puerta principal para mantener paso libre */
+export function isSidewalkBlockedCell(gx: number, gz: number): boolean {
+  return gz >= 5 && gz <= 7 && gx >= -1 && gx <= 1;
 }
 
 export type PlacementValidationReason =
@@ -2062,6 +2090,7 @@ export interface SimEvent {
   id: string;
   type:
     | 'sale'
+    | 'vending_sale'
     | 'bake_done'
     | 'angry'
     | 'upgrade'
@@ -2323,6 +2352,7 @@ export interface EndOfDaySummary {
   extendedShiftCost?: number;
   staffMoraleMood?: StaffMoraleMood;
   customerComments?: string[];
+  customerCommentsEn?: string[];
 }
 
 export type StaffRole =
