@@ -72,8 +72,11 @@ import {
   PricingTier,
   ProductId,
   PRODUCTS_CATALOG,
+  PROMOTER_SKINS_CATALOG,
+  PromoterSkinId,
   SecurityUpgradeId,
   SPECIALTY_PRODUCT_IDS,
+  STAFF_HIRE_COSTS,
   STAFF_SECURITY_UNLOCK_LEVEL,
   StaffRole,
   StationId,
@@ -111,6 +114,7 @@ interface ManagementDockProps {
   onSetPrincipalBakerUniform?: (bakerId: PrincipalBakerId, style: BakerUniformStyleId) => void;
   onInspectEmployee?: (employeeId: PrincipalBakerId) => void;
   onCleanBakery?: () => void;
+  onSelectOrBuyPromoterSkin?: (skinId: PromoterSkinId) => void;
 }
 
 export const ManagementDock: React.FC<ManagementDockProps> = ({
@@ -140,6 +144,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
   onSetPrincipalBakerUniform,
   onInspectEmployee,
   onCleanBakery,
+  onSelectOrBuyPromoterSkin,
 }) => {
   const { lang, text } = useLanguage();
   const t = text.dock;
@@ -1043,23 +1048,51 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 id: 'master_cashier',
                 hired: snapshot.hasCashierStaff,
                 hireRole: 'waiter',
-                hireCost: 120,
+                hireCost: STAFF_HIRE_COSTS.waiter,
                 nameEs: 'Cajero / Recepcionista (3D)',
                 nameEn: 'Cashier / Receptionist (3D)',
-                roleEs: 'Cobra automáticamente en caja (1.50s → 0.40s) y entrega a mesas',
-                roleEn: 'Auto-serves register (1.50s → 0.40s) & delivers to tables',
+                roleEs: 'Caja / Recepción: cobra automáticamente en mostrador (1.50s → 0.62s)',
+                roleEn: 'Register: auto-serves counter checkout (1.50s → 0.62s)',
               },
               {
                 id: 'master_baker',
                 hired: snapshot.hasBakerStaff,
                 hireRole: 'baker',
-                hireCost: 240,
+                hireCost: STAFF_HIRE_COSTS.baker,
                 nameEs: 'Panadero de Hornos (3D)',
                 nameEn: 'Oven Baker (3D)',
-                roleEs: 'Hornea automáticamente (1.50s → 0.40s/pan) y abastece vitrinas',
-                roleEn: 'Auto-bakes in idle ovens (1.50s → 0.40s/loaf) & restocks',
+                roleEs: 'Hornos: hornea automáticamente (1.50s → 0.62s/pan) y abastece vitrinas',
+                roleEn: 'Ovens: auto-bakes in idle ovens (1.50s → 0.62s/loaf) & restocks',
               },
             ];
+            const serverMember = snapshot.hiredStaff.find((s) => s.role === 'server');
+            const cleanerMember = snapshot.hiredStaff.find((s) => s.role === 'cleaner');
+            const promoterMember = snapshot.hiredStaff.find((s) => s.role === 'promoter');
+            const cleanPct = Math.round(snapshot.cleanliness ?? 100);
+            const cleanTierText =
+              cleanPct >= 85
+                ? lang === 'es'
+                  ? '+10% propinas'
+                  : '+10% tips'
+                : cleanPct < 40
+                  ? lang === 'es'
+                    ? '-22% propinas'
+                    : '-22% tips'
+                  : cleanPct < 60
+                    ? lang === 'es'
+                      ? '-10% propinas'
+                      : '-10% tips'
+                    : lang === 'es'
+                      ? 'Normal'
+                      : 'Normal';
+            const activePromoterSkin =
+              PROMOTER_SKINS_CATALOG.find((s) => s.id === snapshot.promoterSkinId) ??
+              PROMOTER_SKINS_CATALOG[0];
+            const promoterTrafficPct =
+              18 +
+              ((promoterMember?.level ?? 1) - 1) * 5 +
+              activePromoterSkin.trafficBonusPct;
+
             return (
             <div className="flex flex-col gap-1.5">
               {/* CONTRATACIÓN INMEDIATA DESDE NIVEL 1 + MEJORAS INDIVIDUALES (TAMBIÉN TOCABLES EN 3D) */}
@@ -1175,13 +1208,9 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                                     ? lang === 'es'
                                       ? 'Cobrando'
                                       : 'Checkout'
-                                    : snapshot.staffVisualState.cashierTask === 'delivering'
-                                      ? lang === 'es'
-                                        ? 'En mesa'
-                                        : 'At table'
-                                      : lang === 'es'
-                                        ? 'En espera'
-                                        : 'Standby'}
+                                    : lang === 'es'
+                                      ? 'En espera'
+                                      : 'Standby'}
                               </span>
                             </div>
                           ) : (
@@ -1282,6 +1311,380 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 </div>
               </div>
 
+              {/* ESTACIONES ESPECIALIZADAS: SALÓN (MESERO), LIMPIEZA (ASEO) Y EXTERIOR (PROMOTOR CON BOTARGA) */}
+              <div className="rounded-lg border border-[#e0a863]/65 bg-[#fffaf0] p-1.5 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <span className="font-extrabold text-[#4e2612]">
+                    {lang === 'es'
+                      ? 'Estaciones de Trabajo y Roles 3D'
+                      : '3D Workstations & Specialized Roles'}
+                  </span>
+                  <span className="rounded bg-[#fef3c7] px-1.5 py-0.25 text-[9px] font-extrabold text-[#92400e]">
+                    {lang === 'es'
+                      ? 'Salón · Limpieza · Exterior'
+                      : 'Floor · Cleaning · Street'}
+                  </span>
+                </div>
+
+                <div className="mt-1 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                  {/* Estación 1: Salón / Mesas -> Mesero */}
+                  <div
+                    className={`flex flex-col justify-between rounded-md border p-1.5 ${
+                      serverMember
+                        ? 'border-[#10b981]/55 bg-[#fffcf5]'
+                        : 'border-[#e6be82]/70 bg-[#fff8eb]'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-1">
+                        <div className="min-w-0">
+                          <span className="inline-block rounded bg-[#e0f2fe] px-1 py-0.2 text-[8.5px] font-extrabold text-[#0369a1]">
+                            {lang === 'es' ? 'Salón y Mesas' : 'Dining Room'}
+                          </span>
+                          <div className="mt-0.5 flex items-center gap-1 font-extrabold text-[#361c10]">
+                            <Coffee className="h-3 w-3 shrink-0 text-[#0d9488]" />
+                            <span className="truncate">
+                              {lang === 'es' ? 'Mesero de Salón' : 'Table Server'}
+                            </span>
+                          </div>
+                        </div>
+                        {serverMember ? (
+                          <span className="font-mono-tabular shrink-0 rounded bg-[#dcfce7] px-1 py-0.25 text-[8.5px] font-extrabold text-[#15803d]">
+                            {lang === 'es' ? `Nv.${serverMember.level}/5` : `Lv.${serverMember.level}/5`}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-0.5 text-[9.5px] leading-snug text-[#784625]">
+                        {lang === 'es'
+                          ? 'Atiende mesas y sirve pedidos sentados automáticamente.'
+                          : 'Automatically delivers baked orders to seated table guests.'}
+                      </p>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1">
+                      {serverMember ? (
+                        <>
+                          <span className="rounded bg-[#e0f2fe] px-1 py-0.2 text-[8.5px] font-bold text-[#0369a1]">
+                            {snapshot.staffVisualState.serverTask === 'serving'
+                              ? lang === 'es'
+                                ? 'Sirviendo mesa'
+                                : 'Serving table'
+                              : lang === 'es'
+                                ? 'Listo en salón'
+                                : 'On floor'}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={serverMember.level >= 5}
+                              onClick={() => onTrainStaff(serverMember.id)}
+                              className="cursor-pointer rounded bg-[#e0f2fe] px-1.5 py-0.5 text-[9px] font-bold text-[#0369a1] hover:bg-[#bae6fd] disabled:cursor-not-allowed disabled:opacity-45"
+                            >
+                              {serverMember.level >= 5
+                                ? lang === 'es'
+                                  ? 'Máx'
+                                  : 'Max'
+                                : `${t.train} ($${Math.round(serverMember.hiredCost * 0.65 * serverMember.level)})`}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onFireStaff(serverMember.id)}
+                              className="cursor-pointer rounded bg-[#fee2e2] px-1.5 py-0.5 text-[9px] font-bold text-[#b91c1c] hover:bg-[#fecaca]"
+                            >
+                              {t.fire}
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-[8.5px] font-semibold text-[#9a785c]">
+                            {snapshot.waitingTableServiceCount > 0
+                              ? lang === 'es'
+                                ? `${snapshot.waitingTableServiceCount} mesa(s) esperando`
+                                : `${snapshot.waitingTableServiceCount} table(s) waiting`
+                              : lang === 'es'
+                                ? 'Servicio manual activo'
+                                : 'Manual service active'}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={snapshot.money < STAFF_HIRE_COSTS.server}
+                            onClick={() => onHireStaff('server')}
+                            className="min-h-[26px] shrink-0 cursor-pointer rounded-md bg-gradient-to-b from-[#10b981] to-[#047857] px-2 py-0.5 text-[9.5px] font-extrabold text-white shadow-xs hover:from-[#059669] hover:to-[#065f46] disabled:cursor-not-allowed disabled:opacity-45"
+                          >
+                            {lang === 'es'
+                              ? `Contratar ($${STAFF_HIRE_COSTS.server})`
+                              : `Hire ($${STAFF_HIRE_COSTS.server})`}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Estación 2: Limpieza -> Personal de Aseo */}
+                  <div
+                    className={`flex flex-col justify-between rounded-md border p-1.5 ${
+                      cleanerMember
+                        ? 'border-[#10b981]/55 bg-[#fffcf5]'
+                        : 'border-[#e6be82]/70 bg-[#fff8eb]'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-1">
+                        <div className="min-w-0">
+                          <span className="inline-block rounded bg-[#dcfce7] px-1 py-0.2 text-[8.5px] font-extrabold text-[#15803d]">
+                            {lang === 'es' ? 'Limpieza 3D' : 'Cleaning 3D'}
+                          </span>
+                          <div className="mt-0.5 flex items-center gap-1 font-extrabold text-[#361c10]">
+                            <Sparkles className="h-3 w-3 shrink-0 text-[#059669]" />
+                            <span className="truncate">
+                              {lang === 'es' ? 'Personal de Aseo' : 'Bakery Cleaner'}
+                            </span>
+                          </div>
+                        </div>
+                        <span
+                          className={`font-mono-tabular shrink-0 rounded px-1 py-0.25 text-[8.5px] font-extrabold ${
+                            cleanPct >= 85
+                              ? 'bg-[#dcfce7] text-[#15803d]'
+                              : cleanPct < 60
+                                ? 'bg-[#fee2e2] text-[#b91c1c]'
+                                : 'bg-[#fef3c7] text-[#b45309]'
+                          }`}
+                        >
+                          {cleanPct}% · {cleanTierText}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[9.5px] leading-snug text-[#784625]">
+                        {lang === 'es'
+                          ? 'Barre migas del suelo y estaciones; mantiene +10% en propinas.'
+                          : 'Sweeps floor & station crumbs automatically to keep +10% tips.'}
+                      </p>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1">
+                      {cleanerMember ? (
+                        <>
+                          <span className="rounded bg-[#dcfce7] px-1 py-0.2 text-[8.5px] font-bold text-[#15803d]">
+                            {snapshot.staffVisualState.cleanerTask === 'cleaning'
+                              ? lang === 'es'
+                                ? 'Barriendo local'
+                                : 'Sweeping'
+                              : lang === 'es'
+                                ? `Nv.${cleanerMember.level}/5 · Patrulla`
+                                : `Lv.${cleanerMember.level}/5 · Patrol`}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={cleanerMember.level >= 5}
+                              onClick={() => onTrainStaff(cleanerMember.id)}
+                              className="cursor-pointer rounded bg-[#e0f2fe] px-1.5 py-0.5 text-[9px] font-bold text-[#0369a1] hover:bg-[#bae6fd] disabled:cursor-not-allowed disabled:opacity-45"
+                            >
+                              {cleanerMember.level >= 5
+                                ? lang === 'es'
+                                  ? 'Máx'
+                                  : 'Max'
+                                : `${t.train} ($${Math.round(cleanerMember.hiredCost * 0.65 * cleanerMember.level)})`}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onFireStaff(cleanerMember.id)}
+                              className="cursor-pointer rounded bg-[#fee2e2] px-1.5 py-0.5 text-[9px] font-bold text-[#b91c1c] hover:bg-[#fecaca]"
+                            >
+                              {t.fire}
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          {onCleanBakery && cleanPct < 98 ? (
+                            <button
+                              type="button"
+                              onClick={onCleanBakery}
+                              className="cursor-pointer rounded border border-[#10b981]/55 bg-[#ecfdf5] px-1.5 py-0.5 text-[9px] font-extrabold text-[#047857] hover:bg-[#d1fae5]"
+                            >
+                              {lang === 'es' ? 'Limpiar ahora' : 'Clean now'}
+                            </button>
+                          ) : (
+                            <span className="text-[8.5px] font-semibold text-[#9a785c]">
+                              {lang === 'es' ? 'Toca manchas 3D' : 'Tap 3D grime'}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            disabled={snapshot.money < STAFF_HIRE_COSTS.cleaner}
+                            onClick={() => onHireStaff('cleaner')}
+                            className="min-h-[26px] shrink-0 cursor-pointer rounded-md bg-gradient-to-b from-[#10b981] to-[#047857] px-2 py-0.5 text-[9.5px] font-extrabold text-white shadow-xs hover:from-[#059669] hover:to-[#065f46] disabled:cursor-not-allowed disabled:opacity-45"
+                          >
+                            {lang === 'es'
+                              ? `Contratar ($${STAFF_HIRE_COSTS.cleaner})`
+                              : `Hire ($${STAFF_HIRE_COSTS.cleaner})`}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Estación 3: Exterior -> Promotor con Botarga */}
+                  <div
+                    className={`flex flex-col justify-between rounded-md border p-1.5 ${
+                      promoterMember
+                        ? 'border-[#f59e0b]/70 bg-[#fffcf5]'
+                        : 'border-[#e6be82]/70 bg-[#fff8eb]'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-1">
+                        <div className="min-w-0">
+                          <span className="inline-block rounded bg-[#fef3c7] px-1 py-0.2 text-[8.5px] font-extrabold text-[#b45309]">
+                            {lang === 'es' ? 'Exterior · Acera' : 'Street Front'}
+                          </span>
+                          <div className="mt-0.5 flex items-center gap-1 font-extrabold text-[#361c10]">
+                            <TrendingUp className="h-3 w-3 shrink-0 text-[#d97706]" />
+                            <span className="truncate">
+                              {lang === 'es' ? 'Promotor Exterior' : 'Street Promoter'}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1 py-0.25 text-[8.5px] font-extrabold text-[#92400e]">
+                          +{promoterTrafficPct}% {lang === 'es' ? 'flujo' : 'traffic'}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[9.5px] leading-snug text-[#784625]">
+                        {lang === 'es'
+                          ? 'Anima en la entrada con botarga 3D para atraer mucho más público.'
+                          : 'Draws extra street shoppers outside in 3D with swappable mascot suits.'}
+                      </p>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1">
+                      {promoterMember ? (
+                        <>
+                          <span className="rounded bg-[#fef3c7] px-1 py-0.2 text-[8.5px] font-bold text-[#92400e]">
+                            {lang === 'es'
+                              ? `Nv.${promoterMember.level}/5 · Activo`
+                              : `Lv.${promoterMember.level}/5 · Active`}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={promoterMember.level >= 5}
+                              onClick={() => onTrainStaff(promoterMember.id)}
+                              className="cursor-pointer rounded bg-[#e0f2fe] px-1.5 py-0.5 text-[9px] font-bold text-[#0369a1] hover:bg-[#bae6fd] disabled:cursor-not-allowed disabled:opacity-45"
+                            >
+                              {promoterMember.level >= 5
+                                ? lang === 'es'
+                                  ? 'Máx'
+                                  : 'Max'
+                                : `${t.train} ($${Math.round(promoterMember.hiredCost * 0.65 * promoterMember.level)})`}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onFireStaff(promoterMember.id)}
+                              className="cursor-pointer rounded bg-[#fee2e2] px-1.5 py-0.5 text-[9px] font-bold text-[#b91c1c] hover:bg-[#fecaca]"
+                            >
+                              {t.fire}
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-[8.5px] font-semibold text-[#9a785c]">
+                            {lang === 'es' ? 'Rol premium exterior' : 'Premium outdoor role'}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={snapshot.money < STAFF_HIRE_COSTS.promoter}
+                            onClick={() => onHireStaff('promoter')}
+                            className="min-h-[26px] shrink-0 cursor-pointer rounded-md bg-gradient-to-b from-[#f59e0b] to-[#d97706] px-2 py-0.5 text-[9.5px] font-extrabold text-[#2b1105] shadow-xs hover:from-[#fbbf24] hover:to-[#b45309] disabled:cursor-not-allowed disabled:opacity-45"
+                          >
+                            {lang === 'es'
+                              ? `Contratar ($${STAFF_HIRE_COSTS.promoter})`
+                              : `Hire ($${STAFF_HIRE_COSTS.promoter})`}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Vestuario 3D del Promotor: Botarga Taza Café, Bollo Dorado, Clásico y Temporada */}
+                <div className="mt-1.5 rounded-md border border-[#f59e0b]/45 bg-[#fffcf4] p-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="text-[10px] font-extrabold text-[#4e2612]">
+                      {lang === 'es'
+                        ? 'Botargas y Uniformes 3D del Promotor'
+                        : 'Promoter 3D Mascots & Uniforms'}
+                    </span>
+                    <span className="text-[9px] font-semibold text-[#92400e]">
+                      {promoterMember
+                        ? lang === 'es'
+                          ? `Activo: ${activePromoterSkin.nameEs}`
+                          : `Active: ${activePromoterSkin.nameEn}`
+                        : lang === 'es'
+                          ? 'Contrata al Promotor para lucirla afuera'
+                          : 'Hire Promoter to display outside'}
+                    </span>
+                  </div>
+                  <div className="mt-1 grid grid-cols-2 gap-1 sm:grid-cols-4">
+                    {PROMOTER_SKINS_CATALOG.map((skin) => {
+                      const unlocked = snapshot.unlockedPromoterSkins.includes(skin.id);
+                      const equipped = snapshot.promoterSkinId === skin.id;
+                      const canBuy = snapshot.money >= skin.cost;
+                      return (
+                        <button
+                          key={skin.id}
+                          type="button"
+                          disabled={!unlocked && !canBuy}
+                          onClick={() => onSelectOrBuyPromoterSkin?.(skin.id)}
+                          title={lang === 'es' ? skin.descEs : skin.descEn}
+                          className={`flex flex-col items-start justify-between rounded-md border p-1 text-left transition-colors ${
+                            equipped
+                              ? 'cursor-default border-[#d97706] bg-[#fef3c7]'
+                              : unlocked
+                                ? 'cursor-pointer border-[#10b981]/50 bg-[#f0fdf4] hover:bg-[#dcfce7]'
+                                : canBuy
+                                  ? 'cursor-pointer border-[#e4b674] bg-white hover:bg-[#fff7e6]'
+                                  : 'cursor-not-allowed border-[#e4b674]/40 bg-[#f9f4eb] opacity-60'
+                          }`}
+                        >
+                          <div className="flex w-full items-center justify-between gap-1">
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/25"
+                              style={{ backgroundColor: skin.accentHex }}
+                            />
+                            <span className="truncate text-[9px] font-extrabold text-[#361c10]">
+                              {lang === 'es' ? skin.nameEs : skin.nameEn}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex w-full items-center justify-between gap-1 text-[8.5px] font-bold">
+                            <span className="text-[#0f766e]">
+                              +{skin.trafficBonusPct}% / +{skin.tipBonusPct}%
+                            </span>
+                            <span
+                              className={`font-mono-tabular rounded px-1 py-0.2 font-extrabold ${
+                                equipped
+                                  ? 'bg-[#d97706] text-white'
+                                  : unlocked
+                                    ? 'bg-[#047857] text-white'
+                                    : 'bg-[#78350f] text-[#fef08a]'
+                              }`}
+                            >
+                              {equipped
+                                ? lang === 'es'
+                                  ? 'Puesta'
+                                  : 'Equipped'
+                                : unlocked
+                                  ? lang === 'es'
+                                    ? 'Equipar'
+                                    : 'Equip'
+                                  : `$${skin.cost}`}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
               {staffSecurityLocked && (
                 <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-dashed border-[#7c3aed]/55 bg-[#faf5ff] px-2 py-1 text-[10.5px] text-[#5b21b6]">
                   <div className="flex items-center gap-1 font-extrabold">
@@ -1336,13 +1739,26 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         ? lang === 'es'
                           ? 'Cajero / Recepcionista'
                           : 'Cashier / Receptionist'
-                        : staff.role === 'guard'
+                        : staff.role === 'server'
                           ? lang === 'es'
-                            ? 'Velador 21:00–05:00'
-                            : 'Night Guard 21:00–05:00'
-                          : lang === 'es'
-                            ? 'Operario'
-                            : 'Operator';
+                            ? 'Mesero de Salón'
+                            : 'Table Server'
+                          : staff.role === 'cleaner'
+                            ? lang === 'es'
+                              ? 'Personal de Aseo'
+                              : 'Cleaner'
+                            : staff.role === 'promoter'
+                              ? lang === 'es'
+                                ? 'Promotor Exterior'
+                                : 'Street Promoter'
+                              : staff.role === 'guard'
+                                ? lang === 'es'
+                                  ? 'Velador 21:00–05:00'
+                                  : 'Night Guard 21:00–05:00'
+                                : lang === 'es'
+                                  ? 'Operario'
+                                  : 'Operator';
+                  const isMaxStaffLv = staff.level >= 5;
                   return (
                     <div key={staff.id} className="flex items-center justify-between rounded-lg border border-[#dfb580]/50 bg-white p-1.5 shadow-2xs">
                       <div className="min-w-0 pr-1">
@@ -1353,7 +1769,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                           </span>
                         </div>
                         <div className="text-[9.5px] font-semibold text-[#784625]">
-                          {lang === 'es' ? `Nv. ${staff.level}` : `Lv. ${staff.level}`} · {staff.traitName} (+{staff.bonusPercent}%)
+                          {lang === 'es' ? `Nv. ${staff.level}/5` : `Lv. ${staff.level}/5`} · {staff.traitName} (+{staff.bonusPercent}%)
                         </div>
                         <div className="text-[9px] text-[#9a785c]">
                           {lang === 'es' ? `Sueldo: $${staff.upkeepCost}/ciclo` : `Wage: $${staff.upkeepCost}/cycle`}
@@ -1362,11 +1778,15 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                       <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
-                          disabled={staff.role === 'guard' && staffSecurityLocked}
+                          disabled={isMaxStaffLv || (staff.role === 'guard' && staffSecurityLocked)}
                           onClick={() => onTrainStaff(staff.id)}
                           className="cursor-pointer rounded bg-[#e0f2fe] px-1.5 py-0.5 text-[9.5px] font-bold text-[#0369a1] hover:bg-[#bae6fd] disabled:cursor-not-allowed disabled:opacity-45"
                         >
-                          {t.train} (${Math.round(staff.hiredCost * 0.65 * staff.level)})
+                          {isMaxStaffLv
+                            ? lang === 'es'
+                              ? 'Máx'
+                              : 'Max'
+                            : `${t.train} ($${Math.round(staff.hiredCost * 0.65 * staff.level)})`}
                         </button>
                         <button
                           type="button"
@@ -1382,8 +1802,8 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 {snapshot.hiredStaff.length === 0 && (
                   <div className="py-1.5 text-center text-[10.5px] font-semibold text-[#9a785c] sm:col-span-2">
                     {lang === 'es'
-                      ? 'Sin personal contratado aún. Empieza contratando al Cajero ($120) o al Panadero ($240) arriba.'
-                      : 'No staff hired yet. Hire your Cashier ($120) or Oven Baker ($240) above to begin automating.'}
+                      ? 'Sin personal contratado aún. Contrata al Cajero ($120), Panadero ($240), Mesero ($185), Aseo ($160) o Promotor ($850).'
+                      : 'No staff hired yet. Hire your Cashier ($120), Baker ($240), Server ($185), Cleaner ($160), or Promoter ($850).'}
                   </div>
                 )}
               </div>

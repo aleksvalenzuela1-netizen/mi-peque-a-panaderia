@@ -38,6 +38,7 @@ import {
   MovableObjectId,
   PlacementValidationReason,
   ProductId,
+  PromoterSkinId,
   SHOP_ITEMS_CATALOG,
   ShopItemId,
   StationId,
@@ -50,6 +51,7 @@ import {
   DeliveryRiderRig,
   disposeCustomerRig,
   disposeDeliveryRiderRig,
+  syncObjectVisualEvolution,
 } from './bakeryModels';
 import { createFloatingBadgeTexture, createFloorStyleTexture } from './proceduralTextures';
 import { soundEngine } from '../audio/soundEngine';
@@ -92,6 +94,9 @@ interface BakeryViewportProps {
   onSelectPlacedItem: (itemId: MovableObjectId, anchor?: { x: number; y: number }) => void;
   onSelectEmployee?: (employeeId: PrincipalBakerId, anchor?: { x: number; y: number }) => void;
   onServeCounterCustomer?: (customerId?: string) => void;
+  onServeTableCustomer?: (customerId?: string) => void;
+  onCleanBakery?: () => void;
+  onSelectPromoter?: () => void;
   onCatchThief?: () => void;
   onClaimPerfectBake?: () => void;
   onSelectMovableObject: (id: MovableObjectId) => void;
@@ -417,6 +422,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   onSelectPlacedItem,
   onSelectEmployee,
   onServeCounterCustomer,
+  onServeTableCustomer,
+  onCleanBakery,
+  onSelectPromoter,
   onCatchThief,
   onClaimPerfectBake,
   onSelectMovableObject,
@@ -439,6 +447,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   const onSelectPlacedItemRef = useRef(onSelectPlacedItem);
   const onSelectEmployeeRef = useRef(onSelectEmployee);
   const onServeCounterCustomerRef = useRef(onServeCounterCustomer);
+  const onServeTableCustomerRef = useRef(onServeTableCustomer);
+  const onCleanBakeryRef = useRef(onCleanBakery);
+  const onSelectPromoterRef = useRef(onSelectPromoter);
   const onCatchThiefRef = useRef(onCatchThief);
   const onClaimPerfectBakeRef = useRef(onClaimPerfectBake);
   const onSelectMovableObjectRef = useRef(onSelectMovableObject);
@@ -461,6 +472,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   onSelectPlacedItemRef.current = onSelectPlacedItem;
   onSelectEmployeeRef.current = onSelectEmployee;
   onServeCounterCustomerRef.current = onServeCounterCustomer;
+  onServeTableCustomerRef.current = onServeTableCustomer;
+  onCleanBakeryRef.current = onCleanBakery;
+  onSelectPromoterRef.current = onSelectPromoter;
   onCatchThiefRef.current = onCatchThief;
   onClaimPerfectBakeRef.current = onClaimPerfectBake;
   onSelectMovableObjectRef.current = onSelectMovableObject;
@@ -1378,6 +1392,63 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         }
       }
 
+      // 1a) Comprobar si tocó un invitado sentado esperando servicio manual de mesa (sin Mesero)
+      if (!simRef.current.staff.serverActive) {
+        const seatedWaiting = simRef.current.customers.filter(
+          (c) =>
+            c.state === 'sitting' &&
+            c.seatedTableId &&
+            !c.hasWaitedInSeat &&
+            Math.hypot(c.targetX - c.x, c.targetZ - c.z) <= 0.4,
+        );
+        if (seatedWaiting.length > 0) {
+          const seatRoots: Array<{ id: string; group: THREE.Object3D }> = [];
+          for (const c of seatedWaiting) {
+            const rig = customerRigs.get(c.id);
+            if (rig && rig.group.visible) seatRoots.push({ id: c.id, group: rig.group });
+          }
+          if (seatRoots.length > 0) {
+            const seatHits = raycaster.intersectObjects(
+              seatRoots.map((s) => s.group),
+              true,
+            );
+            if (seatHits.length > 0) {
+              let obj: THREE.Object3D | null = seatHits[0].object;
+              let matchedId: string | undefined;
+              while (obj) {
+                const found = seatRoots.find((s) => s.group === obj);
+                if (found) {
+                  matchedId = found.id;
+                  break;
+                }
+                obj = obj.parent;
+              }
+              onServeTableCustomerRef.current?.(matchedId);
+              return;
+            }
+          }
+        }
+      }
+
+      // 1aa) Comprobar si el jugador tocó una mancha de suciedad/migas para limpiar manualmente
+      const visibleGrime = world.floorGrimeSpots.filter((s) => s.visible);
+      if (visibleGrime.length > 0) {
+        const grimeHits = raycaster.intersectObjects(visibleGrime, true);
+        if (grimeHits.length > 0) {
+          onCleanBakeryRef.current?.();
+          return;
+        }
+      }
+
+      // 1ab) Comprobar si tocó al Promotor Exterior con Botarga para personalizar/gestionar
+      if (world.promoterGroup.visible) {
+        const promoHits = raycaster.intersectObject(world.promoterGroup, true);
+        if (promoHits.length > 0) {
+          onSelectPromoterRef.current?.();
+          return;
+        }
+      }
+
       // 1b) Comprobar si el jugador tocó al Panadero de Hornos o al Cajero 3D (cuando están contratados)
       if (world.bakerGroup.visible) {
         const bakerHits = raycaster.intersectObject(world.bakerGroup, true);
@@ -1524,6 +1595,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     let lastPatioL: boolean | null = null;
     let lastPatioR: boolean | null = null;
     let lastParking: boolean | null = null;
+    const lastRenderedObjectLevels: Record<string, number> = {};
+    const objectUpgradeBounceTimers: Record<string, number> = {};
+    let lastLevelCityCode = '';
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -2205,15 +2279,15 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       }
 
       const visibleGrimeCount =
-        sim.cleanliness >= 80
+        sim.cleanliness >= 92
           ? 0
-          : sim.cleanliness >= 65
-            ? 1
-            : sim.cleanliness >= 50
-              ? 3
-              : sim.cleanliness >= 35
-                ? 4
-                : world.floorGrimeSpots.length;
+          : Math.min(
+              world.floorGrimeSpots.length,
+              Math.max(
+                1,
+                Math.ceil(((92 - sim.cleanliness) / 76) * world.floorGrimeSpots.length),
+              ),
+            );
       for (let gIdx = 0; gIdx < world.floorGrimeSpots.length; gIdx++) {
         world.floorGrimeSpots[gIdx].visible = gIdx < visibleGrimeCount;
       }
@@ -2419,8 +2493,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         perfectBakeGroup.visible = false;
       }
 
+      const mainOvenItemLv = sim.cityItemLevels[sim.currentCountryCode]?.['machArtisanOven'] ?? 1;
       world.ovenUpperDecks.forEach((deck) => {
-        deck.visible = sim.upgrades.ovenSpeed >= 2;
+        deck.visible = sim.upgrades.ovenSpeed >= 2 || mainOvenItemLv >= 4;
       });
 
       for (let oi = 0; oi < ovenBounceTimers.length; oi++) {
@@ -2499,6 +2574,13 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
 
       // E) Arco floral (fachada) y sincronización unificada de TODOS los objetos movibles de la panadería
       world.decorFloralArch.visible = sim.unlockedRewards.has('decorFloralArch');
+      if (lastLevelCityCode !== sim.currentCountryCode) {
+        lastLevelCityCode = sim.currentCountryCode;
+        for (const k of Object.keys(lastRenderedObjectLevels)) {
+          delete lastRenderedObjectLevels[k];
+        }
+      }
+      const curCityItemLevels = sim.cityItemLevels[sim.currentCountryCode] ?? {};
 
       for (let i = 0; i < ALL_MOVABLE_IDS.length; i++) {
         const id = ALL_MOVABLE_IDS[i];
@@ -2551,6 +2633,27 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         const liftY = isDraftItem ? baseY + 0.09 + Math.sin(nowSec * 6.0) * 0.035 : baseY;
         grp.position.set(worldCenter.x, liftY, worldCenter.z);
         grp.rotation.y = worldCenter.rotY;
+
+        const objLv = curCityItemLevels[id] ?? 1;
+        syncObjectVisualEvolution(id, grp, objLv);
+        const prevLv = lastRenderedObjectLevels[id];
+        if (prevLv !== undefined && objLv > prevLv) {
+          objectUpgradeBounceTimers[id] = 0.46;
+          emitSparkBurst(worldCenter.x, baseY + 0.95, worldCenter.z, 0xfbbf24, 7);
+        }
+        lastRenderedObjectLevels[id] = objLv;
+
+        if (!world.ovenGroups.includes(grp)) {
+          const bounceT = objectUpgradeBounceTimers[id] ?? 0;
+          if (bounceT > 0) {
+            const nextT = Math.max(0, bounceT - rawDt);
+            objectUpgradeBounceTimers[id] = nextT;
+            const pop = Math.sin((nextT / 0.46) * Math.PI) * 0.14;
+            grp.scale.set(1 - pop * 0.35, 1 + pop, 1 - pop * 0.35);
+          } else {
+            grp.scale.set(1, 1, 1);
+          }
+        }
       }
 
       // Actualizar luces focales de hornos y vitrinas siguiendo sus posiciones actuales
@@ -2758,6 +2861,74 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           12,
           rawDt,
         );
+      }
+
+      // Mesero de Salón NPC (lleva charola a mesas sentadas)
+      world.serverGroup.visible = sim.staff.serverActive;
+      if (world.serverGroup.visible) {
+        const sTask = sim.staff.serverTask;
+        const sWalking = sTask === 'walking';
+        const sServing = sTask === 'serving';
+        const sStride = sWalking ? Math.abs(Math.sin(sim.staff.serverWalkPhase)) * 0.025 : 0;
+        world.serverGroup.position.set(sim.staff.serverX, sStride, sim.staff.serverZ);
+        world.serverGroup.rotation.y = dampAngle(
+          world.serverGroup.rotation.y,
+          sim.staff.serverRotY,
+          10,
+          rawDt,
+        );
+        const sSwing = sWalking ? Math.sin(sim.staff.serverWalkPhase) * 0.34 : 0;
+        world.serverLeftLeg.rotation.x = THREE.MathUtils.damp(world.serverLeftLeg.rotation.x, sSwing, 10, rawDt);
+        world.serverRightLeg.rotation.x = THREE.MathUtils.damp(world.serverRightLeg.rotation.x, -sSwing, 10, rawDt);
+        const sArmTargetL = sServing ? -1.05 + Math.sin(nowSec * 8) * 0.14 : -0.75;
+        const sArmTargetR = sServing ? -0.95 : -0.88;
+        world.serverLeftArm.rotation.x = THREE.MathUtils.damp(world.serverLeftArm.rotation.x, sArmTargetL, 10, rawDt);
+        world.serverRightArm.rotation.x = THREE.MathUtils.damp(world.serverRightArm.rotation.x, sArmTargetR, 10, rawDt);
+        world.serverTrayGroup.rotation.z = sServing ? Math.sin(nowSec * 7) * 0.08 : 0;
+      }
+
+      // Personal de Aseo NPC (patrulla y barre suciedad/migas)
+      world.cleanerGroup.visible = sim.staff.cleanerActive;
+      if (world.cleanerGroup.visible) {
+        const cTask = sim.staff.cleanerTask;
+        const cPatrolling = cTask === 'patrolling';
+        const cSweeping = cTask === 'cleaning';
+        const cStride = cPatrolling ? Math.abs(Math.sin(sim.staff.cleanerWalkPhase)) * 0.022 : 0;
+        world.cleanerGroup.position.set(sim.staff.cleanerX, cStride, sim.staff.cleanerZ);
+        world.cleanerGroup.rotation.y = dampAngle(
+          world.cleanerGroup.rotation.y,
+          sim.staff.cleanerRotY,
+          10,
+          rawDt,
+        );
+        const cSwing = cPatrolling ? Math.sin(sim.staff.cleanerWalkPhase) * 0.32 : 0;
+        world.cleanerLeftLeg.rotation.x = THREE.MathUtils.damp(world.cleanerLeftLeg.rotation.x, cSwing, 10, rawDt);
+        world.cleanerRightLeg.rotation.x = THREE.MathUtils.damp(world.cleanerRightLeg.rotation.x, -cSwing, 10, rawDt);
+        const sweepOsc = cSweeping ? Math.sin(nowSec * 10) * 0.42 : 0;
+        world.cleanerLeftArm.rotation.x = THREE.MathUtils.damp(world.cleanerLeftArm.rotation.x, -0.65 + sweepOsc * 0.5, 12, rawDt);
+        world.cleanerRightArm.rotation.x = THREE.MathUtils.damp(world.cleanerRightArm.rotation.x, -0.75 - sweepOsc * 0.5, 12, rawDt);
+        world.cleanerBroomGroup.rotation.z = sweepOsc * 0.65;
+      }
+
+      // Promotor Exterior con Botarga (anima en banqueta exterior + skin equipada)
+      world.promoterGroup.visible = sim.staff.promoterActive;
+      if (world.promoterGroup.visible) {
+        const pHop =
+          sim.staff.promoterTask === 'promoting' ? Math.abs(Math.sin(nowSec * 3.8)) * 0.042 : 0;
+        world.promoterGroup.position.set(sim.staff.promoterX, pHop, sim.staff.promoterZ);
+        world.promoterGroup.rotation.y = dampAngle(
+          world.promoterGroup.rotation.y,
+          sim.staff.promoterRotY,
+          8,
+          rawDt,
+        );
+        const wave = sim.staff.promoterTask === 'promoting' ? Math.sin(nowSec * 5.2) * 0.55 : 0.1;
+        world.promoterLeftArm.rotation.z = 0.25 + Math.abs(wave) * 0.65;
+        world.promoterRightArm.rotation.z = -0.25 - Math.abs(wave) * 0.65;
+        const activeSkinId = sim.staff.promoterSkinId;
+        (Object.keys(world.promoterVariantGroups) as PromoterSkinId[]).forEach((sk) => {
+          world.promoterVariantGroups[sk].visible = sk === activeSkinId;
+        });
       }
 
       // Velador / Guardia Nocturno NPC (patrulla visible 21:00–05:00 o al interceptar ladrón)

@@ -376,6 +376,80 @@ export function canPlaceMovableInPatio(id: MovableObjectId): boolean {
   return false;
 }
 
+export type PromoterSkinId =
+  | 'classic_flyer'
+  | 'coffee_mascot'
+  | 'bread_mascot'
+  | 'seasonal_uniform';
+
+export interface PromoterSkinConfig {
+  id: PromoterSkinId;
+  nameEs: string;
+  nameEn: string;
+  descEs: string;
+  descEn: string;
+  cost: number;
+  trafficBonusPct: number;
+  tipBonusPct: number;
+  accentHex: string;
+}
+
+export const PROMOTER_SKINS_CATALOG: PromoterSkinConfig[] = [
+  {
+    id: 'classic_flyer',
+    nameEs: 'Promotor Clásico',
+    nameEn: 'Classic Flyer',
+    descEs: 'Uniforme de calle con letrero de ofertas del día.',
+    descEn: 'Street uniform with daily specials sandwich board.',
+    cost: 0,
+    trafficBonusPct: 0,
+    tipBonusPct: 0,
+    accentHex: '#d97706',
+  },
+  {
+    id: 'coffee_mascot',
+    nameEs: 'Botarga Taza Café',
+    nameEn: 'Coffee Cup Mascot',
+    descEs: 'Disfraz gigante de café humeante (+6% flujo · +4% propinas).',
+    descEn: 'Giant steaming coffee mascot suit (+6% traffic · +4% tips).',
+    cost: 280,
+    trafficBonusPct: 6,
+    tipBonusPct: 4,
+    accentHex: '#78350f',
+  },
+  {
+    id: 'bread_mascot',
+    nameEs: 'Botarga Bollo Dorado',
+    nameEn: 'Golden Bread Mascot',
+    descEs: 'Botarga de bollo recién horneado (+10% flujo · +6% propinas).',
+    descEn: 'Fresh golden bread mascot suit (+10% traffic · +6% tips).',
+    cost: 420,
+    trafficBonusPct: 10,
+    tipBonusPct: 6,
+    accentHex: '#f59e0b',
+  },
+  {
+    id: 'seasonal_uniform',
+    nameEs: 'Uniforme de Temporada',
+    nameEn: 'Seasonal Parade Suit',
+    descEs: 'Traje festivo con banderines (+15% flujo · +10% propinas).',
+    descEn: 'Festive parade costume with banners (+15% traffic · +10% tips).',
+    cost: 620,
+    trafficBonusPct: 15,
+    tipBonusPct: 10,
+    accentHex: '#e11d48',
+  },
+];
+
+export const STAFF_HIRE_COSTS = {
+  waiter: 120,
+  baker: 240,
+  server: 185,
+  cleaner: 160,
+  promoter: 850,
+  guard: 200,
+} as const;
+
 export interface StaffVisualState {
   bakerActive: boolean;
   bakerX: number;
@@ -391,6 +465,24 @@ export interface StaffVisualState {
   cashierBobPhase: number;
   cashierWalkPhase: number;
   cashierTask: 'idle' | 'counter' | 'delivering';
+  serverActive: boolean;
+  serverX: number;
+  serverZ: number;
+  serverRotY: number;
+  serverTask: 'idle' | 'serving' | 'walking';
+  serverWalkPhase: number;
+  cleanerActive: boolean;
+  cleanerX: number;
+  cleanerZ: number;
+  cleanerRotY: number;
+  cleanerTask: 'idle' | 'cleaning' | 'patrolling';
+  cleanerWalkPhase: number;
+  promoterActive: boolean;
+  promoterX: number;
+  promoterZ: number;
+  promoterRotY: number;
+  promoterTask: 'idle' | 'promoting';
+  promoterSkinId: PromoterSkinId;
   guardActive: boolean;
   guardOnDuty: boolean;
   guardX: number;
@@ -1289,7 +1381,8 @@ export const STORE_ITEM_FEE_USD = 0;
 export const MAX_MOVABLE_ITEM_LEVEL = 25;
 
 export function getMovableItemBonusPct(level: number): number {
-  return Math.max(1, Math.min(MAX_MOVABLE_ITEM_LEVEL, Math.floor(level || 1)));
+  const clampedLv = Math.max(1, Math.min(MAX_MOVABLE_ITEM_LEVEL, Math.floor(level || 1)));
+  return Math.round(clampedLv * 0.8 * 10) / 10;
 }
 
 export type MovableItemUpgradeCategory = 'decor' | 'furniture' | 'machine';
@@ -1365,8 +1458,8 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
     return {
       statKind: 'bake_speed',
       unitKind: 'percent',
-      perLevelEs: '+1% Velocidad de horneado por nivel (hasta Niv. 25 en esta ciudad)',
-      perLevelEn: '+1% Baking speed per level (up to Lv 25 in this city)',
+      perLevelEs: '+0.8% Velocidad de horneado por nivel (hasta Niv. 25 · +20%)',
+      perLevelEn: '+0.8% Baking speed per level (up to Lv 25 · +20%)',
       shortStatEs: 'Velocidad de horneado',
       shortStatEn: 'Baking speed',
     };
@@ -1388,8 +1481,8 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
     return {
       statKind: 'capacity',
       unitKind: 'percent',
-      perLevelEs: '+1% Capacidad de vitrina/almacén por nivel (hasta Niv. 25 · +25%)',
-      perLevelEn: '+1% Display/storage capacity per level (up to Lv 25 · +25%)',
+      perLevelEs: '+0.8% Capacidad de vitrina/almacén por nivel (hasta Niv. 25 · +20%)',
+      perLevelEn: '+0.8% Display/storage capacity per level (up to Lv 25 · +20%)',
       shortStatEs: 'Capacidad de stock',
       shortStatEn: 'Stock capacity',
     };
@@ -1416,8 +1509,8 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
     return {
       statKind: 'patience',
       unitKind: 'percent',
-      perLevelEs: '+1% Paciencia de clientes por nivel (hasta Niv. 25 en esta ciudad)',
-      perLevelEn: '+1% Customer patience per level (up to Lv 25 in this city)',
+      perLevelEs: '+0.8% Paciencia de clientes por nivel (hasta Niv. 25 · +20%)',
+      perLevelEn: '+0.8% Customer patience per level (up to Lv 25 · +20%)',
       shortStatEs: 'Paciencia clientes',
       shortStatEn: 'Customer patience',
     };
@@ -1440,8 +1533,8 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
     return {
       statKind: 'tips',
       unitKind: 'percent',
-      perLevelEs: '+1% Propinas por nivel (hasta Niv. 25 en esta ciudad)',
-      perLevelEn: '+1% Customer tips per level (up to Lv 25 in this city)',
+      perLevelEs: '+0.8% Propinas por nivel (hasta Niv. 25 · +20%)',
+      perLevelEn: '+0.8% Customer tips per level (up to Lv 25 · +20%)',
       shortStatEs: 'Propinas',
       shortStatEn: 'Customer tips',
     };
@@ -1469,8 +1562,8 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
     return {
       statKind: 'traffic',
       unitKind: 'percent',
-      perLevelEs: '+1% Flujo de clientes por nivel (hasta Niv. 25 en esta ciudad)',
-      perLevelEn: '+1% Customer traffic per level (up to Lv 25 in this city)',
+      perLevelEs: '+0.8% Flujo de clientes por nivel (hasta Niv. 25 · +20%)',
+      perLevelEn: '+0.8% Customer traffic per level (up to Lv 25 · +20%)',
       shortStatEs: 'Flujo de clientes',
       shortStatEn: 'Foot traffic',
     };
@@ -1478,8 +1571,8 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
   return {
     statKind: 'sale_value',
     unitKind: 'percent',
-    perLevelEs: '+1% Valor de venta por nivel (hasta Niv. 25 en esta ciudad)',
-    perLevelEn: '+1% Sale value per level (up to Lv 25 in this city)',
+    perLevelEs: '+0.8% Valor de venta por nivel (hasta Niv. 25 · +20%)',
+    perLevelEn: '+0.8% Sale value per level (up to Lv 25 · +20%)',
     shortStatEs: 'Valor de venta',
     shortStatEn: 'Sale value',
   };
@@ -1755,6 +1848,8 @@ export interface BakerySaveData {
   serviceStreak?: number;
   perfectFreshCharges?: number;
   perfectFreshProductId?: ProductId | null;
+  promoterSkinId?: PromoterSkinId;
+  unlockedPromoterSkins?: PromoterSkinId[];
 }
 
 export interface VipReviewPayload {
@@ -1967,9 +2062,15 @@ export interface BakerySnapshot {
   securityUpgrades: Record<SecurityUpgradeId, number>;
   activeThief: ThiefEntity | null;
   waitingCounterCount: number;
+  waitingTableServiceCount: number;
   hasBakerStaff: boolean;
   hasCashierStaff: boolean;
+  hasServerStaff: boolean;
+  hasCleanerStaff: boolean;
+  hasPromoterStaff: boolean;
   hasGuardStaff: boolean;
+  promoterSkinId: PromoterSkinId;
+  unlockedPromoterSkins: PromoterSkinId[];
   // Expansión v1.1
   activeSkinId: BakerySkinId;
   unlockedSkins: BakerySkinId[];
@@ -1998,7 +2099,10 @@ export interface BakerySnapshot {
   perfectFreshProductId: ProductId | null;
   thievesFoiled: number;
   nightsSecured: number;
-  staffVisualState: Pick<StaffVisualState, 'bakerTask' | 'cashierTask' | 'guardTask' | 'guardOnDuty'>;
+  staffVisualState: Pick<
+    StaffVisualState,
+    'bakerTask' | 'cashierTask' | 'serverTask' | 'cleanerTask' | 'promoterTask' | 'promoterSkinId' | 'guardTask' | 'guardOnDuty'
+  >;
 }
 
 export interface EndOfDaySummary {
@@ -2017,7 +2121,7 @@ export interface EndOfDaySummary {
   nightSecured?: boolean;
 }
 
-export type StaffRole = 'waiter' | 'baker' | 'operator' | 'guard';
+export type StaffRole = 'waiter' | 'baker' | 'server' | 'cleaner' | 'promoter' | 'operator' | 'guard';
 
 export interface HiredStaffMember {
   id: string;
@@ -2577,7 +2681,7 @@ export const UPGRADES_CATALOG: UpgradeConfig[] = [
   {
     id: 'ovenSpeed',
     name: 'Hornos de Convección',
-    description: 'Hornea +7% más rápido por nivel y añade ranura extra en Niv. 3 y 5.',
+    description: 'Hornea +5.6% más rápido por nivel y añade ranura extra en Niv. 3 y 5.',
     maxLevel: 5,
     costs: [210, 380, 680, 1180],
     category: 'equipment',
@@ -2586,7 +2690,7 @@ export const UPGRADES_CATALOG: UpgradeConfig[] = [
   {
     id: 'displayCapacity',
     name: 'Vitrinas Panorámicas',
-    description: 'Amplía la vitrina +1 unidad por nivel (+2 en Niv. 5) y +6 kg de harina.',
+    description: 'Amplía la vitrina +8 uds por nivel y +5 kg de harina.',
     maxLevel: 5,
     costs: [175, 320, 560, 960],
     category: 'equipment',
@@ -2595,7 +2699,7 @@ export const UPGRADES_CATALOG: UpgradeConfig[] = [
   {
     id: 'bakerAssistant',
     name: 'Maestro Panadero',
-    description: 'Empleado 3D que hornea y repone vitrinas con ritmo progresivo (+8%/niv.).',
+    description: 'Empleado 3D que hornea y repone vitrinas con ritmo progresivo (+6.4%/niv.).',
     maxLevel: 3,
     costs: [420, 740, 1280],
     category: 'staff',
@@ -2604,7 +2708,7 @@ export const UPGRADES_CATALOG: UpgradeConfig[] = [
   {
     id: 'cashierBot',
     name: 'Asistente PanBot',
-    description: 'Acelera el cobro en caja +18% por nivel y recoge propinas de mesa.',
+    description: 'Acelera el cobro en caja +14.4% por nivel y mejora eficiencia.',
     maxLevel: 3,
     costs: [360, 640, 1100],
     category: 'staff',
@@ -2631,7 +2735,7 @@ export const UPGRADES_CATALOG: UpgradeConfig[] = [
   {
     id: 'cafeSeating',
     name: 'Terraza y Mesas Café',
-    description: 'Suma +1.5s de paciencia y +$0.55 de propina base en mesa por nivel.',
+    description: 'Suma +1.2s de paciencia y +$0.44 de propina base en mesa por nivel.',
     maxLevel: 3,
     costs: [210, 390],
     category: 'equipment',
@@ -2640,7 +2744,7 @@ export const UPGRADES_CATALOG: UpgradeConfig[] = [
   {
     id: 'sanitationCare',
     name: 'Higiene y Mantenimiento',
-    description: 'Reduce 16% el ensuciado del local por nivel y aporta +3% propinas.',
+    description: 'Reduce 12.8% el ensuciado del local por nivel y aporta +2.4% propinas.',
     maxLevel: 5,
     costs: [95, 195, 340, 560, 880],
     category: 'equipment',

@@ -13,6 +13,7 @@ import {
   Check,
   ChefHat,
   ChevronUp,
+  Coffee,
   Coins,
   Copy,
   Eye,
@@ -119,6 +120,7 @@ import {
   EndOfDaySummary,
   FloorStyleId,
   GamePhase,
+  getMovableItemBonusPct,
   getMovableItemUpgradeCost,
   getMovableItemUpgradeStatInfo,
   GoldenRewardId,
@@ -132,6 +134,7 @@ import {
   PricingTier,
   ProductId,
   PRODUCTS_CATALOG,
+  PromoterSkinId,
   ShopItemId,
   SimSpeed,
   StationId,
@@ -933,6 +936,37 @@ function AppContent() {
     },
     [persistNow, syncHud],
   );
+
+  const handleServeTableCustomer = useCallback(
+    (customerId?: string) => {
+      if (simRef.current.serveTableCustomer(customerId, false)) {
+        soundEngine.playCash();
+        persistNow();
+        syncHud();
+      }
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleSelectOrBuyPromoterSkin = useCallback(
+    (skinId: PromoterSkinId) => {
+      if (simRef.current.selectOrBuyPromoterSkin(skinId)) {
+        soundEngine.playUpgrade();
+        persistNow();
+      }
+      syncHud();
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleSelectPromoter = useCallback(() => {
+    setSelectedPlacedItemId(null);
+    setSelectedPlacedAnchor(null);
+    setSelectedEmployeeId(null);
+    setSelectedEmployeeAnchor(null);
+    setDockCollapsed(false);
+    setActiveTab('staff');
+  }, []);
 
   const handleCatchThief = useCallback(() => {
     simRef.current.catchThief();
@@ -2493,6 +2527,9 @@ function AppContent() {
         onSelectPlacedItem={handleSelectPlacedItem}
         onSelectEmployee={handleSelectEmployee}
         onServeCounterCustomer={handleServeCounterCustomer}
+        onServeTableCustomer={handleServeTableCustomer}
+        onCleanBakery={handleCleanBakery}
+        onSelectPromoter={handleSelectPromoter}
         onCatchThief={handleCatchThief}
         onClaimPerfectBake={handleClaimPerfectBake}
         onSelectMovableObject={handleSelectMovableObject}
@@ -2730,6 +2767,7 @@ function AppContent() {
             onOpenCoinShop={() => openShopOnTab('coins')}
             onOpenDesign={handleOpenDesign}
             onCleanBakery={handleCleanBakery}
+            onSelectOrBuyPromoterSkin={handleSelectOrBuyPromoterSkin}
             getNextUpgradeCost={(uid) => simRef.current.getNextUpgradeCost(uid)}
             operatingCostPerCycle={simRef.current.getOperatingCostPerCycle()}
             onHireStaff={(role) => {
@@ -2927,27 +2965,43 @@ function AppContent() {
               );
             })()}
 
-          {/* Botón discreto manual de cobro en caja cuando el panel está oculto (solo sin Cajero contratado) */}
+          {/* Botones discretos manuales (cobro en caja sin Cajero / servicio en mesa sin Mesero) cuando el panel está oculto */}
           {phase === 'playing' &&
             !hasModalOpen &&
             !editMode &&
             !placementDraft &&
             dockCollapsed &&
-            !snapshot.hasCashierStaff &&
-            snapshot.waitingCounterCount > 0 && (
-              <div className="pointer-events-auto fixed right-1.5 bottom-9 z-20">
-                <button
-                  type="button"
-                  onClick={() => handleServeCounterCustomer()}
-                  className="flex min-h-[26px] cursor-pointer items-center gap-1 rounded-lg border border-[#fde047]/80 bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm transition-transform hover:scale-102 active:scale-95"
-                >
-                  <CashierBellIcon strokeWidth={2} className="h-3 w-3 shrink-0 text-[#fef08a]" />
-                  <span>
-                    {lang === 'en'
-                      ? `Serve counter (${snapshot.waitingCounterCount})`
-                      : `Cobrar en caja (${snapshot.waitingCounterCount})`}
-                  </span>
-                </button>
+            ((!snapshot.hasCashierStaff && snapshot.waitingCounterCount > 0) ||
+              (!snapshot.hasServerStaff && snapshot.waitingTableServiceCount > 0)) && (
+              <div className="pointer-events-auto fixed right-1.5 bottom-9 z-20 flex flex-col items-end gap-1">
+                {!snapshot.hasServerStaff && snapshot.waitingTableServiceCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleServeTableCustomer()}
+                    className="flex min-h-[26px] cursor-pointer items-center gap-1 rounded-lg border border-[#fef08a]/80 bg-gradient-to-b from-[#20c5b0] to-[#0d9488] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm transition-transform hover:scale-102 active:scale-95"
+                  >
+                    <Coffee strokeWidth={2} className="h-3 w-3 shrink-0 text-[#fef08a]" />
+                    <span>
+                      {lang === 'en'
+                        ? `Serve table (${snapshot.waitingTableServiceCount})`
+                        : `Servir mesa (${snapshot.waitingTableServiceCount})`}
+                    </span>
+                  </button>
+                )}
+                {!snapshot.hasCashierStaff && snapshot.waitingCounterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleServeCounterCustomer()}
+                    className="flex min-h-[26px] cursor-pointer items-center gap-1 rounded-lg border border-[#fde047]/80 bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm transition-transform hover:scale-102 active:scale-95"
+                  >
+                    <CashierBellIcon strokeWidth={2} className="h-3 w-3 shrink-0 text-[#fef08a]" />
+                    <span>
+                      {lang === 'en'
+                        ? `Serve counter (${snapshot.waitingCounterCount})`
+                        : `Cobrar en caja (${snapshot.waitingCounterCount})`}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -3219,6 +3273,25 @@ function AppContent() {
               {!editMode &&
                 !placementDraft &&
                 !dockCollapsed &&
+                !snapshot.hasServerStaff &&
+                snapshot.waitingTableServiceCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleServeTableCustomer()}
+                    className="pointer-events-auto flex min-h-[26px] cursor-pointer items-center gap-1 rounded-lg border border-[#fef08a]/80 bg-gradient-to-b from-[#20c5b0] to-[#0d9488] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm transition-transform hover:scale-102 active:scale-95"
+                  >
+                    <Coffee strokeWidth={2} className="h-3 w-3 shrink-0 text-[#fef08a]" />
+                    <span>
+                      {lang === 'en'
+                        ? `Serve table (${snapshot.waitingTableServiceCount})`
+                        : `Servir mesa (${snapshot.waitingTableServiceCount})`}
+                    </span>
+                  </button>
+                )}
+
+              {!editMode &&
+                !placementDraft &&
+                !dockCollapsed &&
                 !snapshot.hasCashierStaff &&
                 snapshot.waitingCounterCount > 0 && (
                   <button
@@ -3443,7 +3516,10 @@ function AppContent() {
             const statInfo = getMovableItemUpgradeStatInfo(draftId);
             const canAffordUpgrade = nextCost !== null && snapshot.money >= nextCost;
             const canAffordStore = snapshot.money >= STORE_ITEM_FEE_USD;
-            const bonusTotalPts = Math.max(0, itemLv - 1);
+            const bonusTotalPts =
+              statInfo.unitKind === 'percent'
+                ? getMovableItemBonusPct(itemLv)
+                : Math.max(0, itemLv - 1);
 
             return (
               <div className="pointer-events-none fixed inset-x-0 bottom-8 z-20 flex justify-center px-1.5">

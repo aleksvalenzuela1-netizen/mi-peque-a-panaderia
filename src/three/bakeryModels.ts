@@ -12,7 +12,9 @@ import {
   BAKERY_LAYOUT,
   CoreProductId,
   CustomerTier,
+  getBaseMovableId,
   MovableObjectId,
+  PromoterSkinId,
   ShopItemId,
   StationId,
 } from '../types/bakery';
@@ -64,6 +66,22 @@ export interface BakerySceneRefs {
   panBotBodyMat: THREE.MeshStandardMaterial;
   panBotHeadMat: THREE.MeshStandardMaterial;
   panBotAntennaTip: THREE.MeshStandardMaterial;
+  serverGroup: THREE.Group;
+  serverLeftLeg: THREE.Object3D;
+  serverRightLeg: THREE.Object3D;
+  serverLeftArm: THREE.Object3D;
+  serverRightArm: THREE.Object3D;
+  serverTrayGroup: THREE.Group;
+  cleanerGroup: THREE.Group;
+  cleanerLeftLeg: THREE.Object3D;
+  cleanerRightLeg: THREE.Object3D;
+  cleanerLeftArm: THREE.Object3D;
+  cleanerRightArm: THREE.Object3D;
+  cleanerBroomGroup: THREE.Group;
+  promoterGroup: THREE.Group;
+  promoterLeftArm: THREE.Object3D;
+  promoterRightArm: THREE.Object3D;
+  promoterVariantGroups: Record<PromoterSkinId, THREE.Group>;
   nightGuardGroup: THREE.Group;
   nightGuardLeftLeg: THREE.Object3D;
   nightGuardRightLeg: THREE.Object3D;
@@ -563,33 +581,61 @@ export function buildBakeryWorld(
   interiorFloor.receiveShadow = true;
   scene.add(interiorFloor);
 
-  // Manchas/migas visuales sutiles en el suelo cuando baja la limpieza del local (0 GC en runtime)
-  const grimeSpotGeo = new THREE.CircleGeometry(0.28, 7);
+  // Manchas/migas visuales interactivas en suelo, mesas y estaciones (0 GC en runtime)
+  const grimeSpotGeo = new THREE.CircleGeometry(0.32, 9);
   grimeSpotGeo.rotateX(-Math.PI / 2);
   const grimeSpotMat = new THREE.MeshBasicMaterial({
     color: 0x7c4d26,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.56,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
+  const grimeCrumbGeo = new THREE.CircleGeometry(0.11, 6);
+  grimeCrumbGeo.rotateX(-Math.PI / 2);
+  const grimeCrumbMat = new THREE.MeshBasicMaterial({
+    color: 0xd99b52,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
   const grimePositions: Array<[number, number, number]> = [
-    [-1.4, 1.2, 0.9],
-    [1.1, 1.5, 1.15],
-    [-0.25, 2.25, 0.85],
-    [2.05, -0.45, 1.05],
-    [-2.25, -0.2, 0.95],
-    [0.5, 0.45, 1.1],
+    [-1.35, 1.35, 0.95], // Pasillo mostrador
+    [1.15, 1.65, 1.05],  // Zona mesas frente
+    [-0.2, 2.35, 0.95],  // Entrada pasillo
+    [2.15, -0.35, 1.0],  // Zona mesa derecha
+    [-2.25, -0.25, 0.92],// Zona vitrinas
+    [0.55, 0.55, 1.05],  // Centro caja/vitrina
+    [2.65, 1.75, 0.95],  // Mesa salón 1
+    [2.85, 2.95, 0.88],  // Mesa salón 2
+    [-2.75, -2.1, 0.95], // Estación horno izquierdo
+    [-0.75, -2.05, 0.92],// Estación horno derecho
+    [-3.15, 2.55, 0.88], // Zona sacos de harina
+    [0.95, 3.15, 0.9],   // Pasillo salida
   ];
   const floorGrimeSpots: THREE.Object3D[] = grimePositions.map(([gx, gz, sc]) => {
-    const spot = new THREE.Mesh(grimeSpotGeo, grimeSpotMat);
-    spot.position.set(gx, 0.075, gz);
-    spot.scale.setScalar(sc);
-    spot.visible = false;
-    scene.add(spot);
-    return spot;
+    const spotGroup = new THREE.Group();
+    spotGroup.position.set(gx, 0.076, gz);
+    spotGroup.scale.setScalar(sc);
+    const baseSpot = new THREE.Mesh(grimeSpotGeo, grimeSpotMat);
+    const crumbA = new THREE.Mesh(grimeCrumbGeo, grimeCrumbMat);
+    crumbA.position.set(0.11, 0.004, -0.07);
+    const crumbB = new THREE.Mesh(grimeCrumbGeo, grimeCrumbMat);
+    crumbB.position.set(-0.09, 0.004, 0.09);
+    crumbB.scale.setScalar(0.75);
+    spotGroup.add(baseSpot, crumbA, crumbB);
+    spotGroup.visible = false;
+    spotGroup.userData.isGrimeSpot = true;
+    spotGroup.traverse((ch) => {
+      ch.userData.isGrimeSpot = true;
+    });
+    scene.add(spotGroup);
+    return spotGroup;
   });
 
   // Tapete acogedor de entrada ampliado para puerta doble
@@ -1651,6 +1697,291 @@ export function buildBakeryWorld(
   panBotGroup.visible = false;
   scene.add(panBotGroup);
 
+  // Mesero de Salón NPC (atiende mesas sentadas con charola de bistró)
+  const serverGroup = new THREE.Group();
+  const serverShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.72, 0.72),
+    new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, depthWrite: false }),
+  );
+  serverShadow.rotation.x = -Math.PI / 2;
+  serverShadow.position.y = 0.03;
+
+  const serverVestMat = new THREE.MeshStandardMaterial({ color: 0x881337, roughness: 0.68 });
+  const serverShirtMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, roughness: 0.65 });
+  const serverHairMat = new THREE.MeshStandardMaterial({ color: 0x2c1d13, roughness: 0.78 });
+  const serverTrayMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.28, metalness: 0.65 });
+
+  const serverLeftLeg = new THREE.Group();
+  serverLeftLeg.position.set(-0.1, 0.42, 0);
+  const sLegL = new THREE.Mesh(new THREE.CapsuleGeometry(0.074, 0.25, 4, 8), pantsMat);
+  sLegL.position.y = -0.18;
+  serverLeftLeg.add(sLegL);
+
+  const serverRightLeg = new THREE.Group();
+  serverRightLeg.position.set(0.1, 0.42, 0);
+  const sLegR = new THREE.Mesh(new THREE.CapsuleGeometry(0.074, 0.25, 4, 8), pantsMat);
+  sLegR.position.y = -0.18;
+  serverRightLeg.add(sLegR);
+
+  const serverTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.54, 12), serverVestMat);
+  serverTorso.position.y = 0.72;
+  serverTorso.castShadow = true;
+  const serverShirtFront = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.34, 0.04), serverShirtMat);
+  serverShirtFront.position.set(0, 0.78, 0.19);
+  const serverBowTie = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 0.03), ironMat);
+  serverBowTie.position.set(0, 0.96, 0.21);
+
+  const serverHeadGroup = new THREE.Group();
+  serverHeadGroup.position.y = 1.15;
+  const sHead = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), skinMat);
+  const sHair = new THREE.Mesh(new THREE.SphereGeometry(0.168, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), serverHairMat);
+  sHair.position.y = 0.025;
+  serverHeadGroup.add(sHead, sHair);
+  for (const ex of [-0.055, 0.055]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), eyeDarkMat);
+    eye.position.set(ex, 0.015, 0.142);
+    serverHeadGroup.add(eye);
+  }
+
+  const serverLeftArm = new THREE.Group();
+  serverLeftArm.position.set(-0.23, 0.91, 0);
+  const sArmL = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.21, 4, 8), serverShirtMat);
+  sArmL.position.y = -0.13;
+  serverLeftArm.add(sArmL);
+
+  const serverRightArm = new THREE.Group();
+  serverRightArm.position.set(0.23, 0.91, 0);
+  const sArmR = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.21, 4, 8), serverShirtMat);
+  sArmR.position.y = -0.13;
+  serverRightArm.add(sArmR);
+
+  const serverTrayGroup = new THREE.Group();
+  serverTrayGroup.position.set(0.16, 0.92, 0.28);
+  const sTrayPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.18, 0.024, 14), serverTrayMat);
+  const sTrayPastry = createBreadPiece('croissant');
+  sTrayPastry.scale.setScalar(0.55);
+  sTrayPastry.position.set(-0.05, 0.02, 0);
+  const sTrayCup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.036, 0.09, 10), serverShirtMat);
+  sTrayCup.position.set(0.08, 0.055, 0.03);
+  serverTrayGroup.add(sTrayPlate, sTrayPastry, sTrayCup);
+
+  serverGroup.add(
+    serverShadow,
+    serverLeftLeg,
+    serverRightLeg,
+    serverTorso,
+    serverShirtFront,
+    serverBowTie,
+    serverHeadGroup,
+    serverLeftArm,
+    serverRightArm,
+    serverTrayGroup,
+  );
+  serverGroup.visible = false;
+  scene.add(serverGroup);
+
+  // Personal de Aseo NPC (uniforme menta/turquesa y escoba artesanal)
+  const cleanerGroup = new THREE.Group();
+  const cleanerShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.72, 0.72),
+    new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, depthWrite: false }),
+  );
+  cleanerShadow.rotation.x = -Math.PI / 2;
+  cleanerShadow.position.y = 0.03;
+
+  const cleanerApronMat = new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.7 });
+  const cleanerShirtMat = new THREE.MeshStandardMaterial({ color: 0xf0fdfa, roughness: 0.7 });
+
+  const cleanerLeftLeg = new THREE.Group();
+  cleanerLeftLeg.position.set(-0.1, 0.42, 0);
+  const cLegL = new THREE.Mesh(new THREE.CapsuleGeometry(0.074, 0.25, 4, 8), pantsMat);
+  cLegL.position.y = -0.18;
+  cleanerLeftLeg.add(cLegL);
+
+  const cleanerRightLeg = new THREE.Group();
+  cleanerRightLeg.position.set(0.1, 0.42, 0);
+  const cLegR = new THREE.Mesh(new THREE.CapsuleGeometry(0.074, 0.25, 4, 8), pantsMat);
+  cLegR.position.y = -0.18;
+  cleanerRightLeg.add(cLegR);
+
+  const cleanerTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.215, 0.55, 12), cleanerApronMat);
+  cleanerTorso.position.y = 0.72;
+  cleanerTorso.castShadow = true;
+
+  const cleanerHeadGroup = new THREE.Group();
+  cleanerHeadGroup.position.y = 1.15;
+  const cHead = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), skinMat);
+  const cCap = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.165, 0.11, 12), cleanerApronMat);
+  cCap.position.y = 0.12;
+  const cCapBrim = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.12), cleanerApronMat);
+  cCapBrim.position.set(0, 0.08, 0.12);
+  cleanerHeadGroup.add(cHead, cCap, cCapBrim);
+  for (const ex of [-0.055, 0.055]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), eyeDarkMat);
+    eye.position.set(ex, 0.015, 0.142);
+    cleanerHeadGroup.add(eye);
+  }
+
+  const cleanerLeftArm = new THREE.Group();
+  cleanerLeftArm.position.set(-0.23, 0.91, 0);
+  const cArmL = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.21, 4, 8), cleanerShirtMat);
+  cArmL.position.y = -0.13;
+  cleanerLeftArm.add(cArmL);
+
+  const cleanerRightArm = new THREE.Group();
+  cleanerRightArm.position.set(0.23, 0.91, 0);
+  const cArmR = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.21, 4, 8), cleanerShirtMat);
+  cArmR.position.y = -0.13;
+  cleanerRightArm.add(cArmR);
+
+  const cleanerBroomGroup = new THREE.Group();
+  cleanerBroomGroup.position.set(0.18, 0.65, 0.22);
+  cleanerBroomGroup.rotation.x = 0.32;
+  const broomHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 1.15, 8), oakMat);
+  const broomStrawMat = new THREE.MeshStandardMaterial({ color: 0xead28d, roughness: 0.9 });
+  const broomHead = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.11), broomStrawMat);
+  broomHead.position.y = -0.56;
+  cleanerBroomGroup.add(broomHandle, broomHead);
+
+  cleanerGroup.add(
+    cleanerShadow,
+    cleanerLeftLeg,
+    cleanerRightLeg,
+    cleanerTorso,
+    cleanerHeadGroup,
+    cleanerLeftArm,
+    cleanerRightArm,
+    cleanerBroomGroup,
+  );
+  cleanerGroup.visible = false;
+  scene.add(cleanerGroup);
+
+  // Promotor Exterior con Botarga (4 estilos intercambiables, clicable en escena)
+  const promoterGroup = new THREE.Group();
+  const promoterShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.88, 0.88),
+    new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, depthWrite: false }),
+  );
+  promoterShadow.rotation.x = -Math.PI / 2;
+  promoterShadow.position.y = 0.03;
+
+  const promoterLegL = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.26, 4, 8), pantsMat);
+  promoterLegL.position.set(-0.11, 0.24, 0);
+  const promoterLegR = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.26, 4, 8), pantsMat);
+  promoterLegR.position.set(0.11, 0.24, 0);
+
+  const promoterLeftArm = new THREE.Group();
+  promoterLeftArm.position.set(-0.29, 0.92, 0);
+  const pArmL = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.22, 4, 8), bakerScarfMat);
+  pArmL.position.y = -0.14;
+  promoterLeftArm.add(pArmL);
+
+  const promoterRightArm = new THREE.Group();
+  promoterRightArm.position.set(0.29, 0.92, 0);
+  const pArmR = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.22, 4, 8), bakerScarfMat);
+  pArmR.position.y = -0.14;
+  promoterRightArm.add(pArmR);
+
+  // Variante 1: Promotor Clásico con letrero de ofertas
+  const promoClassic = new THREE.Group();
+  const pcTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.22, 0.56, 12), bakerScarfMat);
+  pcTorso.position.y = 0.72;
+  const pcHead = new THREE.Mesh(new THREE.SphereGeometry(0.165, 12, 10), skinMat);
+  pcHead.position.y = 1.16;
+  const pcCap = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.11, 12), brassMat);
+  pcCap.position.y = 1.29;
+  const promoBoardMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+  const pcBoardFront = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.44, 0.04), promoBoardMat);
+  pcBoardFront.position.set(0, 0.76, 0.24);
+  const pcBoardFrame = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.48, 0.03), oakMat);
+  pcBoardFrame.position.set(0, 0.76, 0.22);
+  promoClassic.add(pcTorso, pcHead, pcCap, pcBoardFrame, pcBoardFront);
+
+  // Variante 2: Botarga Taza Café
+  const promoCoffee = new THREE.Group();
+  const coffeeCupMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.45 });
+  const coffeeSleeveMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.72 });
+  const coffeeCremaMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, roughness: 0.35 });
+  const cupBody = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.26, 0.78, 16), coffeeCupMat);
+  cupBody.position.y = 0.82;
+  cupBody.castShadow = true;
+  const cupSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.29, 0.32, 16), coffeeSleeveMat);
+  cupSleeve.position.y = 0.8;
+  const cupCrema = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), coffeeCremaMat);
+  cupCrema.position.y = 1.21;
+  promoCoffee.add(cupBody, cupSleeve, cupCrema);
+  for (const ex of [-0.09, 0.09]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), eyeDarkMat);
+    eye.position.set(ex, 1.04, 0.31);
+    promoCoffee.add(eye);
+  }
+  promoCoffee.visible = false;
+
+  // Variante 3: Botarga Bollo Dorado
+  const promoBread = new THREE.Group();
+  const breadSuitMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.52 });
+  const breadCrownMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.7 });
+  const bunBody = new THREE.Mesh(new THREE.SphereGeometry(0.38, 16, 12), breadSuitMat);
+  bunBody.scale.set(1.05, 1.15, 0.92);
+  bunBody.position.y = 0.86;
+  bunBody.castShadow = true;
+  const bunCrest = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.07, 0.14), breadCrownMat);
+  bunCrest.position.set(0, 1.27, 0.04);
+  promoBread.add(bunBody, bunCrest);
+  for (const ex of [-0.1, 0.1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 8), eyeDarkMat);
+    eye.position.set(ex, 0.96, 0.33);
+    promoBread.add(eye);
+  }
+  promoBread.visible = false;
+
+  // Variante 4: Uniforme de Temporada Festiva
+  const promoSeasonal = new THREE.Group();
+  const festRedMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.55 });
+  const festGoldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.3, metalness: 0.55 });
+  const fCoat = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.29, 0.68, 14), festRedMat);
+  fCoat.position.y = 0.76;
+  const fSash = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.04, 8, 16), festGoldMat);
+  fSash.rotation.x = Math.PI / 2;
+  fSash.position.y = 0.88;
+  const fHead = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), skinMat);
+  fHead.position.y = 1.22;
+  const fHat = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.16, 0.24, 12), festRedMat);
+  fHat.position.y = 1.44;
+  const fPlume = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.22, 8), festGoldMat);
+  fPlume.position.y = 1.65;
+  const fFlagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.25, 6), festGoldMat);
+  fFlagPole.position.set(-0.34, 1.05, 0.12);
+  const fFlagBanner = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.2, 0.02), festGoldMat);
+  fFlagBanner.position.set(-0.5, 1.54, 0.12);
+  promoSeasonal.add(fCoat, fSash, fHead, fHat, fPlume, fFlagPole, fFlagBanner);
+  promoSeasonal.visible = false;
+
+  const promoterVariantGroups: Record<PromoterSkinId, THREE.Group> = {
+    classic_flyer: promoClassic,
+    coffee_mascot: promoCoffee,
+    bread_mascot: promoBread,
+    seasonal_uniform: promoSeasonal,
+  };
+
+  promoterGroup.add(
+    promoterShadow,
+    promoterLegL,
+    promoterLegR,
+    promoterLeftArm,
+    promoterRightArm,
+    promoClassic,
+    promoCoffee,
+    promoBread,
+    promoSeasonal,
+  );
+  promoterGroup.visible = false;
+  promoterGroup.userData.isPromoterNpc = true;
+  promoterGroup.traverse((ch) => {
+    ch.userData.isPromoterNpc = true;
+  });
+  scene.add(promoterGroup);
+
   // Velador / Guardia Nocturno NPC (patrulla nocturna 21:00–05:00)
   const nightGuardGroup = new THREE.Group();
   const guardShadow = new THREE.Mesh(
@@ -2705,7 +3036,7 @@ export function buildBakeryWorld(
   bike.add(w1, w2, bar, handlebar, basket);
   scene.add(bike);
 
-  // 9h. Tráfico urbano ligero: vehículos en la calzada con faros y luces traseras dinámicas
+  // 9h. Tráfico urbano muy ligero y sereno: 2 autos espaciados con pausas largas fuera de cámara
   const trafficWheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.16, 8);
   trafficWheelGeo.rotateZ(Math.PI / 2);
   const trafficWheelMat = new THREE.MeshStandardMaterial({ color: 0x1f2429, roughness: 0.8 });
@@ -2715,14 +3046,13 @@ export function buildBakeryWorld(
     group: THREE.Group;
     direction: number;
     speed: number;
+    waitTimer: number;
   }
 
   const trafficCars: TrafficCar[] = [];
   const carConfigs = [
-    { color: 0xf5eedb, length: 2.8, width: 1.35, height: 0.95, z: 12.8, dir: 1, initX: -16, speed: 6.2 },
-    { color: 0x38bdf8, length: 2.2, width: 1.25, height: 0.92, z: 10.4, dir: -1, initX: 18, speed: 6.5 },
-    { color: 0x991b1b, length: 3.2, width: 1.4, height: 1.25, z: 12.8, dir: 1, initX: 12, speed: 5.8 },
-    { color: 0x4ade80, length: 2.3, width: 1.3, height: 0.96, z: 10.4, dir: -1, initX: -6, speed: 5.5 },
+    { color: 0xf5eedb, length: 2.75, width: 1.32, height: 0.95, z: 12.8, dir: 1, initX: -24, speed: 3.6, initWait: 0 },
+    { color: 0x38bdf8, length: 2.25, width: 1.24, height: 0.92, z: 10.4, dir: -1, initX: 40, speed: 3.9, initWait: 6.5 },
   ];
 
   const carBeamGeo = new THREE.PlaneGeometry(2.4, 4.8);
@@ -2734,6 +3064,7 @@ export function buildBakeryWorld(
     const carGroup = new THREE.Group();
     carGroup.position.set(cfg.initX, 0.03, cfg.z);
     carGroup.rotation.y = cfg.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+    carGroup.visible = cfg.initWait <= 0;
 
     const bodyMat = new THREE.MeshStandardMaterial({ color: cfg.color, roughness: 0.45, metalness: 0.15 });
     const chassis = new THREE.Mesh(new THREE.BoxGeometry(cfg.width, 0.42, cfg.length), bodyMat);
@@ -2784,6 +3115,7 @@ export function buildBakeryWorld(
       group: carGroup,
       direction: cfg.dir,
       speed: cfg.speed,
+      waitTimer: cfg.initWait,
     });
   }
 
@@ -2792,11 +3124,22 @@ export function buildBakeryWorld(
     if (activeSpd === 0) return;
     for (let cIdx = 0; cIdx < trafficCars.length; cIdx++) {
       const car = trafficCars[cIdx];
+      if (car.waitTimer > 0) {
+        car.waitTimer -= activeSpd * dt;
+        if (car.waitTimer <= 0) {
+          car.group.visible = true;
+        }
+        continue;
+      }
       car.group.position.x += car.direction * car.speed * activeSpd * dt;
-      if (car.direction > 0 && car.group.position.x > 38) {
-        car.group.position.x = -38;
-      } else if (car.direction < 0 && car.group.position.x < -38) {
-        car.group.position.x = 38;
+      if (car.direction > 0 && car.group.position.x > 42) {
+        car.group.position.x = -42;
+        car.group.visible = false;
+        car.waitTimer = 9 + Math.random() * 11;
+      } else if (car.direction < 0 && car.group.position.x < -42) {
+        car.group.position.x = 42;
+        car.group.visible = false;
+        car.waitTimer = 9 + Math.random() * 11;
       }
     }
   };
@@ -3465,6 +3808,22 @@ export function buildBakeryWorld(
     panBotBodyMat,
     panBotHeadMat,
     panBotAntennaTip,
+    serverGroup,
+    serverLeftLeg,
+    serverRightLeg,
+    serverLeftArm,
+    serverRightArm,
+    serverTrayGroup,
+    cleanerGroup,
+    cleanerLeftLeg,
+    cleanerRightLeg,
+    cleanerLeftArm,
+    cleanerRightArm,
+    cleanerBroomGroup,
+    promoterGroup,
+    promoterLeftArm,
+    promoterRightArm,
+    promoterVariantGroups,
     nightGuardGroup,
     nightGuardLeftLeg,
     nightGuardRightLeg,
@@ -3544,6 +3903,237 @@ export function buildBakeryWorld(
     vehicleTaillightMat: SHARED_VEHICLE_TAILLIGHT_MAT,
     updateTraffic,
   };
+}
+
+const EVO_COPPER_MAT = new THREE.MeshStandardMaterial({
+  color: 0xc26c38,
+  roughness: 0.32,
+  metalness: 0.62,
+});
+const EVO_BRASS_MAT = new THREE.MeshStandardMaterial({
+  color: 0xd9a038,
+  roughness: 0.28,
+  metalness: 0.72,
+});
+const EVO_GOLD_MAT = new THREE.MeshStandardMaterial({
+  color: 0xfbbf24,
+  emissive: 0x92400e,
+  emissiveIntensity: 0.22,
+  roughness: 0.22,
+  metalness: 0.84,
+});
+const EVO_DARK_IRON_MAT = new THREE.MeshStandardMaterial({
+  color: 0x262930,
+  roughness: 0.5,
+  metalness: 0.55,
+});
+const EVO_WARM_GEM_MAT = new THREE.MeshStandardMaterial({
+  color: 0xfef08a,
+  emissive: 0xf59e0b,
+  emissiveIntensity: 1.15,
+  roughness: 0.2,
+});
+const EVO_PIP_LIT_MAT = new THREE.MeshStandardMaterial({
+  color: 0xfef08a,
+  emissive: 0xf59e0b,
+  emissiveIntensity: 1.35,
+  roughness: 0.22,
+});
+const EVO_PIP_DIM_MAT = new THREE.MeshStandardMaterial({
+  color: 0x44403c,
+  roughness: 0.75,
+});
+const EVO_BOX_PROBE = new THREE.Box3();
+const EVO_SIZE_PROBE = new THREE.Vector3();
+const EVO_CENTER_PROBE = new THREE.Vector3();
+
+/**
+ * Actualiza visualmente cada objeto/horno 3D según su nivel (Nv. 1..25)
+ * agregando acabados de cobre, latón, galgas, luces piloto, coronas y barra de nivel.
+ * Solo reconstruye cuando el nivel cambia (0 trabajo por frame).
+ */
+export function syncObjectVisualEvolution(
+  id: MovableObjectId,
+  grp: THREE.Group,
+  level: number,
+): void {
+  const safeLv = Math.max(1, Math.min(25, Math.floor(level || 1)));
+  if (grp.userData.renderedEvoLevel === safeLv) return;
+
+  if (!grp.userData.evoBox) {
+    const prevX = grp.position.x;
+    const prevY = grp.position.y;
+    const prevZ = grp.position.z;
+    const prevRot = grp.rotation.y;
+    grp.position.set(0, 0, 0);
+    grp.rotation.y = 0;
+    grp.updateMatrixWorld(true);
+    EVO_BOX_PROBE.setFromObject(grp);
+    EVO_BOX_PROBE.getSize(EVO_SIZE_PROBE);
+    EVO_BOX_PROBE.getCenter(EVO_CENTER_PROBE);
+    grp.position.set(prevX, prevY, prevZ);
+    grp.rotation.y = prevRot;
+    grp.userData.evoBox = {
+      sx: Math.max(0.32, Math.min(2.3, EVO_SIZE_PROBE.x)),
+      sy: Math.max(0.28, Math.min(2.8, EVO_SIZE_PROBE.y)),
+      sz: Math.max(0.32, Math.min(2.1, EVO_SIZE_PROBE.z)),
+      cx: Math.max(-0.4, Math.min(0.4, EVO_CENTER_PROBE.x)),
+      cz: Math.max(-0.4, Math.min(0.4, EVO_CENTER_PROBE.z)),
+    };
+  }
+
+  let evoGroup = grp.getObjectByName('__evoDecor') as THREE.Group | undefined;
+  if (evoGroup) {
+    evoGroup.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+      }
+    });
+    evoGroup.clear();
+  } else {
+    evoGroup = new THREE.Group();
+    evoGroup.name = '__evoDecor';
+    grp.add(evoGroup);
+  }
+
+  grp.userData.renderedEvoLevel = safeLv;
+  if (safeLv <= 1) return;
+
+  const box = grp.userData.evoBox as {
+    sx: number;
+    sy: number;
+    sz: number;
+    cx: number;
+    cz: number;
+  };
+  const baseId = getBaseMovableId(id);
+  const isOven =
+    baseId === 'machArtisanOven' ||
+    baseId === 'station_oven_0' ||
+    baseId === 'station_oven_1' ||
+    baseId === 'machineConvectionOven' ||
+    baseId === 'machStoneDeckOven' ||
+    baseId === 'machSteamRotaryOven';
+
+  const trimMat =
+    safeLv >= 16 ? EVO_GOLD_MAT : safeLv >= 6 ? EVO_BRASS_MAT : EVO_COPPER_MAT;
+
+  // 1) Moldura inferior evolutiva envolviendo el perímetro
+  const baseTrim = new THREE.Mesh(
+    new THREE.BoxGeometry(box.sx + 0.06, 0.045, box.sz + 0.06),
+    trimMat,
+  );
+  baseTrim.position.set(box.cx, 0.028, box.cz);
+  evoGroup.add(baseTrim);
+
+  // 2) Barra frontal de progreso de nivel (5 indicadores iluminados dentro del tier actual)
+  const tierPips = ((safeLv - 1) % 5) + 1;
+  const pipSpan = Math.min(0.46, box.sx * 0.55);
+  const barBacking = new THREE.Mesh(
+    new THREE.BoxGeometry(pipSpan + 0.06, 0.042, 0.032),
+    EVO_DARK_IRON_MAT,
+  );
+  const barY = isOven ? 1.12 : Math.min(box.sy * 0.35, 0.36);
+  const frontZ = box.cz + box.sz * 0.5 + 0.025;
+  barBacking.position.set(box.cx, barY, frontZ);
+  evoGroup.add(barBacking);
+  for (let p = 0; p < 5; p++) {
+    const px = box.cx + (p - 2) * (pipSpan / 5);
+    const pip = new THREE.Mesh(
+      new THREE.BoxGeometry(pipSpan / 7, 0.022, 0.04),
+      p < tierPips ? EVO_PIP_LIT_MAT : EVO_PIP_DIM_MAT,
+    );
+    pip.position.set(px, barY, frontZ + 0.004);
+    evoGroup.add(pip);
+  }
+
+  // 3) Detalles progresivos por nivel (Nv. 3+, 6+, 10+, 15+, 20+)
+  if (safeLv >= 3) {
+    if (isOven) {
+      const copperRail = new THREE.Mesh(
+        new THREE.BoxGeometry(box.sx * 0.86, 0.045, 0.045),
+        EVO_COPPER_MAT,
+      );
+      copperRail.position.set(box.cx, 1.32, frontZ + 0.01);
+      evoGroup.add(copperRail);
+    } else {
+      const collar = new THREE.Mesh(
+        new THREE.BoxGeometry(box.sx + 0.04, 0.03, box.sz + 0.04),
+        trimMat,
+      );
+      collar.position.set(box.cx, Math.max(0.18, box.sy * 0.52), box.cz);
+      evoGroup.add(collar);
+    }
+  }
+
+  if (safeLv >= 6) {
+    if (isOven) {
+      const chimneyCap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.19, 0.07, 12),
+        trimMat,
+      );
+      chimneyCap.position.set(box.cx, 2.82, box.cz - 0.2);
+      const leftGauge = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.09, 0.09, 0.05, 12),
+        EVO_BRASS_MAT,
+      );
+      leftGauge.rotation.x = Math.PI / 2;
+      leftGauge.position.set(box.cx - 0.68, 1.76, box.cz + 0.58);
+      evoGroup.add(chimneyCap, leftGauge);
+    } else {
+      const cornerOffsets: Array<[number, number]> = [
+        [-box.sx * 0.46, -box.sz * 0.46],
+        [box.sx * 0.46, -box.sz * 0.46],
+        [-box.sx * 0.46, box.sz * 0.46],
+        [box.sx * 0.46, box.sz * 0.46],
+      ];
+      for (const [ox, oz] of cornerOffsets) {
+        const stud = new THREE.Mesh(
+          new THREE.BoxGeometry(0.045, Math.min(box.sy * 0.72, 0.65), 0.045),
+          trimMat,
+        );
+        stud.position.set(box.cx + ox, Math.min(box.sy * 0.36, 0.33), box.cz + oz);
+        evoGroup.add(stud);
+      }
+    }
+  }
+
+  if (safeLv >= 10) {
+    const pilotGem = new THREE.Mesh(
+      new THREE.OctahedronGeometry(isOven ? 0.075 : 0.045, 0),
+      EVO_WARM_GEM_MAT,
+    );
+    pilotGem.position.set(
+      box.cx,
+      isOven ? 1.98 : Math.min(box.sy + 0.05, 1.4),
+      isOven ? box.cz + 0.56 : box.cz,
+    );
+    evoGroup.add(pilotGem);
+  }
+
+  if (safeLv >= 15) {
+    const crownBand = new THREE.Mesh(
+      new THREE.BoxGeometry(box.sx * 0.72, 0.055, box.sz * 0.72),
+      EVO_GOLD_MAT,
+    );
+    crownBand.position.set(box.cx, isOven ? 2.02 : box.sy * 0.88, box.cz);
+    evoGroup.add(crownBand);
+  }
+
+  if (safeLv >= 20) {
+    const royalFinial = new THREE.Mesh(
+      new THREE.OctahedronGeometry(isOven ? 0.11 : 0.065, 1),
+      EVO_GOLD_MAT,
+    );
+    royalFinial.position.set(box.cx, isOven ? 2.94 : box.sy + 0.12, isOven ? box.cz - 0.2 : box.cz);
+    const frontCrest = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09, 0.09, 0.025, 8),
+      EVO_GOLD_MAT,
+    );
+    frontCrest.rotation.x = Math.PI / 2;
+    frontCrest.position.set(box.cx, isOven ? 0.68 : box.sy * 0.58, frontZ + 0.02);
+    evoGroup.add(royalFinial, frontCrest);
+  }
 }
 
 export interface CustomerRig {

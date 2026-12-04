@@ -358,30 +358,30 @@ function clampEmployeeSkillLevel(level: number): number {
 
 /**
  * Velocidad de Cobro del Cajero (Nv. 1..10):
- * Reduce el tiempo por cliente de 1.50s (Nv. 1) a 0.40s (Nv. 10) a velocidad 1x.
+ * Reduce el tiempo por cliente de 1.50s (Nv. 1) a 0.62s (Nv. 10) a velocidad 1x (-20% reducción por nivel).
  */
 export function getCashierServeSeconds(speedLevel: number): number {
   const lv = clampEmployeeSkillLevel(speedLevel);
-  return Math.round((1.5 - ((lv - 1) / (MAX_PRINCIPAL_SKILL_LEVEL - 1)) * 1.1) * 100) / 100;
+  return Math.round((1.5 - ((lv - 1) / (MAX_PRINCIPAL_SKILL_LEVEL - 1)) * 0.88) * 100) / 100;
 }
 
-/** Carisma / Propinas del Cajero: +8% propina extra por nivel sobre el base */
+/** Carisma / Propinas del Cajero: +6.4% propina extra por nivel sobre el base (-20% ajuste balance) */
 export function getCashierTipBonusPct(charismaLevel: number): number {
-  return (clampEmployeeSkillLevel(charismaLevel) - 1) * 8;
+  return Math.round((clampEmployeeSkillLevel(charismaLevel) - 1) * 6.4);
 }
 
-/** Eficiencia de Fila del Cajero: +15% paciencia en caja y fila por nivel */
+/** Eficiencia de Fila del Cajero: +12% paciencia en caja y fila por nivel (-20% ajuste balance) */
 export function getCashierQueuePatienceBonusPct(carryLevel: number): number {
-  return (clampEmployeeSkillLevel(carryLevel) - 1) * 15;
+  return (clampEmployeeSkillLevel(carryLevel) - 1) * 12;
 }
 
 /**
  * Velocidad de Horneado del Panadero de Hornos (Nv. 1..10):
- * Reduce el tiempo por pan producido de 1.50s (Nv. 1) a 0.40s (Nv. 10) a velocidad 1x.
+ * Reduce el tiempo por pan producido de 1.50s (Nv. 1) a 0.62s (Nv. 10) a velocidad 1x.
  */
 export function getBakerSecondsPerBread(speedLevel: number): number {
   const lv = clampEmployeeSkillLevel(speedLevel);
-  return Math.round((1.5 - ((lv - 1) / (MAX_PRINCIPAL_SKILL_LEVEL - 1)) * 1.1) * 100) / 100;
+  return Math.round((1.5 - ((lv - 1) / (MAX_PRINCIPAL_SKILL_LEVEL - 1)) * 0.88) * 100) / 100;
 }
 
 /** Capacidad de Charola del Panadero: +1 pan extra (Nv.2–5) o +2 panes extra (Nv.6–10) por tanda */
@@ -392,10 +392,10 @@ export function getBakerTrayExtraBreads(carryLevel: number): number {
   return 0;
 }
 
-/** Maestro Artesano del Panadero: probabilidad (5%..50%) de tanda de calidad dorada (+50% valor) */
+/** Maestro Artesano del Panadero: probabilidad (4%..40%) de tanda de calidad dorada (+50% valor) */
 export function getBakerGoldenChancePct(charismaLevel: number): number {
   const lv = clampEmployeeSkillLevel(charismaLevel);
-  return 5 + (lv - 1) * 5;
+  return 4 + (lv - 1) * 4;
 }
 
 export interface VipCriticOrderItem {

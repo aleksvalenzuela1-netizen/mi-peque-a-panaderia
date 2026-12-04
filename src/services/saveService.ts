@@ -247,6 +247,11 @@ function normalizeSaveData(rawObj: unknown): BakerySaveData | null {
       ? Array.from(new Set(['classic_checker', ...parsed.unlockedFloorStyles]))
       : ['classic_checker'],
     cleanliness: Math.max(0, Math.min(100, Math.round(safeNumber(parsed.cleanliness, 100)))),
+    promoterSkinId: parsed.promoterSkinId ?? 'classic_flyer',
+    unlockedPromoterSkins:
+      Array.isArray(parsed.unlockedPromoterSkins) && parsed.unlockedPromoterSkins.length > 0
+        ? Array.from(new Set(['classic_flyer', ...parsed.unlockedPromoterSkins]))
+        : ['classic_flyer'],
   };
 }
 

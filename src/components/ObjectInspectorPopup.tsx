@@ -47,8 +47,11 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
     ),
   );
   const curBonusPct = getMovableItemBonusPct(curLv);
+  const maxBonusPct = getMovableItemBonusPct(MAX_MOVABLE_ITEM_LEVEL);
   const nextLv = curLv < MAX_MOVABLE_ITEM_LEVEL ? curLv + 1 : null;
   const nextBonusPct = nextLv ? getMovableItemBonusPct(nextLv) : null;
+  const deltaPct =
+    nextBonusPct !== null ? Math.round((nextBonusPct - curBonusPct) * 10) / 10 : 0;
   const upgradeCost = getMovableItemUpgradeCost(objectId, curLv);
   const statInfo = getMovableItemUpgradeStatInfo(objectId);
   const statLabel = lang === 'es' ? statInfo.shortStatEs : statInfo.shortStatEn;
@@ -117,7 +120,7 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
         </button>
       </div>
 
-      {/* Barra compacta de progreso Nv. 1 -> 25 (+25% máx.) */}
+      {/* Barra compacta de progreso Nv. 1 -> 25 (+20% máx.) */}
       <div className="mt-1.5">
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/35">
           <div
@@ -129,11 +132,11 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
           <span>
             {nextBonusPct !== null
               ? lang === 'es'
-                ? `Siguiente mejora: +${curBonusPct}% → +${nextBonusPct}% (+1%)`
-                : `Next upgrade: +${curBonusPct}% → +${nextBonusPct}% (+1%)`
+                ? `Siguiente mejora: +${curBonusPct}% → +${nextBonusPct}% (+${deltaPct}%)`
+                : `Next upgrade: +${curBonusPct}% → +${nextBonusPct}% (+${deltaPct}%)`
               : lang === 'es'
-                ? 'Nivel máximo alcanzado (+25% máx.)'
-                : 'Max level reached (+25% max)'}
+                ? `Nivel máximo alcanzado (+${maxBonusPct}% máx.)`
+                : `Max level reached (+${maxBonusPct}% max)`}
           </span>
         </div>
       </div>
@@ -155,11 +158,11 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
         <span className="font-mono-tabular">
           {upgradeCost === null
             ? lang === 'es'
-              ? `MÁXIMO · +${MAX_MOVABLE_ITEM_LEVEL}%`
-              : `MAX · +${MAX_MOVABLE_ITEM_LEVEL}%`
+              ? `MÁXIMO · +${maxBonusPct}%`
+              : `MAX · +${maxBonusPct}%`
             : lang === 'es'
-              ? `MEJORAR ($${upgradeCost.toLocaleString()}) · +1%`
-              : `UPGRADE ($${upgradeCost.toLocaleString()}) · +1%`}
+              ? `MEJORAR ($${upgradeCost.toLocaleString()}) · +${deltaPct}%`
+              : `UPGRADE ($${upgradeCost.toLocaleString()}) · +${deltaPct}%`}
         </span>
       </button>
 

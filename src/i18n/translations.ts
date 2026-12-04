@@ -107,19 +107,19 @@ export const UPGRADES_TRANSLATIONS: Record<
   es: {
     ovenSpeed: {
       name: 'Hornos de Convección',
-      description: 'Hornea +7% más rápido por nivel y añade ranura extra en Niv. 3 y 5.',
+      description: 'Hornea +5.6% más rápido por nivel y añade ranura extra en Niv. 3 y 5.',
     },
     displayCapacity: {
       name: 'Vitrinas Panorámicas',
-      description: 'Amplía la vitrina +1 unidad por nivel (+2 en Niv. 5) y +6 kg de harina.',
+      description: 'Amplía la vitrina +8 unidades por nivel y +5 kg de harina.',
     },
     bakerAssistant: {
       name: 'Maestro Panadero',
-      description: 'Empleado 3D que hornea y repone vitrinas con ritmo progresivo (+8%/niv.).',
+      description: 'Empleado 3D que hornea y repone vitrinas con ritmo progresivo (+6.4%/niv.).',
     },
     cashierBot: {
       name: 'Asistente PanBot',
-      description: 'Acelera el cobro en caja +18% por nivel y recoge propinas de mesa.',
+      description: 'Acelera el cobro en caja +14.4% por nivel con atención dedicada en mostrador.',
     },
     autoRestock: {
       name: 'Suministro Automático',
@@ -131,29 +131,29 @@ export const UPGRADES_TRANSLATIONS: Record<
     },
     cafeSeating: {
       name: 'Terraza y Mesas Café',
-      description: 'Suma +1.5s de paciencia y +$0.55 de propina base en mesa por nivel.',
+      description: 'Suma +1.2s de paciencia y +$0.44 de propina base en mesa por nivel.',
     },
     sanitationCare: {
       name: 'Higiene y Mantenimiento',
-      description: 'Reduce 16% el ensuciado del local por nivel y aporta +3% propinas.',
+      description: 'Reduce 12.8% el ensuciado del local por nivel y aporta +2.4% propinas.',
     },
   },
   en: {
     ovenSpeed: {
       name: 'Convection Ovens',
-      description: 'Bakes +7% faster per level and adds an extra slot at Lv. 3 & Lv. 5.',
+      description: 'Bakes +5.6% faster per level and adds an extra slot at Lv. 3 & Lv. 5.',
     },
     displayCapacity: {
       name: 'Panoramic Displays',
-      description: 'Expands display by +1 unit per level (+2 at Lv. 5) and +6 kg flour storage.',
+      description: 'Expands display by +8 units per level and +5 kg flour storage.',
     },
     bakerAssistant: {
       name: 'Master Baker',
-      description: '3D staff member who bakes and restocks steadily (+8% pace per level).',
+      description: '3D staff member who bakes and restocks steadily (+6.4% pace per level).',
     },
     cashierBot: {
       name: 'PanBot Assistant',
-      description: 'Speeds up register checkout by +18% per level and collects table tips.',
+      description: 'Speeds up register checkout by +14.4% per level with dedicated counter service.',
     },
     autoRestock: {
       name: 'Auto Supply',
@@ -165,11 +165,11 @@ export const UPGRADES_TRANSLATIONS: Record<
     },
     cafeSeating: {
       name: 'Café Terrace & Tables',
-      description: 'Adds +1.5s customer patience and +$0.55 base table tip per level.',
+      description: 'Adds +1.2s customer patience and +$0.44 base table tip per level.',
     },
     sanitationCare: {
       name: 'Sanitation & Upkeep',
-      description: 'Slows store grime buildup by 16% per level and adds +3% tips.',
+      description: 'Slows store grime buildup by 12.8% per level and adds +2.4% tips.',
     },
   },
 };

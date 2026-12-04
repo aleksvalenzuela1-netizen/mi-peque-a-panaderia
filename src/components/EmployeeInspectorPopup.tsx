@@ -72,8 +72,8 @@ export const EmployeeInspectorPopup: React.FC<EmployeeInspectorPopupProps> = ({
           key: 'speedLevel',
           labelEs: 'Velocidad de Horneado',
           labelEn: 'Baking Speed',
-          descEs: '1.50s → 0.40s por pan (escala con 2x/3x)',
-          descEn: '1.50s → 0.40s per loaf (scales with 2x/3x)',
+          descEs: '1.50s → 0.62s por pan (escala con 2x/3x)',
+          descEn: '1.50s → 0.62s per loaf (scales with 2x/3x)',
           effectValue: `${getBakerSecondsPerBread(profile.speedLevel).toFixed(2)}s`,
         },
         {
@@ -98,8 +98,8 @@ export const EmployeeInspectorPopup: React.FC<EmployeeInspectorPopupProps> = ({
           key: 'speedLevel',
           labelEs: 'Velocidad de Cobro',
           labelEn: 'Checkout Speed',
-          descEs: '1.50s → 0.40s por cliente (escala con 2x/3x)',
-          descEn: '1.50s → 0.40s per guest (scales with 2x/3x)',
+          descEs: '1.50s → 0.62s por cliente (escala con 2x/3x)',
+          descEn: '1.50s → 0.62s per guest (scales with 2x/3x)',
           effectValue: `${getCashierServeSeconds(profile.speedLevel).toFixed(2)}s`,
         },
         {
@@ -142,13 +142,9 @@ export const EmployeeInspectorPopup: React.FC<EmployeeInspectorPopupProps> = ({
       ? lang === 'en'
         ? 'At register'
         : 'Cobrando'
-      : snapshot.staffVisualState.cashierTask === 'delivering'
-        ? lang === 'en'
-          ? 'Serving table'
-          : 'Sirviendo mesa'
-        : lang === 'en'
-          ? 'Standby'
-          : 'En espera';
+      : lang === 'en'
+        ? 'Standby'
+        : 'En espera';
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 760;
