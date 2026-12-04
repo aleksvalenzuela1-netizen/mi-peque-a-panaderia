@@ -195,11 +195,18 @@ export function buildPersonalReferralLink(referralCode: string): string {
   const cleanCode = sanitizeReferralCode(referralCode);
   if (!cleanCode) return '';
   if (typeof window === 'undefined') return `?ref=${encodeURIComponent(cleanCode)}`;
-  const url = new URL(window.location.href);
-  url.search = '';
-  url.hash = '';
-  url.searchParams.set('ref', cleanCode);
-  return url.toString();
+  try {
+    const url = new URL(window.location.href);
+    if (!url.origin || url.origin === 'null' || url.protocol === 'about:') {
+      return `?ref=${encodeURIComponent(cleanCode)}`;
+    }
+    url.search = '';
+    url.hash = '';
+    url.searchParams.set('ref', cleanCode);
+    return url.toString();
+  } catch {
+    return `?ref=${encodeURIComponent(cleanCode)}`;
+  }
 }
 
 function createEmptyLedger(accountId: string): AccountReferralLedger {
