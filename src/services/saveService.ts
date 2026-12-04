@@ -27,7 +27,7 @@ import { cloudSyncService } from './cloudSyncService';
 const SAVE_KEY_PREFIX = 'bakery_save_';
 const CITY_STATE_KEY_PREFIX = 'migamia_state_';
 const TUTORIAL_KEY_PREFIX = 'bakery_tutorial_seen_';
-const CHANGELOG_SEEN_KEY_PREFIX = 'bakery_changelog_seen_';
+const LAST_SEEN_BUILD_STORAGE_KEY = 'migamia_last_seen_build';
 const DAILY_STREAK_KEY_PREFIX = 'bakery_daily_streak_';
 const CLOUD_CANONICAL_SAVE_KEY = 'migamia_cloud_save_v1';
 const BACKUP_CODE_PREFIX = 'MIGAMIA1:';
@@ -150,10 +150,6 @@ export function getCityStateStorageKey(accountId: string, cityCode: string): str
 
 function getTutorialKey(accountId: string): string {
   return `${TUTORIAL_KEY_PREFIX}${accountId}`;
-}
-
-function getChangelogSeenKey(accountId: string): string {
-  return `${CHANGELOG_SEEN_KEY_PREFIX}${accountId}`;
 }
 
 function getDailyStreakKey(accountId: string): string {
@@ -526,15 +522,6 @@ function hydrateLocalCacheFromCloud(accountId: string, cloudSave: BakerySaveData
     }
     if (typeof cloudSave.hudScale === 'number') {
       saveService.saveHudScale(cloudSave.hudScale);
-    }
-    if (
-      typeof cloudSave.lastSeenChangelogVersion === 'string' &&
-      cloudSave.lastSeenChangelogVersion.trim()
-    ) {
-      localStorage.setItem(
-        getChangelogSeenKey(accountId),
-        cloudSave.lastSeenChangelogVersion.trim(),
-      );
     }
   } catch {
     // Ignorar errores de cuota
@@ -1072,12 +1059,6 @@ export const saveService = {
       if (typeof normalized.hudScale === 'number') {
         this.saveHudScale(normalized.hudScale);
       }
-      if (typeof normalized.lastSeenChangelogVersion === 'string' && normalized.lastSeenChangelogVersion.trim()) {
-        localStorage.setItem(
-          getChangelogSeenKey(targetAccount),
-          normalized.lastSeenChangelogVersion.trim(),
-        );
-      }
 
       return { ok: true, data: normalized };
     } catch {
@@ -1138,32 +1119,10 @@ export const saveService = {
     return this.getDefaultHudScale();
   },
 
-  loadLastSeenChangelogVersion(accountId: string | null): string | null {
-    const targetAccount = accountId || 'guest';
+  loadLastSeenChangelogVersion(_accountId?: string | null): string | null {
     try {
-      const key = getChangelogSeenKey(targetAccount);
-      const localVal = localStorage.getItem(key)?.trim();
-      if (localVal) return localVal;
-
-      const rawCloudVal = getCrazyGamesDataStore()?.getItem?.(key);
-      const cloudVal = typeof rawCloudVal === 'string' ? rawCloudVal.trim() : '';
-      if (cloudVal) {
-        localStorage.setItem(key, cloudVal);
-        return cloudVal;
-      }
-
-      const saved =
-        readNormalizedKey(getSaveKey(targetAccount)) ??
-        readNormalizedKey(getBackupSaveKey(targetAccount)) ??
-        readCloudSaveForAccount(targetAccount);
-      const fromSave =
-        typeof saved?.lastSeenChangelogVersion === 'string'
-          ? saved.lastSeenChangelogVersion.trim()
-          : '';
-      if (fromSave) {
-        localStorage.setItem(key, fromSave);
-        return fromSave;
-      }
+      const localVal = localStorage.getItem(LAST_SEEN_BUILD_STORAGE_KEY)?.trim();
+      return localVal || null;
     } catch {
       // Ignorar errores de almacenamiento
     }
@@ -1175,9 +1134,8 @@ export const saveService = {
     if (!cleanVersion) return;
     const targetAccount = accountId || 'guest';
     try {
-      const key = getChangelogSeenKey(targetAccount);
-      localStorage.setItem(key, cleanVersion);
-      getCrazyGamesDataStore()?.setItem?.(key, cleanVersion);
+      localStorage.setItem(LAST_SEEN_BUILD_STORAGE_KEY, cleanVersion);
+      getCrazyGamesDataStore()?.setItem?.(LAST_SEEN_BUILD_STORAGE_KEY, cleanVersion);
 
       // Reflejar de forma no destructiva en el guardado existente si ya existe progreso
       const primaryKey = getSaveKey(targetAccount);
@@ -1200,10 +1158,10 @@ export const saveService = {
     }
   },
 
-  hasSeenChangelogVersion(accountId: string | null, version: string): boolean {
+  hasSeenChangelogVersion(_accountId: string | null, version: string): boolean {
     const cleanVersion = version.trim();
     if (!cleanVersion) return true;
-    return this.loadLastSeenChangelogVersion(accountId) === cleanVersion;
+    return this.loadLastSeenChangelogVersion() === cleanVersion;
   },
 
   clearSave(accountId: string | null): void {

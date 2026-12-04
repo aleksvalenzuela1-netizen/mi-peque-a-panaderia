@@ -5,8 +5,19 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const buildTimestamp = new Date().toISOString();
+  const commitSha = (process.env.VERCEL_GIT_COMMIT_SHA ?? '').trim();
+  const commitMessage = (process.env.VERCEL_GIT_COMMIT_MESSAGE ?? '').trim();
+  const buildId = commitSha || `build-${Date.now()}`;
+
   return {
     base: './',
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+      __APP_COMMIT_SHA__: JSON.stringify(commitSha),
+      __APP_COMMIT_MESSAGE__: JSON.stringify(commitMessage),
+      __APP_BUILD_TIMESTAMP__: JSON.stringify(buildTimestamp),
+    },
     plugins: [
       react(),
       tailwindcss(),

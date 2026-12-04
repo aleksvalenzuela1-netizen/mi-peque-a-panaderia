@@ -1,22 +1,21 @@
 /**
  * @file WhatsNewModal.tsx
- * @description Modal automático y responsive de "Novedades" al iniciar tras cada nueva versión.
- * Respeta la escala del HUD, no interrumpe ni altera el estado de la partida y marca
- * la versión actual como vista al cerrarse.
+ * @description Modal automático y responsive de "Novedades en Miga Mía" para el despliegue actual.
+ * Muestra únicamente los cambios de la compilación vigente (sin historial de versiones anteriores),
+ * respeta la escala del HUD y guarda el build visto en localStorage al cerrarse.
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import {
   CheckCircle2,
-  Cloud,
+  GitCommitHorizontal,
   Megaphone,
-  Scaling,
-  Shapes,
-  Smartphone,
+  RefreshCw,
   Sparkles,
+  Wrench,
   X,
 } from 'lucide-react';
-import { ChangelogIconKind, GameChangelogRelease } from '../data/changelog';
+import { ChangeBadgeKind, GameChangelogRelease } from '../data/changelog';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface WhatsNewModalProps {
@@ -25,21 +24,59 @@ interface WhatsNewModalProps {
   onClose: () => void;
 }
 
-const renderChangelogIcon = (kind: ChangelogIconKind) => {
+function getBadgeIconStyle(kind: ChangeBadgeKind): string {
   switch (kind) {
-    case 'scale':
-      return <Scaling className="h-4 w-4 shrink-0 text-[#0d9488]" />;
-    case 'smartphone':
-      return <Smartphone className="h-4 w-4 shrink-0 text-[#d97706]" />;
-    case 'cloud':
-      return <Cloud className="h-4 w-4 shrink-0 text-[#2563eb]" />;
-    case 'shapes':
-      return <Shapes className="h-4 w-4 shrink-0 text-[#9333ea]" />;
-    case 'sparkles':
+    case 'feature':
+      return 'border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e]';
+    case 'fix':
+      return 'border-[#fed7aa] bg-[#fff7ed] text-[#c2410c]';
+    case 'update':
     default:
-      return <Sparkles className="h-4 w-4 shrink-0 text-[#e11d48]" />;
+      return 'border-[#efd9b4] bg-[#fff7e7] text-[#b45309]';
   }
-};
+}
+
+function getBadgePillStyle(kind: ChangeBadgeKind): string {
+  switch (kind) {
+    case 'feature':
+      return 'border-[#99f6e4] bg-[#e6fcf8] text-[#0f766e]';
+    case 'fix':
+      return 'border-[#fdba74] bg-[#ffedd5] text-[#c2410c]';
+    case 'update':
+    default:
+      return 'border-[#f4ba54] bg-[#fef3c7] text-[#92400e]';
+  }
+}
+
+function renderBadgeIcon(kind: ChangeBadgeKind) {
+  switch (kind) {
+    case 'feature':
+      return <Sparkles className="h-4 w-4 shrink-0" />;
+    case 'fix':
+      return <Wrench className="h-4 w-4 shrink-0" />;
+    case 'update':
+    default:
+      return <RefreshCw className="h-4 w-4 shrink-0" />;
+  }
+}
+
+function formatBuildDate(iso: string, isEs: boolean): string {
+  try {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) {
+      return isEs ? 'Despliegue actual' : 'Current deployment';
+    }
+    return new Intl.DateTimeFormat(isEs ? 'es-MX' : 'en-US', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date);
+  } catch {
+    return isEs ? 'Despliegue actual' : 'Current deployment';
+  }
+}
 
 export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
   release,
@@ -61,6 +98,11 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [onClose]);
+
+  const formattedDate = useMemo(
+    () => formatBuildDate(release.buildTimestamp, isEs),
+    [release.buildTimestamp, isEs],
+  );
 
   // Escala suave proporcional a hudScale sin desbordar en móvil ni en escritorio
   const safeScale =
@@ -93,7 +135,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
             : undefined
         }
       >
-        {/* Cabecera cálida con versión clara y botón de cierre */}
+        {/* Cabecera cálida con identificador del despliegue actual y botón de cierre */}
         <div className="flex shrink-0 items-start justify-between gap-2 border-b border-[#e5c290] bg-gradient-to-r from-[#4b210e] via-[#612c13] to-[#4b210e] px-3.5 py-2.5 text-[#fff9ef]">
           <div className="flex min-w-0 items-center gap-2">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#f4ba54]/60 bg-[#f59e0b]/20 text-[#fde047]">
@@ -107,12 +149,13 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
                 >
                   {isEs ? release.headlineEs : release.headlineEn}
                 </h2>
-                <span className="font-mono-tabular rounded-md border border-[#fde047]/55 bg-[#78350f] px-1.5 py-0.5 text-[10px] font-extrabold text-[#fef08a]">
-                  v{release.version}
+                <span className="font-mono-tabular inline-flex items-center gap-0.5 rounded-md border border-[#fde047]/55 bg-[#78350f] px-1.5 py-0.5 text-[10px] font-extrabold text-[#fef08a]">
+                  <GitCommitHorizontal className="h-3 w-3 shrink-0" />
+                  <span>{release.shortTag}</span>
                 </span>
               </div>
               <p className="text-[10.5px] font-medium text-[#f6d9b3]">
-                {isEs ? release.releaseDateEs : release.releaseDateEn}
+                {isEs ? `Despliegue actual · ${formattedDate}` : `Current deploy · ${formattedDate}`}
               </p>
             </div>
           </div>
@@ -128,40 +171,52 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
           </button>
         </div>
 
-        {/* Lista desplazable de mejoras */}
-        <div className="bakery-scroll min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 py-3">
-          <p className="text-[11.5px] leading-snug font-medium text-[#6b4228]">
-            {isEs ? release.subtitleEs : release.subtitleEn}
-          </p>
-
-          <ul className="space-y-1.5">
-            {release.items.map((item) => (
-              <li
-                key={item.id}
-                className="flex items-start gap-2.5 rounded-xl border border-[#e8cfa5] bg-white/85 px-2.5 py-2 shadow-[0_1px_2px_rgba(92,47,16,0.06)]"
+        {/* Únicamente la actualización del despliegue actual (sin historial anterior) */}
+        <div className="bakery-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3.5 py-3">
+          <div className="flex items-start gap-2.5 rounded-xl border border-[#e8cfa5] bg-white/90 px-3 py-2.5 shadow-[0_1px_2px_rgba(92,47,16,0.06)]">
+            <div
+              className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${getBadgeIconStyle(release.badgeKind)}`}
+            >
+              {renderBadgeIcon(release.badgeKind)}
+            </div>
+            <div className="min-w-0 flex-1">
+              <span
+                className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-extrabold tracking-wide uppercase ${getBadgePillStyle(release.badgeKind)}`}
               >
-                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#efd9b4] bg-[#fff7e7]">
-                  {renderChangelogIcon(item.icon)}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-extrabold leading-tight text-[#361c10]">
-                    {isEs ? item.titleEs : item.titleEn}
-                  </div>
-                  <p className="mt-0.5 text-[11px] leading-snug text-[#6b4228]">
-                    {isEs ? item.descEs : item.descEn}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
+                {isEs ? release.badgeLabelEs : release.badgeLabelEn}
+              </span>
+              <p className="mt-1.5 whitespace-pre-line text-xs leading-relaxed font-semibold text-[#361c10]">
+                {isEs ? release.summaryEs : release.summaryEn}
+              </p>
+            </div>
+          </div>
+
+          {release.changes.length > 0 && (
+            <ul className="space-y-1.5">
+              {release.changes.map((line) => (
+                <li
+                  key={line.id}
+                  className="flex items-start gap-2 rounded-xl border border-[#e8cfa5] bg-white/80 px-2.5 py-2 text-[11.5px] leading-snug text-[#4e2a16]"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0d9488]"
+                  />
+                  <span className="min-w-0 flex-1">
+                    {isEs ? line.textEs : line.textEn}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         {/* Pie con aviso discreto y botón principal de cierre */}
         <div className="flex shrink-0 flex-col gap-1.5 border-t border-[#e5c290] bg-[#fff5e2] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-center text-[10px] font-semibold text-[#7a4b2a] sm:text-left">
             {isEs
-              ? 'No volverá a mostrarse hasta la próxima actualización.'
-              : 'Will not show again until the next update.'}
+              ? 'No volverá a mostrarse hasta el próximo despliegue.'
+              : 'Will not show again until the next deployment.'}
           </span>
           <button
             type="button"
