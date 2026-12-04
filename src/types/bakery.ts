@@ -325,12 +325,9 @@ export const SEATING_SHOP_ITEM_IDS: ReadonlyArray<ShopItemId> = [
   'objWroughtIronChair',
   'objOakBistroTable',
   'objRoundCafeTable',
-  'objRusticWoodenTable',
   'objTuftedBench',
   'objCornerBench',
   'objCushionedBooth',
-  'objCopperBarStool',
-  'objVelvetBarStool',
 ];
 
 export const PATIO_ALLOWED_CORE_IDS: ReadonlySet<CoreMovableId> = new Set<CoreMovableId>([
@@ -1050,21 +1047,10 @@ export type PlacementValidationReason =
   | 'blocks_path'
   | 'requires_table';
 
-/** Objetos pequeños de sobremesa que deben colocarse sobre una mesa o mostrador válido */
-export const TABLETOP_SHOP_ITEM_IDS: ReadonlySet<ShopItemId> = new Set<ShopItemId>([
-  'ornBrassTableLamp',
-  'ornGoldenWheatSheaf',
-  'ornTerracottaOlivePot',
-  'objCutleryCondimentBar',
-  'objMenuStandPodium',
-  'ornWovenBreadBaskets',
-  'ornCeramicCookieJars',
-  'ornChocolateFountain',
-  'toolPrecisionScale',
-  'toolArtisanMolds',
-]);
+/** Objetos de sobremesa retirados: los objetos se colocan de forma limpia directamente en el suelo */
+export const TABLETOP_SHOP_ITEM_IDS: ReadonlySet<ShopItemId> = new Set<ShopItemId>();
 
-/** Mesas, barras y mostradores válidos como superficie padre para objetos `tabletop` */
+/** Mesas, barras y mostradores */
 export const TABLE_SURFACE_BASE_IDS: ReadonlySet<MovableObjectId> = new Set<MovableObjectId>([
   'station_table_0',
   'station_table_1',
@@ -1073,7 +1059,6 @@ export const TABLE_SURFACE_BASE_IDS: ReadonlySet<MovableObjectId> = new Set<Mova
   'objCafeTable',
   'objOakBistroTable',
   'objRoundCafeTable',
-  'objRusticWoodenTable',
   'objCushionedBooth',
   'objTastingBar',
   'objPackagingStation',
@@ -1081,9 +1066,8 @@ export const TABLE_SURFACE_BASE_IDS: ReadonlySet<MovableObjectId> = new Set<Mova
   'objPastryDisplayIsland',
 ]);
 
-export function isTabletopMovable(id: MovableObjectId): boolean {
-  const baseId = getBaseMovableId(id);
-  return TABLETOP_SHOP_ITEM_IDS.has(baseId as ShopItemId);
+export function isTabletopMovable(_id: MovableObjectId): boolean {
+  return false;
 }
 
 export function isTableSurfaceMovable(id: MovableObjectId): boolean {
@@ -1111,7 +1095,6 @@ export function getTableSurfaceHeight(tableId: MovableObjectId): number {
     case 'objCafeTable':
     case 'objOakBistroTable':
     case 'objRoundCafeTable':
-    case 'objRusticWoodenTable':
     default:
       return 0.78;
   }
@@ -1190,7 +1173,6 @@ const UTENSIL_MAX_QUANTITIES: Partial<Record<ShopItemId, number>> = {
   toolPrecisionScale: 4,
   toolThermalPeels: 4,
   toolFlourSieve: 3,
-  objMenuStandPodium: 2,
   objWickerBreadShelf: 3,
   objFlourBinCart: 3,
   toolArtisanMolds: 5,
@@ -1206,15 +1188,14 @@ export function getShopItemMaxQuantity(id: ShopItemId): number {
   if (typeof utensilCap === 'number') {
     return utensilCap;
   }
+  if (baseId === 'objOakBistroTable') {
+    return TABLE_CHAIR_MAX_QUANTITY + 10; // +10 al cupo máximo de compra (10 + 10 = 20)
+  }
   if (
     baseId === 'objCafeTable' ||
     baseId === 'objPaddedChair' ||
     baseId === 'objWroughtIronChair' ||
-    baseId === 'objCopperBarStool' ||
-    baseId === 'objVelvetBarStool' ||
-    baseId === 'objOakBistroTable' ||
     baseId === 'objRoundCafeTable' ||
-    baseId === 'objRusticWoodenTable' ||
     baseId === 'objTuftedBench' ||
     baseId === 'objCornerBench' ||
     baseId === 'objCushionedBooth'
@@ -3036,37 +3017,13 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
     id: 'objOakBistroTable',
     category: 'tool',
     name: 'Mesa Bistró de Roble',
-    description: 'Mesa clásica de madera para disfrutar pan caliente: +0.4s paciencia y +2% propina.',
+    description: 'Mesa clásica de madera para disfrutar pan caliente: +0.4s paciencia y +2% propina (hasta 20 unidades).',
     costMoney: 165,
     requiredLevel: 1,
     has3DModel: true,
     isSeating: true,
     bonusBadgeEs: '🪑 Mesa 2 Asientos · +0.4s Paciencia · +2% Propina',
     bonusBadgeEn: '🪑 2-Seat Table · +0.4s Patience · +2% Tips',
-  },
-  {
-    id: 'objCopperBarStool',
-    category: 'tool',
-    name: 'Taburete Alto de Cobre',
-    description: 'Asiento compacto de barra: suma +3% en propinas de clientes rápidos.',
-    costMoney: 205,
-    requiredLevel: 1,
-    has3DModel: true,
-    isSeating: true,
-    bonusBadgeEs: '🪑 Taburete · +3% Propinas',
-    bonusBadgeEn: '🪑 Stool · +3% Tips',
-  },
-  {
-    id: 'objVelvetBarStool',
-    category: 'tool',
-    name: 'Taburete de Barra Nogal',
-    description: 'Taburete alto tapizado con aro de latón: +4% propinas y +0.4s paciencia.',
-    costMoney: 230,
-    requiredLevel: 1,
-    has3DModel: true,
-    isSeating: true,
-    bonusBadgeEs: '🪑 Taburete · +4% Propina · +0.4s Paciencia',
-    bonusBadgeEn: '🪑 Stool · +4% Tips · +0.4s Patience',
   },
   {
     id: 'objRoundCafeTable',
@@ -3091,18 +3048,6 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
     isSeating: true,
     bonusBadgeEs: '🪑 Banca 2 Asientos · +0.8s Paciencia',
     bonusBadgeEn: '🪑 2-Seat Bench · +0.8s Patience',
-  },
-  {
-    id: 'objRusticWoodenTable',
-    category: 'tool',
-    name: 'Mesa Rústica de Madera',
-    description: 'Mesa robusta de obrador con bancos laterales: +0.7s paciencia y +3% propina.',
-    costMoney: 330,
-    requiredLevel: 1,
-    has3DModel: true,
-    isSeating: true,
-    bonusBadgeEs: '🪑 Mesa 2 Asientos · +0.7s Paciencia · +3% Propina',
-    bonusBadgeEn: '🪑 2-Seat Table · +0.7s Patience · +3% Tips',
   },
   {
     id: 'objTrayOrganizer',
@@ -3204,17 +3149,6 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
     has3DModel: true,
     bonusBadgeEs: '+3% Valor de Venta',
     bonusBadgeEn: '+3% Sale Value',
-  },
-  {
-    id: 'objMenuStandPodium',
-    category: 'tool',
-    name: 'Atril de Carta Artesanal',
-    description: 'Presenta los precios del día con orden: +4% popularidad y +2% flujo.',
-    costMoney: 860,
-    requiredLevel: 2,
-    has3DModel: true,
-    bonusBadgeEs: '+2% Flujo · +4% Popularidad',
-    bonusBadgeEn: '+2% Traffic · +4% Popularity',
   },
   {
     id: 'objWickerBreadShelf',
@@ -3329,28 +3263,6 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
     bonusBadgeEn: '+0.6s Customer Patience',
   },
   {
-    id: 'ornVintagePendulumClock',
-    category: 'ornament',
-    name: 'Reloj de Pared Vintage',
-    description: 'Reloj regulador clásico con esfera dorada y péndulo: +0.7s paciencia y +0.06⭐.',
-    costMoney: 245,
-    requiredLevel: 1,
-    has3DModel: true,
-    bonusBadgeEs: '+0.7s Paciencia · +0.06⭐',
-    bonusBadgeEn: '+0.7s Patience · +0.06⭐',
-  },
-  {
-    id: 'ornBrassTableLamp',
-    category: 'ornament',
-    name: 'Lámpara de Mesa en Latón',
-    description: 'Luz cálida de velador sobre pedestal: +3% propinas en mesa.',
-    costMoney: 270,
-    requiredLevel: 1,
-    has3DModel: true,
-    bonusBadgeEs: '+3% Propinas en Mesa',
-    bonusBadgeEn: '+3% Table Tips',
-  },
-  {
     id: 'ornArtisanPaintingFrame',
     category: 'ornament',
     name: 'Caballete con Cuadro Panadero',
@@ -3360,17 +3272,6 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
     has3DModel: true,
     bonusBadgeEs: '+3% Propinas en Mesa',
     bonusBadgeEn: '+3% Table Tips',
-  },
-  {
-    id: 'ornFramedPastryArt',
-    category: 'ornament',
-    name: 'Cuadro de Repostería Fina',
-    description: 'Tríptico ilustrado de croissants y tartas en marco dorado: +4% propinas y +0.06⭐.',
-    costMoney: 350,
-    requiredLevel: 1,
-    has3DModel: true,
-    bonusBadgeEs: '+4% Propinas · +0.06⭐',
-    bonusBadgeEn: '+4% Tips · +0.06⭐',
   },
   {
     id: 'ornMiniGarlandStand',
@@ -3384,17 +3285,6 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
     bonusBadgeEn: '+3% Popularity · +0.06⭐',
   },
   {
-    id: 'ornVintageWallClock',
-    category: 'ornament',
-    name: 'Reloj Retro de Pie',
-    description: 'Reloj clásico de estación en latón: +0.6s de paciencia para visitantes.',
-    costMoney: 430,
-    requiredLevel: 1,
-    has3DModel: true,
-    bonusBadgeEs: '+0.6s Paciencia de Clientes',
-    bonusBadgeEn: '+0.6s Customer Patience',
-  },
-  {
     id: 'ornamentBunting',
     category: 'ornament',
     name: 'Guirnaldas Festivas',
@@ -3404,17 +3294,6 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
     has3DModel: true,
     bonusBadgeEs: '+5% Propinas · +4% Popularidad',
     bonusBadgeEn: '+5% Tips · +4% Popularity',
-  },
-  {
-    id: 'ornWoodenBakerySign',
-    category: 'ornament',
-    name: 'Letrero Tallado de Panadería',
-    description: 'Rótulo artesanal en madera noble con emblema dorado: +5% flujo y +0.07⭐.',
-    costMoney: 525,
-    requiredLevel: 1,
-    has3DModel: true,
-    bonusBadgeEs: '+5% Flujo Clientes · +0.07⭐',
-    bonusBadgeEn: '+5% Foot Traffic · +0.07⭐',
   },
   {
     id: 'ornamentChalkEasel',
@@ -3494,17 +3373,6 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
     bonusBadgeEn: '+3% VIP Arrival Chance',
   },
   {
-    id: 'ornNeonCroissantSign',
-    category: 'ornament',
-    name: 'Letrero Luminoso Croissant',
-    description: 'Insignia brillante de neón cálido: +5% flujo de clientes.',
-    costMoney: 965,
-    requiredLevel: 2,
-    has3DModel: true,
-    bonusBadgeEs: '+5% Flujo de Clientes',
-    bonusBadgeEn: '+5% Foot Traffic',
-  },
-  {
     id: 'ornMenuChalkboard',
     category: 'ornament',
     name: 'Pizarra de Especialidades',
@@ -3547,17 +3415,6 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
     has3DModel: true,
     bonusBadgeEs: '+5% Propinas · +3% VIPs',
     bonusBadgeEn: '+5% Tips · +3% VIPs',
-  },
-  {
-    id: 'ornamentWallLanterns',
-    category: 'ornament',
-    name: 'Faroles de Latón Cálido',
-    description: 'Iluminación 3D elegante: +8% propinas en mesa y +4% probabilidad VIP.',
-    costMoney: 1450,
-    requiredLevel: 2,
-    has3DModel: true,
-    bonusBadgeEs: '+8% Propinas · +4% VIPs',
-    bonusBadgeEn: '+8% Tips · +4% VIPs',
   },
   {
     id: 'ornMasterTrophyCase',

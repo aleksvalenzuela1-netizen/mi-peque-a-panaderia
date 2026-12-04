@@ -51,6 +51,7 @@ import {
   GoldenRewardConfig,
   GoldenRewardId,
   isProgressiveArtisanMachine,
+  isShopItemId,
   MAX_MOVABLE_ITEM_LEVEL,
   MovableObjectId,
   SHOP_ITEMS_CATALOG,
@@ -95,8 +96,29 @@ export function buildStoredObjectGroups(
     ]),
   ).filter((id) => !snapshot.placedObjects[id]);
 
-  const map = new Map<string, StoredObjectGroup>();
+  // Agrupar respetando el límite máximo para que el almacén nunca muestre más de lo realmente colocable
+  const baseStoredCounts = new Map<string, number>();
+  const validStored: MovableObjectId[] = [];
+
   for (const id of rawStored) {
+    const baseId = getBaseMovableId(id);
+    const maxQty = isShopItemId(baseId)
+      ? getShopItemMaxQuantity(baseId as ShopItemId)
+      : 99;
+    const placedCount = Object.keys(snapshot.placedObjects).filter(
+      (pid) => getBaseMovableId(pid as MovableObjectId) === baseId,
+    ).length;
+    const availableSlotCount = Math.max(0, maxQty - placedCount);
+    const curBaseCount = baseStoredCounts.get(baseId) ?? 0;
+
+    if (curBaseCount < availableSlotCount) {
+      baseStoredCounts.set(baseId, curBaseCount + 1);
+      validStored.push(id);
+    }
+  }
+
+  const map = new Map<string, StoredObjectGroup>();
+  for (const id of validStored) {
     const baseId = getBaseMovableId(id);
     const level = Math.max(
       1,
@@ -171,14 +193,11 @@ const FURNITURE_ORDER: ShopItemId[] = [
   'objCafeTable',
   'objOakBistroTable',
   'objRoundCafeTable',
-  'objRusticWoodenTable',
   'objCushionedBooth',
   'objPaddedChair',
   'objWroughtIronChair',
   'objTuftedBench',
   'objCornerBench',
-  'objCopperBarStool',
-  'objVelvetBarStool',
   'objCutleryCondimentBar',
   'objTastingBar',
   'objPastryDisplayIsland',
@@ -252,7 +271,12 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
 
   const isShopItemOwned = (item: ShopItemConfig): boolean => {
     const allIds = getShopItemAllInstanceIds(item.id);
-    return allIds.some((id) => snapshot.ownedShopItems.includes(id));
+    return allIds.some(
+      (id) =>
+        snapshot.ownedShopItems.includes(id) ||
+        Boolean(snapshot.placedObjects[id]) ||
+        (snapshot.storedShopItems?.includes(id) ?? false),
+    );
   };
 
   const isFloorOwned = (floor: FloorStyleConfig): boolean => {
@@ -461,21 +485,29 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
   const renderShopItemCard = (item: ShopItemConfig) => {
     const iText = getShopItemText(item.id, lang);
     const maxQty = getShopItemMaxQuantity(item.id);
-    const ownedInstances = snapshot.ownedShopItems.filter(
-      (id) => getBaseMovableId(id) === item.id,
-    );
-    const ownedCount = ownedInstances.length;
-    const displayedOwnedCount = Math.min(ownedCount, maxQty);
+
+    // Unidades colocadas en el escenario
+    const placedInstances = Object.keys(snapshot.placedObjects).filter(
+      (id) => getBaseMovableId(id as MovableObjectId) === item.id,
+    ) as ShopItemId[];
+
+    // Unidades guardadas en almacén (deduplicadas y excluyendo las colocadas)
+    const rawStored = Array.from(
+      new Set<ShopItemId>([
+        ...(snapshot.storedShopItems ?? []).filter((id) => getBaseMovableId(id) === item.id),
+        ...((snapshot.storedMovableObjects ?? []).filter((id) => getBaseMovableId(id) === item.id) as ShopItemId[]),
+      ]),
+    ).filter((id) => !snapshot.placedObjects[id]);
+
+    // Cantidad máxima que puede estar disponible para colocar desde almacén sin exceder maxQty
+    const maxPlaceable = Math.max(0, maxQty - placedInstances.length);
+    const storedInstances = rawStored.slice(0, maxPlaceable);
+
+    // Total de unidades reales que posee el jugador (colocadas + en almacén)
+    const ownedCount = Math.min(maxQty, placedInstances.length + storedInstances.length);
+    const displayedOwnedCount = ownedCount;
     const owned = ownedCount > 0;
-    const storedInstances = ownedInstances.filter(
-      (id) =>
-        !snapshot.placedObjects[id] &&
-        (snapshot.storedShopItems.includes(id) ||
-          snapshot.storedMovableObjects?.includes(id)),
-    );
-    const placedInstances = ownedInstances.filter(
-      (id) => Boolean(snapshot.placedObjects[id]),
-    );
+
     const primaryTargetId: ShopItemId =
       placedInstances[0] ?? storedInstances[0] ?? item.id;
     const isStored = owned && placedInstances.length === 0 && storedInstances.length > 0;
@@ -658,8 +690,12 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
               <MapPin className="h-3 w-3 shrink-0" />
               <span className="truncate">
                 {lang === 'es'
-                  ? `Colocar (${storedInstances.length})`
-                  : `Place (${storedInstances.length})`}
+                  ? storedInstances.length > 1
+                    ? `Colocar (${storedInstances.length})`
+                    : 'Colocar en 3D'
+                  : storedInstances.length > 1
+                    ? `Place (${storedInstances.length})`
+                    : 'Place in 3D'}
               </span>
             </button>
           ) : placedInstances.length > 0 ? (

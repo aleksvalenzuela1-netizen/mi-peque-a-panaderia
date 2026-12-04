@@ -676,6 +676,7 @@ export class BakerySimulation {
       });
     }
     this.ensureStarterArtisanEquipment();
+    this.sanitizeStorageConsistency();
   }
 
   /**
@@ -2481,6 +2482,325 @@ export class BakerySimulation {
     return 'ok';
   }
 
+  /**
+   * Sincroniza y sanea de forma coherente y no destructiva:
+   * - Objetos colocados en el local (placedObjects)
+   * - Objetos guardados en almacén (storedShopItems / storedMovableObjects)
+   * - Registro de pertenencia (ownedShopItems)
+   * - Límites máximos por equipo (getShopItemMaxQuantity)
+   *
+   * Reglas:
+   * 1. Mutua exclusión: un objeto colocado nunca está en el almacén.
+   * 2. No duplicidad: storedShopItems y storedMovableObjects no contienen IDs repetidos.
+   * 3. Respeto al límite máximo: total = colocados + en almacén <= maxQty.
+   * 4. No destructivo: si existieran instancias no canónicas o sobrantes por partidas antiguas,
+   *    se transfiere su mayor nivel a la instancia canónica y se reembolsa el dinero al jugador.
+   */
+  sanitizeStorageConsistency(): void {
+    const city = this.currentCountryCode;
+    if (!this.cityItemLevels[city]) {
+      this.cityItemLevels[city] = {};
+    }
+
+    // 1. Deduplicar listas de almacén
+    this.storedShopItems = Array.from(new Set(this.storedShopItems));
+    this.storedMovableObjects = Array.from(new Set(this.storedMovableObjects));
+
+    // 2. Mutua exclusión: retirar del almacén cualquier objeto colocado en el escenario
+    this.storedShopItems = this.storedShopItems.filter((id) => !this.placedObjects.has(id));
+    this.storedMovableObjects = this.storedMovableObjects.filter((id) => !this.placedObjects.has(id));
+
+    // =========================================================================
+    // A. Migración limpia de Mesas Rústicas de Roble -> Mesas Bistró de Roble (máx 20)
+    // =========================================================================
+    const canonicalBistroIds = getShopItemAllInstanceIds('objOakBistroTable');
+    const existingBistroPlaced = Array.from(this.placedObjects.keys()).filter(
+      (id) => getBaseMovableId(id) === 'objOakBistroTable',
+    ) as ShopItemId[];
+    const existingBistroStored = this.storedShopItems.filter(
+      (id) => getBaseMovableId(id) === 'objOakBistroTable',
+    );
+    const usedBistroSet = new Set<ShopItemId>([
+      ...existingBistroPlaced,
+      ...existingBistroStored,
+    ]);
+    const getNextAvailableBistroId = (): ShopItemId | null => {
+      for (const bId of canonicalBistroIds) {
+        if (!usedBistroSet.has(bId)) {
+          usedBistroSet.add(bId);
+          return bId;
+        }
+      }
+      return null;
+    };
+
+    // 1) Mesas rústicas colocadas en el escenario
+    const placedRusticIds = Array.from(this.placedObjects.keys()).filter(
+      (id) => getBaseMovableId(id) === 'objRusticWoodenTable',
+    ) as ShopItemId[];
+    for (const rId of placedRusticIds) {
+      const tf = this.placedObjects.get(rId);
+      const rLevel = this.cityItemLevels[city]?.[rId] ?? 1;
+      this.placedObjects.delete(rId);
+      this.ownedShopItems.delete(rId as ShopItemId);
+      if (this.cityItemLevels[city]?.[rId]) {
+        delete this.cityItemLevels[city][rId];
+      }
+
+      const newBistroId = getNextAvailableBistroId();
+      if (newBistroId && tf) {
+        this.placedObjects.set(newBistroId, {
+          ...tf,
+          itemId: newBistroId,
+          instanceId: newBistroId,
+          parentTableId: null,
+          surfaceY: 0,
+        });
+        this.ownedShopItems.add(newBistroId);
+        const curLv = this.cityItemLevels[city]?.[newBistroId] ?? 1;
+        this.cityItemLevels[city][newBistroId] = Math.max(curLv, rLevel);
+      } else {
+        // Reembolso del costo de compra ($330) si no cupiera en el tope
+        this.money += 330;
+      }
+    }
+
+    // 2) Mesas rústicas almacenadas
+    const storedRusticIds = this.storedShopItems.filter(
+      (id) => getBaseMovableId(id) === 'objRusticWoodenTable',
+    );
+    for (const rId of storedRusticIds) {
+      const rLevel = this.cityItemLevels[city]?.[rId] ?? 1;
+      this.storedShopItems = this.storedShopItems.filter((x) => x !== rId);
+      this.ownedShopItems.delete(rId);
+      if (this.cityItemLevels[city]?.[rId]) {
+        delete this.cityItemLevels[city][rId];
+      }
+
+      const newBistroId = getNextAvailableBistroId();
+      if (newBistroId) {
+        this.storedShopItems.push(newBistroId);
+        this.ownedShopItems.add(newBistroId);
+        const curLv = this.cityItemLevels[city]?.[newBistroId] ?? 1;
+        this.cityItemLevels[city][newBistroId] = Math.max(curLv, rLevel);
+      } else {
+        this.money += 330;
+      }
+    }
+
+    // Limpiar residuos en ownedShopItems
+    for (const ownedId of Array.from(this.ownedShopItems)) {
+      if (getBaseMovableId(ownedId) === 'objRusticWoodenTable') {
+        this.ownedShopItems.delete(ownedId);
+        if (this.cityItemLevels[city]?.[ownedId]) {
+          delete this.cityItemLevels[city][ownedId];
+        }
+      }
+    }
+
+    // =========================================================================
+    // B. Purga segura y reembolso de objetos de pared, objetos de mesa y taburetes
+    // =========================================================================
+    const REMOVED_ITEM_REFUNDS: Record<string, number> = {
+      objCopperBarStool: 205,
+      objVelvetBarStool: 230,
+      objMenuStandPodium: 860,
+      ornBrassTableLamp: 270,
+      ornVintagePendulumClock: 245,
+      ornVintageWallClock: 430,
+      ornFramedPastryArt: 350,
+      ornWoodenBakerySign: 525,
+      ornNeonCroissantSign: 965,
+      ornamentWallLanterns: 1450,
+    };
+
+    const refundedIds = new Set<string>();
+
+    for (const [remBase, refundCost] of Object.entries(REMOVED_ITEM_REFUNDS)) {
+      // 1) Placed
+      for (const pId of Array.from(this.placedObjects.keys())) {
+        if (getBaseMovableId(pId) === remBase) {
+          if (!refundedIds.has(pId)) {
+            refundedIds.add(pId);
+            this.money += refundCost;
+          }
+          this.placedObjects.delete(pId);
+          this.ownedShopItems.delete(pId as ShopItemId);
+          if (this.cityItemLevels[city]?.[pId]) {
+            delete this.cityItemLevels[city][pId];
+          }
+        }
+      }
+
+      // 2) Stored Shop Items
+      for (const sId of [...this.storedShopItems]) {
+        if (getBaseMovableId(sId) === remBase) {
+          if (!refundedIds.has(sId)) {
+            refundedIds.add(sId);
+            this.money += refundCost;
+          }
+          this.storedShopItems = this.storedShopItems.filter((x) => x !== sId);
+          this.ownedShopItems.delete(sId);
+          if (this.cityItemLevels[city]?.[sId]) {
+            delete this.cityItemLevels[city][sId];
+          }
+        }
+      }
+
+      // 3) Stored Movable Objects
+      for (const mId of [...this.storedMovableObjects]) {
+        if (getBaseMovableId(mId) === remBase) {
+          if (!refundedIds.has(mId)) {
+            refundedIds.add(mId);
+            this.money += refundCost;
+          }
+          this.storedMovableObjects = this.storedMovableObjects.filter((x) => x !== mId);
+          this.ownedShopItems.delete(mId as ShopItemId);
+          if (this.cityItemLevels[city]?.[mId]) {
+            delete this.cityItemLevels[city][mId];
+          }
+        }
+      }
+
+      // 4) Lingering ownedShopItems
+      for (const oId of Array.from(this.ownedShopItems)) {
+        if (getBaseMovableId(oId) === remBase) {
+          this.ownedShopItems.delete(oId);
+          if (this.cityItemLevels[city]?.[oId]) {
+            delete this.cityItemLevels[city][oId];
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // C. Limpieza en presets de diseño de mobiliario (layoutPresets)
+    // =========================================================================
+    for (const preset of Object.values(this.layoutPresets)) {
+      if (!preset) continue;
+      if (preset.placedObjects) {
+        for (const pId of Object.keys(preset.placedObjects)) {
+          const base = getBaseMovableId(pId as MovableObjectId);
+          if (base === 'objRusticWoodenTable' || REMOVED_ITEM_REFUNDS[base]) {
+            delete preset.placedObjects[pId as MovableObjectId];
+          }
+        }
+      }
+      if (preset.storedShopItems) {
+        preset.storedShopItems = preset.storedShopItems.filter((id) => {
+          const base = getBaseMovableId(id);
+          return base !== 'objRusticWoodenTable' && !REMOVED_ITEM_REFUNDS[base];
+        });
+      }
+      if (preset.storedMovableObjects) {
+        preset.storedMovableObjects = preset.storedMovableObjects.filter((id) => {
+          const base = getBaseMovableId(id);
+          return base !== 'objRusticWoodenTable' && !REMOVED_ITEM_REFUNDS[base];
+        });
+      }
+    }
+
+    // =========================================================================
+    // D. Reset de referencias obsoletas parentTableId y surfaceY en objetos colocados
+    // =========================================================================
+    for (const tf of this.placedObjects.values()) {
+      if (tf.parentTableId) {
+        tf.parentTableId = null;
+      }
+      if (tf.surfaceY && tf.surfaceY !== 0) {
+        tf.surfaceY = 0;
+      }
+    }
+
+    // 3. Revisar cada artículo del catálogo de tienda
+    for (const cfg of SHOP_ITEMS_CATALOG) {
+      const baseId = cfg.id;
+      const maxQty = getShopItemMaxQuantity(baseId);
+      const canonicalIds = getShopItemAllInstanceIds(baseId);
+      const canonicalSet = new Set<ShopItemId>(canonicalIds);
+
+      const placedForBase = Array.from(this.placedObjects.keys()).filter(
+        (id) => getBaseMovableId(id) === baseId,
+      ) as ShopItemId[];
+
+      const storedForBase = this.storedShopItems.filter(
+        (id) => getBaseMovableId(id) === baseId,
+      );
+
+      const ownedForBase = Array.from(this.ownedShopItems).filter(
+        (id) => getBaseMovableId(id) === baseId,
+      );
+
+      // Instancias sobrantes o no canónicas (ej. __3 cuando maxQty es 2)
+      const allFound = Array.from(new Set([...placedForBase, ...storedForBase, ...ownedForBase]));
+      const nonCanonical = allFound.filter((id) => !canonicalSet.has(id));
+
+      if (nonCanonical.length > 0) {
+        for (const ncId of nonCanonical) {
+          const ncLv = this.cityItemLevels[city]?.[ncId] ?? 1;
+          if (ncLv > 1) {
+            for (const cId of canonicalIds) {
+              const curLv = this.cityItemLevels[city]?.[cId] ?? 1;
+              if (ncLv > curLv) {
+                this.cityItemLevels[city][cId] = ncLv;
+              }
+            }
+          }
+          if (cfg.costMoney > 0 && (storedForBase.includes(ncId) || this.ownedShopItems.has(ncId))) {
+            this.money += cfg.costMoney;
+          }
+          this.storedShopItems = this.storedShopItems.filter((x) => x !== ncId);
+          this.placedObjects.delete(ncId);
+          this.ownedShopItems.delete(ncId);
+          if (this.cityItemLevels[city]?.[ncId]) {
+            delete this.cityItemLevels[city][ncId];
+          }
+        }
+      }
+
+      // Si aún entre las canónicas la suma de colocadas + en almacén excede maxQty
+      const curPlaced = placedForBase.filter((id) => canonicalSet.has(id));
+      const curStored = this.storedShopItems.filter((id) => canonicalSet.has(id));
+      const availableStorageSlots = Math.max(0, maxQty - curPlaced.length);
+
+      if (curStored.length > availableStorageSlots) {
+        const toKeep = curStored.slice(0, availableStorageSlots);
+        const toRemove = curStored.slice(availableStorageSlots);
+        for (const remId of toRemove) {
+          const remLv = this.cityItemLevels[city]?.[remId] ?? 1;
+          for (const keepId of toKeep) {
+            const kLv = this.cityItemLevels[city]?.[keepId] ?? 1;
+            if (remLv > kLv) {
+              this.cityItemLevels[city][keepId] = remLv;
+            }
+          }
+          for (const pId of curPlaced) {
+            const pLv = this.cityItemLevels[city]?.[pId] ?? 1;
+            if (remLv > pLv) {
+              this.cityItemLevels[city][pId] = remLv;
+            }
+          }
+          if (cfg.costMoney > 0) {
+            this.money += cfg.costMoney;
+          }
+          this.storedShopItems = this.storedShopItems.filter((x) => x !== remId);
+          this.ownedShopItems.delete(remId);
+          if (this.cityItemLevels[city]?.[remId]) {
+            delete this.cityItemLevels[city][remId];
+          }
+        }
+      }
+
+      // Asegurar que ownedShopItems mantenga sincronizadas todas las unidades canónicas válidas
+      for (const id of curPlaced) {
+        this.ownedShopItems.add(id);
+      }
+      for (const id of this.storedShopItems.filter((x) => canonicalSet.has(x))) {
+        this.ownedShopItems.add(id);
+      }
+    }
+  }
+
   setMovableObjectPlacement(
     objectId: MovableObjectId,
     tf: { gx: number; gz: number; rotSteps: number },
@@ -2504,6 +2824,13 @@ export class BakerySimulation {
       parentTableId,
       surfaceY,
     });
+
+    // Mutua exclusión: un objeto colocado en el escenario sale de inmediato del almacén
+    this.storedShopItems = this.storedShopItems.filter((id) => id !== objectId);
+    this.storedMovableObjects = this.storedMovableObjects.filter((id) => id !== objectId);
+    if (isShopItemId(objectId)) {
+      this.ownedShopItems.add(objectId);
+    }
 
     this.placementVersion++;
     return true;
@@ -2665,9 +2992,18 @@ export class BakerySimulation {
 
     const maxQty = getShopItemMaxQuantity(baseId);
     const allInstances = getShopItemAllInstanceIds(baseId);
-    const ownedCount = Array.from(this.ownedShopItems).filter(
+    const placedCount = Array.from(this.placedObjects.keys()).filter(
       (cand) => getBaseMovableId(cand) === baseId,
     ).length;
+    const storedCount = this.storedShopItems.filter(
+      (cand) => getBaseMovableId(cand) === baseId && !this.placedObjects.has(cand),
+    ).length;
+    const ownedCount = Math.max(
+      placedCount + storedCount,
+      Array.from(this.ownedShopItems).filter(
+        (cand) => getBaseMovableId(cand) === baseId,
+      ).length,
+    );
     const levelCap = getShopItemLevelCap(baseId, this.level);
 
     if (ownedCount >= maxQty || ownedCount >= allInstances.length) {
@@ -2692,7 +3028,7 @@ export class BakerySimulation {
         !this.storedShopItems.includes(cand),
     );
     if (!nextInstanceId) {
-      this.setNotice(`Límite máximo alcanzado (${allInstances.length}/${allInstances.length}) para ${cfg.name}`);
+      this.setNotice(`Límite máximo alcanzado (${maxQty}/${maxQty}) para ${cfg.name}`);
       return null;
     }
 
@@ -2707,11 +3043,15 @@ export class BakerySimulation {
 
     const availableTf = this.findAvailablePlacementForObject(nextInstanceId);
     if (availableTf && this.setMovableObjectPlacement(nextInstanceId, availableTf)) {
+      this.sanitizeStorageConsistency();
       this.setNotice(`¡${cfg.name} colocado en tu panadería!`);
       return { outcome: 'placed', instanceId: nextInstanceId };
     }
 
-    this.storedShopItems.push(nextInstanceId);
+    if (!this.storedShopItems.includes(nextInstanceId)) {
+      this.storedShopItems.push(nextInstanceId);
+    }
+    this.sanitizeStorageConsistency();
     this.setNotice(`¡${cfg.name} guardado en almacén!`);
     return { outcome: 'stored', instanceId: nextInstanceId };
   }
@@ -2783,6 +3123,7 @@ export class BakerySimulation {
         count++;
       }
     }
+    this.sanitizeStorageConsistency();
     if (count > 0) {
       this.setNotice(
         this.currentCountryCode === 'en'
@@ -2800,9 +3141,9 @@ export class BakerySimulation {
   }
 
   placeStoredMovableObject(objectId: MovableObjectId): boolean {
-    const inShopIdx = this.storedShopItems.indexOf(objectId as ShopItemId);
-    const inCoreIdx = this.storedMovableObjects.indexOf(objectId);
-    if (inShopIdx === -1 && inCoreIdx === -1) return false;
+    const inShop = this.storedShopItems.includes(objectId as ShopItemId);
+    const inCore = this.storedMovableObjects.includes(objectId);
+    if (!inShop && !inCore) return false;
 
     const availableTf = this.findAvailablePlacementForObject(objectId);
     if (!availableTf) {
@@ -2810,22 +3151,24 @@ export class BakerySimulation {
       return false;
     }
 
-    if (inShopIdx !== -1) {
-      this.storedShopItems.splice(inShopIdx, 1);
-    }
-    if (inCoreIdx !== -1) {
-      this.storedMovableObjects.splice(inCoreIdx, 1);
-    }
+    // Retirar de almacén (todas las ocurrencias)
+    this.storedShopItems = this.storedShopItems.filter((id) => id !== objectId);
+    this.storedMovableObjects = this.storedMovableObjects.filter((id) => id !== objectId);
 
     if (!this.setMovableObjectPlacement(objectId, availableTf)) {
       if (isShopItemId(objectId)) {
-        this.storedShopItems.push(objectId);
+        if (!this.storedShopItems.includes(objectId)) {
+          this.storedShopItems.push(objectId);
+        }
       } else {
-        this.storedMovableObjects.push(objectId);
+        if (!this.storedMovableObjects.includes(objectId)) {
+          this.storedMovableObjects.push(objectId);
+        }
       }
       return false;
     }
 
+    this.sanitizeStorageConsistency();
     const city = this.currentCountryCode;
     const itemLv = this.cityItemLevels[city]?.[objectId] ?? 1;
     this.setNotice(`¡Objeto (Nv.${itemLv}) colocado desde el Almacén!`);
@@ -2895,6 +3238,7 @@ export class BakerySimulation {
     }
 
     this.activeLayoutPreset = slotId;
+    this.sanitizeStorageConsistency();
     this.placementVersion++;
     this.setNotice(`Diseño #${slotId} restaurado.`);
     return true;
@@ -3220,6 +3564,7 @@ export class BakerySimulation {
       Object.assign(this.cityItemLevels[city], saved.itemLevels ?? {});
     }
     this.ensureStarterArtisanEquipment();
+    this.sanitizeStorageConsistency();
     this.placementVersion++;
   }
 
@@ -4243,7 +4588,6 @@ export class BakerySimulation {
         base === 'objCafeTable' ||
         base === 'objOakBistroTable' ||
         base === 'objRoundCafeTable' ||
-        base === 'objRusticWoodenTable' ||
         base === 'objCushionedBooth' ||
         base === 'station_table_0' ||
         base === 'station_table_1' ||
@@ -5884,10 +6228,12 @@ export class BakerySimulation {
     this.syncLevelUnlocks();
     this.syncMissionsProgress();
     this.checkSecretRecipeUnlocks();
+    this.sanitizeStorageConsistency();
     this.placementVersion++;
   }
 
   getSnapshot(): BakerySnapshot {
+    this.sanitizeStorageConsistency();
     this.syncMissionsProgress();
     const placedItems: Partial<Record<ShopItemId, PlacedItemTransform>> = {};
     const placedObjects: Partial<Record<MovableObjectId, PlacedItemTransform>> = {};
