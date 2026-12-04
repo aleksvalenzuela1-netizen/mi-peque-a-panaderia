@@ -11,6 +11,7 @@ import {
   referralService,
   sanitizeReferralCode,
 } from './referralService';
+import { cloudSyncService, type CloudUserIdentity } from './cloudSyncService';
 
 export type AuthProviderId =
   | 'google'
@@ -34,6 +35,9 @@ export type AuthErrorCode =
   | 'invalid_social_id'
   | 'invalid_referral_code'
   | 'self_referral'
+  | 'offline'
+  | 'popup_closed'
+  | 'cloud_unavailable'
   | 'generic';
 
 export class AuthServiceError extends Error {
@@ -52,6 +56,7 @@ export interface AuthUser {
   provider: AuthProviderId;
   contact?: string;
   isGuest: boolean;
+  cloudSynced?: boolean;
   referralCode?: string;
   referredBy?: string | null;
   referredByName?: string | null;
@@ -169,6 +174,10 @@ function parseEmailOrPhone(raw: string): ParsedContact | null {
 export function getAccountProfileId(user: AuthUser | null): string | null {
   if (!user) return null;
   if (user.isGuest || user.provider === 'guest') return 'guest';
+  // Preserve exact case-sensitive Firebase UID for cloud-synced accounts so Firestore paths match request.auth.uid
+  if (user.cloudSynced && /^[a-zA-Z0-9_-]{1,128}$/.test(user.id)) {
+    return user.id;
+  }
   const cleanId = sanitizeIdPart(user.id);
   return cleanId || null;
 }
@@ -192,6 +201,11 @@ export interface IAuthAdapter {
     user: AuthUser;
     isNewAccount: boolean;
   };
+  signInWithFirebaseGoogle(): Promise<{
+    user: AuthUser;
+    isNewAccount: boolean;
+  }>;
+  applyCloudIdentity(identity: CloudUserIdentity): AuthUser;
   signInAsGuest(): AuthUser;
   signOut(): void;
   hasSeenIntro(accountId?: string | null): boolean;
@@ -351,6 +365,23 @@ class LocalDirectoryAuthAdapter implements IAuthAdapter {
         };
       }
 
+      if (parsed.cloudSynced) {
+        return {
+          id: parsed.id,
+          displayName: parsed.displayName,
+          provider: 'google',
+          contact: typeof parsed.contact === 'string' ? parsed.contact : undefined,
+          isGuest: false,
+          cloudSynced: true,
+          referralCode:
+            typeof parsed.referralCode === 'string' && parsed.referralCode.trim().length >= 4
+              ? sanitizeReferralCode(parsed.referralCode)
+              : generateReferralCode(parsed.id, parsed.displayName, new Set()),
+          referredBy: typeof parsed.referredBy === 'string' ? parsed.referredBy : null,
+          referredByName: typeof parsed.referredByName === 'string' ? parsed.referredByName : null,
+        };
+      }
+
       // Hidratar código de referido e invitador desde el directorio si faltaban en sesiones antiguas
       const users = this.getRegisteredUsers();
       const stored = users.find((u) => u.id === parsed.id);
@@ -368,6 +399,7 @@ class LocalDirectoryAuthAdapter implements IAuthAdapter {
         provider: parsed.provider ?? 'email',
         contact: typeof parsed.contact === 'string' ? parsed.contact : undefined,
         isGuest: false,
+        cloudSynced: false,
         referralCode:
           typeof parsed.referralCode === 'string' ? sanitizeReferralCode(parsed.referralCode) : undefined,
         referredBy: typeof parsed.referredBy === 'string' ? parsed.referredBy : null,
@@ -624,6 +656,62 @@ class LocalDirectoryAuthAdapter implements IAuthAdapter {
     return { user: activeUser, isNewAccount: true };
   }
 
+  public applyCloudIdentity(identity: CloudUserIdentity): AuthUser {
+    const ownReferralCode = generateReferralCode(
+      identity.uid,
+      identity.displayName,
+      new Set(),
+    );
+    return this.saveSession({
+      id: identity.uid,
+      displayName: identity.displayName,
+      provider: 'google',
+      contact: identity.email || undefined,
+      isGuest: false,
+      cloudSynced: true,
+      referralCode: ownReferralCode,
+      referredBy: null,
+      referredByName: null,
+    });
+  }
+
+  public async signInWithFirebaseGoogle(): Promise<{
+    user: AuthUser;
+    isNewAccount: boolean;
+  }> {
+    if (cloudSyncService.isExternalLoginDisabled()) {
+      throw new AuthServiceError('cloud_unavailable');
+    }
+    if (!cloudSyncService.isOnline()) {
+      throw new AuthServiceError('offline');
+    }
+    try {
+      const identity = await cloudSyncService.signInWithGoogle();
+      const prevSession = this.getSession();
+      const isNewAccount = !prevSession || prevSession.id !== identity.uid;
+      const user = this.applyCloudIdentity(identity);
+      referralService.clearPendingReferralCode();
+      return { user, isNewAccount };
+    } catch (err) {
+      if (err instanceof AuthServiceError) throw err;
+      const code = String((err as { code?: unknown })?.code ?? '').toLowerCase();
+      const msg = String((err as { message?: unknown })?.message ?? '').toLowerCase();
+      if (msg === 'offline' || code.includes('network-request-failed')) {
+        throw new AuthServiceError('offline');
+      }
+      if (
+        code.includes('popup-closed-by-user') ||
+        code.includes('cancelled-popup-request')
+      ) {
+        throw new AuthServiceError('popup_closed');
+      }
+      if (msg === 'crazygames_external_login_disabled') {
+        throw new AuthServiceError('cloud_unavailable');
+      }
+      throw new AuthServiceError('generic', msg || 'google_sign_in_failed');
+    }
+  }
+
   public signInAsGuest(): AuthUser {
     return this.saveSession({
       id: 'guest',
@@ -639,6 +727,9 @@ class LocalDirectoryAuthAdapter implements IAuthAdapter {
       localStorage.removeItem(LEGACY_SESSION_KEY);
     } catch {
       // Ignorar
+    }
+    if (!cloudSyncService.isExternalLoginDisabled()) {
+      void cloudSyncService.signOutCloud();
     }
   }
 

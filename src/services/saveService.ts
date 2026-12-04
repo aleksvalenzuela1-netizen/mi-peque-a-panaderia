@@ -22,6 +22,7 @@ import {
 } from '../types/bakery';
 
 import { AdManager } from './AdManager';
+import { cloudSyncService } from './cloudSyncService';
 
 const SAVE_KEY_PREFIX = 'bakery_save_';
 const CITY_STATE_KEY_PREFIX = 'migamia_state_';
@@ -480,6 +481,66 @@ function isFreshUninitializedSave(data: BakerySaveData): boolean {
   );
 }
 
+/**
+ * Busca el mejor progreso local existente en este dispositivo (ej. invitado o cuenta local previa)
+ * para migrarlo hacia arriba la primera vez que el jugador inicia sesión en la nube con Google.
+ */
+function findBestLocalSaveForMigration(targetAccountId: string): {
+  sourceAccountId: string;
+  data: BakerySaveData;
+} | null {
+  try {
+    const candidates: Array<{ sourceAccountId: string; data: BakerySaveData }> = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key) continue;
+      if (!key.startsWith(SAVE_KEY_PREFIX) || key.startsWith(SAVE_BACKUP_KEY_PREFIX)) {
+        continue;
+      }
+      const sourceAccountId = key.slice(SAVE_KEY_PREFIX.length);
+      if (!sourceAccountId || sourceAccountId === targetAccountId) continue;
+      const loaded = saveService.loadGame(sourceAccountId);
+      if (loaded && !isFreshUninitializedSave(loaded)) {
+        candidates.push({ sourceAccountId, data: loaded });
+      }
+    }
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => pickBetterSaveOrder(b.data, a.data));
+    return candidates[0];
+  } catch {
+    return null;
+  }
+}
+
+function hydrateLocalCacheFromCloud(accountId: string, cloudSave: BakerySaveData): void {
+  try {
+    const serialized = JSON.stringify(cloudSave);
+    localStorage.setItem(getSaveKey(accountId), serialized);
+    localStorage.setItem(getBackupSaveKey(accountId), serialized);
+    if (cloudSave.cityLayouts) {
+      for (const [cityCode, cityState] of Object.entries(cloudSave.cityLayouts)) {
+        if (cityState) {
+          saveService.saveCityState(accountId, cityCode, cityState);
+        }
+      }
+    }
+    if (typeof cloudSave.hudScale === 'number') {
+      saveService.saveHudScale(cloudSave.hudScale);
+    }
+    if (
+      typeof cloudSave.lastSeenChangelogVersion === 'string' &&
+      cloudSave.lastSeenChangelogVersion.trim()
+    ) {
+      localStorage.setItem(
+        getChangelogSeenKey(accountId),
+        cloudSave.lastSeenChangelogVersion.trim(),
+      );
+    }
+  } catch {
+    // Ignorar errores de cuota
+  }
+}
+
 export const saveService = {
   loadLanguage(): 'es' | 'en' {
     try {
@@ -742,6 +803,9 @@ export const saveService = {
       if (!isFreshUninitializedSave(normalized)) {
         localStorage.setItem(backupKey, serialized);
         writeCloudSaveForAccount(accountId, normalized);
+        if (cloudSyncService.isActiveFirebaseAccount(accountId)) {
+          cloudSyncService.scheduleCloudSave(accountId, normalized);
+        }
       }
 
       if (normalized.cityLayouts) {
@@ -757,8 +821,37 @@ export const saveService = {
   },
 
   /**
-   * Comprueba si existe una partida con mayor progreso en la nube (CrazyGames SDK v3)
-   * después de la inicialización asíncrona del SDK y la hidrata localmente sin sobrescribir progreso superior.
+   * Fuerza el envío inmediato del progreso activo a Cloud Firestore si hay sesión cloud y conexión.
+   */
+  async flushCloudSave(
+    accountId: string | null,
+    currentData?: BakerySaveData | null,
+  ): Promise<boolean> {
+    if (!accountId || !cloudSyncService.isActiveFirebaseAccount(accountId)) return false;
+    if (!cloudSyncService.isOnline()) return false;
+    const source = currentData ?? this.loadGame(accountId);
+    if (!source) {
+      const pending = await cloudSyncService.flushPendingSave();
+      return pending.status === 'ok';
+    }
+    const normalized = normalizeSaveData(source);
+    if (!normalized || isFreshUninitializedSave(normalized)) return false;
+    if (this.hasCustomHudScale()) {
+      normalized.hudScale = this.loadHudScale();
+    }
+    const seenChangelog = this.loadLastSeenChangelogVersion(accountId);
+    if (seenChangelog) {
+      normalized.lastSeenChangelogVersion = seenChangelog;
+    }
+    const res = await cloudSyncService.pushCloudSave(accountId, normalized, { force: true });
+    return res.status === 'ok';
+  },
+
+  /**
+   * Sincroniza progreso con la nube:
+   * - Dentro de CrazyGames: usa CrazyGames SDK v3 Cloud Data (intacto).
+   * - En web/móvil independiente con cuenta Google (Firebase): exige internet activo,
+   *   carga el progreso más reciente/alto desde Firestore o migra progreso local hacia arriba en el primer acceso.
    */
   async syncFromCloud(
     accountId: string | null,
@@ -766,6 +859,95 @@ export const saveService = {
   ): Promise<BakerySaveData | null> {
     if (!accountId) return null;
     try {
+      // 1) Rama Firebase Cloud Firestore para cuentas Google en web/móvil fuera de CrazyGames
+      if (cloudSyncService.isActiveFirebaseAccount(accountId)) {
+        if (!cloudSyncService.isOnline()) {
+          return null;
+        }
+        const loadRes = await cloudSyncService.loadCloudSave(accountId);
+        if (loadRes.status !== 'ok') {
+          return null;
+        }
+
+        const cloudSave = loadRes.data ? normalizeSaveData(loadRes.data) : null;
+        const cloudIsReal = Boolean(cloudSave && !isFreshUninitializedSave(cloudSave));
+
+        const inMemNorm = currentInMemory ? normalizeSaveData(currentInMemory) : null;
+        const localForAccount = this.loadGame(accountId);
+        let localBest: BakerySaveData | null = null;
+
+        if (inMemNorm && !isFreshUninitializedSave(inMemNorm)) {
+          localBest = inMemNorm;
+        }
+        if (localForAccount && !isFreshUninitializedSave(localForAccount)) {
+          if (
+            !localBest ||
+            isSaveStrictlyHigher(localForAccount, localBest) ||
+            (!isSaveStrictlyHigher(localBest, localForAccount) &&
+              (localForAccount.lastSavedAt ?? 0) > (localBest.lastSavedAt ?? 0))
+          ) {
+            localBest = localForAccount;
+          }
+        }
+
+        // Migración ascendente en el primer inicio de sesión si la nube aún no tiene partida
+        let migratedFromOtherProfile = false;
+        if (!cloudIsReal && !localBest) {
+          const migrationCandidate = findBestLocalSaveForMigration(accountId);
+          if (migrationCandidate) {
+            localBest = migrationCandidate.data;
+            migratedFromOtherProfile = true;
+          }
+        }
+
+        if (cloudIsReal && cloudSave) {
+          const cloudSavedAt = cloudSave.lastSavedAt ?? 0;
+          const localSavedAt = localBest?.lastSavedAt ?? 0;
+          const localStrictlyHigher = Boolean(
+            localBest && isSaveStrictlyHigher(localBest, cloudSave),
+          );
+          const cloudStrictlyHigher = Boolean(
+            !localBest || isSaveStrictlyHigher(cloudSave, localBest),
+          );
+
+          // La nube prevalece si no hay progreso local, si tiene mayor nivel/avance,
+          // o si tiene timestamp más reciente (ej. compras/gastos/reacomodo hechos en otro dispositivo).
+          const cloudShouldWin =
+            !localBest ||
+            cloudStrictlyHigher ||
+            (!localStrictlyHigher && cloudSavedAt >= localSavedAt);
+
+          if (cloudShouldWin) {
+            hydrateLocalCacheFromCloud(accountId, cloudSave);
+            return cloudSave;
+          }
+
+          // Local tiene progreso más avanzado o más reciente que la nube -> subirlo
+          if (localBest) {
+            hydrateLocalCacheFromCloud(accountId, localBest);
+            await cloudSyncService.pushCloudSave(accountId, localBest, { force: true });
+            return localBest;
+          }
+          return null;
+        }
+
+        // No existe partida real en la nube todavía: subir progreso local existente (o migrado)
+        if (localBest && !isFreshUninitializedSave(localBest)) {
+          if (this.hasCustomHudScale()) {
+            localBest.hudScale = this.loadHudScale();
+          }
+          const seenChangelog = this.loadLastSeenChangelogVersion(accountId);
+          if (seenChangelog) {
+            localBest.lastSeenChangelogVersion = seenChangelog;
+          }
+          hydrateLocalCacheFromCloud(accountId, localBest);
+          await cloudSyncService.pushCloudSave(accountId, localBest, { force: true });
+          return migratedFromOtherProfile ? localBest : null;
+        }
+        return null;
+      }
+
+      // 2) Rama CrazyGames SDK v3 Cloud Data (intacta)
       const enabled = await AdManager.ensureCrazyGamesInitialized();
       if (!enabled) return null;
       const cloudSave = readCloudSaveForAccount(accountId);
@@ -780,25 +962,7 @@ export const saveService = {
 
       const baseline = currentInMemory ?? readNormalizedKey(getSaveKey(accountId));
       if (!baseline || isSaveStrictlyHigher(cloudSave, baseline)) {
-        const serialized = JSON.stringify(cloudSave);
-        localStorage.setItem(getSaveKey(accountId), serialized);
-        localStorage.setItem(getBackupSaveKey(accountId), serialized);
-        if (cloudSave.cityLayouts) {
-          for (const [cityCode, cityState] of Object.entries(cloudSave.cityLayouts)) {
-            if (cityState) {
-              this.saveCityState(accountId, cityCode, cityState);
-            }
-          }
-        }
-        if (typeof cloudSave.hudScale === 'number') {
-          this.saveHudScale(cloudSave.hudScale);
-        }
-        if (typeof cloudSave.lastSeenChangelogVersion === 'string' && cloudSave.lastSeenChangelogVersion.trim()) {
-          localStorage.setItem(
-            getChangelogSeenKey(accountId),
-            cloudSave.lastSeenChangelogVersion.trim(),
-          );
-        }
+        hydrateLocalCacheFromCloud(accountId, cloudSave);
         return cloudSave;
       }
 
@@ -819,7 +983,10 @@ export const saveService = {
   },
 
   isCloudSyncAvailable(): boolean {
-    return Boolean(getCrazyGamesDataStore()?.setItem);
+    return (
+      cloudSyncService.isFirebaseUserSignedIn() ||
+      Boolean(getCrazyGamesDataStore()?.setItem)
+    );
   },
 
   /**
@@ -896,6 +1063,12 @@ export const saveService = {
         }
       }
       writeCloudSaveForAccount(targetAccount, normalized);
+      if (
+        cloudSyncService.isActiveFirebaseAccount(targetAccount) &&
+        !isFreshUninitializedSave(normalized)
+      ) {
+        cloudSyncService.scheduleCloudSave(targetAccount, normalized, true);
+      }
       if (typeof normalized.hudScale === 'number') {
         this.saveHudScale(normalized.hudScale);
       }
@@ -1017,6 +1190,9 @@ export const saveService = {
         if (!isFreshUninitializedSave(existingPrimary)) {
           localStorage.setItem(backupKey, serialized);
           writeCloudSaveForAccount(targetAccount, existingPrimary);
+          if (cloudSyncService.isActiveFirebaseAccount(targetAccount)) {
+            cloudSyncService.scheduleCloudSave(targetAccount, existingPrimary);
+          }
         }
       }
     } catch {
@@ -1033,6 +1209,9 @@ export const saveService = {
   clearSave(accountId: string | null): void {
     if (!accountId) return;
     try {
+      if (cloudSyncService.isActiveFirebaseAccount(accountId)) {
+        cloudSyncService.clearPendingSave();
+      }
       localStorage.removeItem(getSaveKey(accountId));
       localStorage.removeItem(getBackupSaveKey(accountId));
       localStorage.removeItem(getTutorialKey(accountId));

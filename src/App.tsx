@@ -108,6 +108,7 @@ import {
 import { AdManager } from './services/AdManager';
 import { AdService, AdServiceStateSnapshot } from './services/AdService';
 import { AuthUser, authService, getAccountProfileId } from './services/authService';
+import { cloudSyncService } from './services/cloudSyncService';
 import { storyService } from './services/storyService';
 import { getStorySceneById, StorySceneChoice, StorySceneConfig, StorySceneId } from './types/story';
 import {
@@ -180,7 +181,9 @@ function AppContent() {
 
   if (!initialBootRef.current) {
     referralService.captureReferralFromUrl();
-    const initialUser = authService.getSession();
+    const initialUser =
+      authService.getSession() ??
+      (AdManager.isCrazyGamesPortal() ? authService.signInAsGuest() : null);
     const accountId = getAccountProfileId(initialUser);
     const sim = new BakerySimulation();
     const saved = saveService.loadGame(accountId);
@@ -222,6 +225,7 @@ function AppContent() {
     () => initialBootRef.current?.hasSave ?? false,
   );
   const [user, setUser] = useState<AuthUser | null>(() => initialBootRef.current?.user ?? null);
+  const [cloudAuthReadyUid, setCloudAuthReadyUid] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<BakerySnapshot>(() =>
     simRef.current.getSnapshot(),
   );
@@ -778,7 +782,42 @@ function AppContent() {
     setChangelogOpen(false);
   }, []);
 
-  // Sincronización no destructiva con la nube (CrazyGames Cloud Data) al iniciar o cambiar de cuenta
+  const handleManualCloudSync = useCallback(async (): Promise<boolean> => {
+    const accountId = getAccountProfileId(userRef.current);
+    if (!accountId || !cloudSyncService.isActiveFirebaseAccount(accountId)) return false;
+    if (!cloudSyncService.isOnline()) return false;
+    const currentState = simRef.current.exportSaveState();
+    const syncedSave = await saveService.syncFromCloud(accountId, currentState);
+    if (syncedSave) {
+      simRef.current.importSaveState(syncedSave);
+      if (typeof syncedSave.hudScale === 'number') {
+        setHudScale(syncedSave.hudScale);
+        setIsCustomHudScale(true);
+      }
+      if (syncedSave.bakeryName?.trim()) {
+        authService.markIntroSeen(accountId);
+      }
+      if (syncedSave.lastSeenChangelogVersion === CURRENT_GAME_VERSION) {
+        setChangelogOpen(false);
+      }
+      setHasSavedProgress(true);
+      syncHud();
+    }
+    return saveService.flushCloudSave(accountId, simRef.current.exportSaveState());
+  }, [syncHud]);
+
+  // Suscripción al estado de Firebase Auth en web/móvil (desactivado automáticamente dentro de CrazyGames)
+  useEffect(() => {
+    if (cloudSyncService.isExternalLoginDisabled()) return;
+    return cloudSyncService.subscribeAuth((identity) => {
+      setCloudAuthReadyUid(identity?.uid ?? null);
+      if (identity && userRef.current?.id !== identity.uid) {
+        handleUserChange(authService.applyCloudIdentity(identity));
+      }
+    });
+  }, [handleUserChange]);
+
+  // Sincronización no destructiva con la nube (Firebase Cloud Firestore o CrazyGames Cloud Data)
   useEffect(() => {
     const accountId = getAccountProfileId(user);
     if (!accountId) return;
@@ -789,7 +828,8 @@ function AppContent() {
         setChangelogOpen(false);
       }
       const currentState = simRef.current.exportSaveState();
-      if (isSaveStrictlyHigher(cloudSave, currentState)) {
+      const isFirebaseAccount = cloudSyncService.isActiveFirebaseAccount(accountId);
+      if (isFirebaseAccount || isSaveStrictlyHigher(cloudSave, currentState)) {
         simRef.current.importSaveState(cloudSave);
         if (typeof cloudSave.hudScale === 'number') {
           setHudScale(cloudSave.hudScale);
@@ -799,7 +839,7 @@ function AppContent() {
           authService.markIntroSeen(accountId);
         }
         setHasSavedProgress(true);
-        setOfflineReport(saveService.calculateOfflineEarnings(cloudSave));
+        setOfflineReport((prev) => prev ?? saveService.calculateOfflineEarnings(cloudSave));
         syncHud();
       }
     }).catch(() => {
@@ -808,7 +848,7 @@ function AppContent() {
     return () => {
       cancelled = true;
     };
-  }, [user, syncHud]);
+  }, [user, cloudAuthReadyUid, syncHud]);
 
   useEffect(() => {
     return () => {
@@ -865,12 +905,14 @@ function AppContent() {
     const handleBeforeUnload = () => {
       if (!offlineReport) {
         persistNow();
+        void cloudSyncService.flushPendingSave();
       }
     };
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden' && !offlineReport) {
         persistNow();
+        void cloudSyncService.flushPendingSave();
       }
     };
 
@@ -2850,6 +2892,7 @@ function AppContent() {
           onResetHudScale={handleResetHudScale}
           onExportBackupCode={handleExportBackupCode}
           onImportBackupCode={handleImportBackupCode}
+          onManualCloudSync={handleManualCloudSync}
           onUserChange={handleUserChange}
           onPlay={handlePlayFromTitle}
           onNewGame={handleNewGameFromTitle}
@@ -5173,6 +5216,7 @@ function AppContent() {
                       onResetHudScale={handleResetHudScale}
                       onExportBackupCode={handleExportBackupCode}
                       onImportBackupCode={handleImportBackupCode}
+                      onManualCloudSync={handleManualCloudSync}
                     />
                   </div>
                 </div>

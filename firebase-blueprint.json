@@ -1,0 +1,135 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated player profile metadata keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name shown in the bakery header.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email (PII, strictly owner-only).",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "BakerySave": {
+      "title": "BakerySave",
+      "description": "Cross-device cloud save document containing top-level progress summary fields and the full native BakerySaveData map.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the save owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Save schema version number."
+        },
+        "money": {
+          "type": "number",
+          "description": "Current bakery cash balance."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Current bakery level."
+        },
+        "xp": {
+          "type": "number",
+          "description": "Current experience points."
+        },
+        "goldenTickets": {
+          "type": "number",
+          "description": "Current Golden Tickets balance."
+        },
+        "bakeryName": {
+          "type": "string",
+          "description": "Player-chosen bakery name.",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "currentCountryCode": {
+          "type": "string",
+          "description": "Active city/country code.",
+          "minLength": 2,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clientSavedAt": {
+          "type": "integer",
+          "description": "Client epoch milliseconds timestamp when progress was captured."
+        },
+        "saveState": {
+          "type": "object",
+          "description": "Full structured native Firestore map of BakerySaveData (inventory, upgrades, unlocked/placed/stored items, city layouts, staff, boosts, missions, HUD scale, changelog version)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cloud save document was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cloud save document was last synchronized."
+        }
+      },
+      "required": [
+        "ownerId",
+        "schemaVersion",
+        "money",
+        "level",
+        "xp",
+        "goldenTickets",
+        "bakeryName",
+        "currentCountryCode",
+        "clientSavedAt",
+        "saveState",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private per-user profile document storing displayName and verified email (strictly owner-only)."
+    },
+    "/bakerySaves/{userId}": {
+      "schema": {
+        "$ref": "#/entities/BakerySave"
+      },
+      "description": "Private per-user cloud save document syncing money, level, inventory, bakery upgrades, unlocked/placed/stored items, city layouts, and timestamps across devices."
+    }
+  }
+}

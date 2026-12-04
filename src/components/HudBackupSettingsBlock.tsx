@@ -6,18 +6,24 @@
  * Compartido entre Ajustes en Portada y Ajustes en Pausa para mantener comportamiento idéntico.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Check,
   Cloud,
+  CloudOff,
   Copy,
   Download,
+  RefreshCw,
   Scaling,
   Undo2,
   Upload,
 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import {
+  cloudSyncService,
+  type CloudSyncStatusSnapshot,
+} from '../services/cloudSyncService';
 import {
   HUD_SCALE_MAX,
   HUD_SCALE_MIN,
@@ -36,6 +42,7 @@ export interface HudBackupSettingsBlockProps {
     level?: number;
     errorCode?: 'empty' | 'invalid_format' | 'corrupted' | 'invalid_save';
   };
+  onManualCloudSync?: () => Promise<boolean>;
   compact?: boolean;
 }
 
@@ -46,6 +53,7 @@ export const HudBackupSettingsBlock: React.FC<HudBackupSettingsBlockProps> = ({
   onResetHudScale,
   onExportBackupCode,
   onImportBackupCode,
+  onManualCloudSync,
   compact = false,
 }) => {
   const { lang } = useLanguage();
@@ -59,10 +67,55 @@ export const HudBackupSettingsBlock: React.FC<HudBackupSettingsBlockProps> = ({
     text: string;
   } | null>(null);
   const [showImportBox, setShowImportBox] = useState(false);
+  const [manualSyncing, setManualSyncing] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatusSnapshot>(() =>
+    cloudSyncService.getStatus(),
+  );
 
+  useEffect(() => {
+    return cloudSyncService.subscribeStatus(setCloudStatus);
+  }, []);
+
+  const isCrazyGames = cloudSyncService.isExternalLoginDisabled();
+  const firebaseSignedIn = !isCrazyGames && cloudStatus.isSignedInCloud;
   const cloudAvailable = saveService.isCloudSyncAvailable();
   const defaultScalePct = Math.round(saveService.getDefaultHudScale() * 100);
   const currentScalePct = Math.round(hudScale * 100);
+
+  const handleManualSyncClick = async () => {
+    if (!onManualCloudSync || manualSyncing) return;
+    if (!cloudSyncService.isOnline()) {
+      setStatusMessage({
+        kind: 'error',
+        text: isEn
+          ? 'Internet connection required to sync your cloud progress.'
+          : 'Se requiere conexión a internet para sincronizar tu progreso en la nube.',
+      });
+      return;
+    }
+    setManualSyncing(true);
+    setStatusMessage(null);
+    try {
+      const ok = await onManualCloudSync();
+      setStatusMessage(
+        ok
+          ? {
+              kind: 'ok',
+              text: isEn
+                ? 'Cloud progress synced across devices.'
+                : 'Progreso sincronizado en la nube correctamente.',
+            }
+          : {
+              kind: 'error',
+              text: isEn
+                ? 'Could not sync right now. Check your internet connection.'
+                : 'No se pudo sincronizar ahora. Verifica tu conexión a internet.',
+            },
+      );
+    } finally {
+      setManualSyncing(false);
+    }
+  };
 
   const handleExport = () => {
     const code = onExportBackupCode();
@@ -192,33 +245,85 @@ export const HudBackupSettingsBlock: React.FC<HudBackupSettingsBlockProps> = ({
       <div className="space-y-1.5 border-t border-[#e5c290] pt-1.5">
         <div className="flex items-center justify-between gap-2">
           <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-[#361c10]">
-            <Cloud className="h-3.5 w-3.5 shrink-0 text-[#0284c7]" />
+            {firebaseSignedIn && !cloudStatus.isOnline ? (
+              <CloudOff className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
+            ) : (
+              <Cloud className="h-3.5 w-3.5 shrink-0 text-[#0284c7]" />
+            )}
             <span className="truncate">
-              {isEn ? 'Sync & Backup Code' : 'Sincronización y Respaldo'}
+              {isEn ? 'Cloud Sync & Backup' : 'Nube y Respaldo'}
             </span>
           </span>
           <span
             className={`shrink-0 rounded px-1.5 py-0.25 text-[9px] font-extrabold ${
-              cloudAvailable
-                ? 'bg-[#dcfce7] text-[#15803d]'
-                : 'bg-[#fef3c7] text-[#92400e]'
+              firebaseSignedIn && !cloudStatus.isOnline
+                ? 'bg-[#fee2e2] text-[#b91c1c]'
+                : cloudAvailable
+                  ? 'bg-[#dcfce7] text-[#15803d]'
+                  : 'bg-[#fef3c7] text-[#92400e]'
             }`}
           >
-            {cloudAvailable
-              ? isEn
-                ? 'Cloud Active'
-                : 'Nube Activa'
-              : isEn
-                ? 'Portable Code'
-                : 'Código Portable'}
+            {firebaseSignedIn
+              ? !cloudStatus.isOnline
+                ? isEn
+                  ? 'Offline'
+                  : 'Sin conexión'
+                : cloudStatus.state === 'syncing' || manualSyncing
+                  ? isEn
+                    ? 'Syncing...'
+                    : 'Sincronizando...'
+                  : isEn
+                    ? 'Cloud Sync Active'
+                    : 'Nube Activa'
+              : cloudAvailable
+                ? isEn
+                  ? 'Cloud Active'
+                  : 'Nube Activa'
+                : isEn
+                  ? 'Portable Code'
+                  : 'Código Portable'}
           </span>
         </div>
 
         <p className="text-[10px] leading-snug text-[#7a4b2a]">
-          {isEn
-            ? 'Move your bakery between laptop and mobile without losing level, warehouse, or inventory.'
-            : 'Transfiere tu panadería entre laptop y celular conservando nivel, almacén e inventario.'}
+          {firebaseSignedIn
+            ? !cloudStatus.isOnline
+              ? isEn
+                ? 'Internet connection required to sync your bakery across devices.'
+                : 'Se requiere conexión a internet para sincronizar tu panadería entre dispositivos.'
+              : isEn
+                ? 'Your money, level, upgrades, and items sync automatically with your Google account.'
+                : 'Tu dinero, nivel, mejoras e ítems se sincronizan automáticamente con tu cuenta de Google.'
+            : isCrazyGames
+              ? isEn
+                ? 'Move your bakery between laptop and mobile without losing level, warehouse, or inventory.'
+                : 'Transfiere tu panadería entre laptop y celular conservando nivel, almacén e inventario.'
+              : isEn
+                ? 'Sign in with Google for automatic cloud sync, or use a backup code between devices.'
+                : 'Inicia sesión con Google para sincronizar en la nube automáticamente, o usa un código de respaldo.'}
         </p>
+
+        {firebaseSignedIn && onManualCloudSync && (
+          <button
+            type="button"
+            onClick={() => void handleManualSyncClick()}
+            disabled={manualSyncing || !cloudStatus.isOnline}
+            className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#0ea5e9]/45 bg-[#e0f2fe] px-2 py-1 text-[10.5px] font-extrabold text-[#0369a1] transition-colors hover:bg-[#bae6fd] disabled:cursor-not-allowed disabled:opacity-55"
+          >
+            <RefreshCw
+              className={`h-3 w-3 shrink-0 ${manualSyncing ? 'animate-spin' : ''}`}
+            />
+            <span>
+              {manualSyncing
+                ? isEn
+                  ? 'Syncing Cloud...'
+                  : 'Sincronizando nube...'
+                : isEn
+                  ? 'Sync Cloud Now'
+                  : 'Sincronizar Nube Ahora'}
+            </span>
+          </button>
+        )}
 
         <div className="grid grid-cols-2 gap-1.5">
           <button

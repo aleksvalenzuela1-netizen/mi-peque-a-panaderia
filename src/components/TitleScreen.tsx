@@ -13,11 +13,14 @@ import {
   ArrowLeft,
   AudioWaveform,
   Check,
+  Cloud,
+  CloudOff,
   Copy,
   Eye,
   EyeOff,
   Gift,
   Globe,
+  Loader2,
   LogIn,
   LogOut,
   Music,
@@ -34,6 +37,7 @@ import {
 import { soundEngine } from '../audio/soundEngine';
 import { getWorldCityByCode, TOTAL_WORLD_COUNTRIES } from '../data/worldCities';
 import { LanguageToggle, useLanguage } from '../i18n/LanguageContext';
+import { AdManager } from '../services/AdManager';
 import {
   AuthErrorCode,
   AuthMode,
@@ -43,6 +47,7 @@ import {
   SocialProviderId,
   authService,
 } from '../services/authService';
+import { cloudSyncService } from '../services/cloudSyncService';
 import { buildPersonalReferralLink, referralService } from '../services/referralService';
 import { saveService } from '../services/saveService';
 import { GraphicsSettings } from '../types/bakery';
@@ -82,6 +87,7 @@ interface TitleScreenProps {
     level?: number;
     errorCode?: 'empty' | 'invalid_format' | 'corrupted' | 'invalid_save';
   };
+  onManualCloudSync?: () => Promise<boolean>;
   onUserChange: (user: AuthUser | null) => void;
   onPlay: () => void;
   onNewGame?: () => void;
@@ -116,16 +122,19 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onResetHudScale,
   onExportBackupCode,
   onImportBackupCode,
+  onManualCloudSync,
   onUserChange,
   onPlay,
   onNewGame,
 }) => {
+  const isCrazyGamesPortal = AdManager.isCrazyGamesPortal();
   const [titleSettingsOpen, setTitleSettingsOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [confirmNewGameOpen, setConfirmNewGameOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [exiting, setExiting] = useState(false);
   const [noSaveHint, setNoSaveHint] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const { lang, setLang, text } = useLanguage();
   const t = text.title;
   const c = text.common;
@@ -226,6 +235,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
   // Captura inicial de ?ref=<codigo> desde la URL para facilitar el registro invitado
   useEffect(() => {
+    if (isCrazyGamesPortal) return;
     const captured = referralService.captureReferralFromUrl();
     if (captured) {
       setRegReferralCode(captured);
@@ -235,7 +245,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         setAccountModalOpen(true);
       }
     }
-  }, [user]);
+  }, [user, isCrazyGamesPortal]);
 
   const matchedInviter = useMemo(() => {
     if (regReferralCode.trim().length < 4) return null;
@@ -336,6 +346,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     soundEngine.playUiStart();
 
     if (user) {
+      triggerCoverFadeAndRun(onPlay);
+      return;
+    }
+
+    if (isCrazyGamesPortal) {
+      const portalGuest = authService.signInAsGuest();
+      onUserChange(portalGuest);
       triggerCoverFadeAndRun(onPlay);
       return;
     }
@@ -471,12 +488,58 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         return t.errInvalidReferral;
       case 'self_referral':
         return t.errSelfReferral;
+      case 'offline':
+        return lang === 'en'
+          ? 'Internet connection required to sign in and sync your cloud progress.'
+          : 'Se requiere conexión a internet para iniciar sesión y sincronizar tu progreso en la nube.';
+      case 'popup_closed':
+        return lang === 'en'
+          ? 'Google sign-in window was closed before completing.'
+          : 'Se cerró la ventana de inicio de sesión de Google antes de terminar.';
+      case 'cloud_unavailable':
+        return lang === 'en'
+          ? 'External cloud sign-in is disabled inside this portal.'
+          : 'El inicio de sesión externo está desactivado dentro de este portal.';
       case 'generic':
         return t.errGeneric;
       default:
         return null;
     }
-  }, [errorCode, t]);
+  }, [errorCode, t, lang]);
+
+  const handleGoogleCloudSignIn = async () => {
+    if (isCrazyGamesPortal || googleLoading || exiting) return;
+    setErrorCode(null);
+    if (!cloudSyncService.isOnline()) {
+      setErrorCode('offline');
+      return;
+    }
+    setGoogleLoading(true);
+    try {
+      const { user: googleUser } = await authService.signInWithFirebaseGoogle();
+      const synced = await saveService.syncFromCloud(googleUser.id);
+      if (synced?.bakeryName?.trim() || saveService.hasAnySaveForAccount(googleUser.id)) {
+        authService.markIntroSeen(googleUser.id);
+      }
+      setSocialIdentifier('');
+      setSocialProvider(null);
+      setRegReferralCode('');
+      setReferralFromUrl(false);
+      soundEngine.playUiStart();
+      onUserChange(googleUser);
+      triggerCoverFadeAndRun(onPlay);
+    } catch (err) {
+      if (err instanceof AuthServiceError) {
+        if (err.code !== 'popup_closed') {
+          setErrorCode(err.code);
+        }
+      } else {
+        setErrorCode('generic');
+      }
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   const switchTab = (next: AuthMode) => {
     if (next !== activeTab) {
@@ -496,8 +559,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       setSocialProvider(null);
       return;
     }
+    if (lastProfileHint.provider === 'google' && !isCrazyGamesPortal) {
+      setActiveTab('login');
+      setSocialProvider(null);
+      void handleGoogleCloudSignIn();
+      return;
+    }
     if (
-      lastProfileHint.provider === 'google' ||
       lastProfileHint.provider === 'facebook' ||
       lastProfileHint.provider === 'apple'
     ) {
@@ -727,29 +795,39 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         className="fixed z-20 cursor-pointer rounded-full border border-transparent bg-transparent transition-all duration-150 hover:scale-[1.04] hover:border-[#fde047]/90 hover:bg-[#fff7d6]/18 hover:shadow-[0_0_24px_rgba(255,213,79,0.52)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffd54f] active:scale-[0.96] active:bg-[#fff7d6]/30"
       />
 
-      {/* Píldora discreta superior izquierda: Cuenta y progreso guardado */}
-      <button
-        type="button"
-        onClick={() => {
-          soundEngine.playUiTap();
-          setAccountModalOpen(true);
-        }}
-        className="fixed top-2 left-2 z-30 inline-flex max-w-[54vw] cursor-pointer items-center gap-1.5 rounded-full border border-[#e3b267]/75 bg-[#fffaf2]/94 px-2 py-0.5 text-[10.5px] font-bold text-[#3a1f12] shadow-[0_6px_16px_rgba(38,16,6,0.28)] transition-colors hover:bg-[#fff2dc] sm:top-2.5 sm:left-3"
-        title={user ? activeUserName : t.tabLogin}
-      >
-        <UserRound className="h-3.5 w-3.5 shrink-0 text-[#0f9a88]" />
-        <span className="truncate">
-          {user ? activeUserName : t.tabLogin}
-        </span>
-        {(savedProgress.hasSave || guestSaveSummary) && (
-          <span className="font-mono-tabular shrink-0 rounded-full bg-[#e6fcf8] px-1.5 py-0.2 text-[9.5px] font-extrabold text-[#0f766e]">
-            {c.level} {user ? savedProgress.level : guestSaveSummary?.level ?? 1}
+      {/* Píldora discreta superior izquierda: Cuenta y progreso guardado (oculta dentro de CrazyGames) */}
+      {!isCrazyGamesPortal && (
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playUiTap();
+            setAccountModalOpen(true);
+          }}
+          className="fixed top-2 left-2 z-30 inline-flex max-w-[54vw] cursor-pointer items-center gap-1.5 rounded-full border border-[#e3b267]/75 bg-[#fffaf2]/94 px-2 py-0.5 text-[10.5px] font-bold text-[#3a1f12] shadow-[0_6px_16px_rgba(38,16,6,0.28)] transition-colors hover:bg-[#fff2dc] sm:top-2.5 sm:left-3"
+          title={user ? activeUserName : t.tabLogin}
+        >
+          {user?.cloudSynced ? (
+            cloudSyncService.isOnline() ? (
+              <Cloud className="h-3.5 w-3.5 shrink-0 text-[#0284c7]" />
+            ) : (
+              <CloudOff className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
+            )
+          ) : (
+            <UserRound className="h-3.5 w-3.5 shrink-0 text-[#0f9a88]" />
+          )}
+          <span className="truncate">
+            {user ? activeUserName : t.tabLogin}
           </span>
-        )}
-        {dailyRewardReady && (
-          <Gift className="h-3 w-3 shrink-0 text-[#d97706]" />
-        )}
-      </button>
+          {(savedProgress.hasSave || guestSaveSummary) && (
+            <span className="font-mono-tabular shrink-0 rounded-full bg-[#e6fcf8] px-1.5 py-0.2 text-[9.5px] font-extrabold text-[#0f766e]">
+              {c.level} {user ? savedProgress.level : guestSaveSummary?.level ?? 1}
+            </span>
+          )}
+          {dailyRewardReady && (
+            <Gift className="h-3 w-3 shrink-0 text-[#d97706]" />
+          )}
+        </button>
+      )}
 
       {/* Barra flotante minimalista superior derecha: Descargar App (PWA) + Idioma (ES/EN), Sonido y Ajustes */}
       <div className="fixed top-2 right-2 z-30 flex items-center gap-1.5 sm:top-2.5 sm:right-3">
@@ -938,8 +1016,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
       )}
 
-      {/* Modal compacto de Cuenta / Iniciar sesión / Referidos */}
-      {accountModalOpen && (
+      {/* Modal compacto de Cuenta / Iniciar sesión / Referidos (deshabilitado en CrazyGames) */}
+      {!isCrazyGamesPortal && accountModalOpen && (
         <div
           className="fixed inset-0 z-40 flex items-center justify-center bg-[#241108]/68 p-2.5 sm:p-4"
           onClick={() => setAccountModalOpen(false)}
@@ -1043,6 +1121,39 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   </div>
                 )}
 
+                <div
+                  className={`flex w-full items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1 text-[10.5px] font-bold ${
+                    user.cloudSynced
+                      ? 'border-[#7dd3fc] bg-[#e0f2fe] text-[#0369a1]'
+                      : 'border-[#e6be86]/75 bg-[#fff5e2] text-[#7a4b2a]'
+                  }`}
+                >
+                  {user.cloudSynced ? (
+                    <Cloud className="h-3.5 w-3.5 shrink-0 text-[#0284c7]" />
+                  ) : (
+                    <CloudOff className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
+                  )}
+                  <span>
+                    {user.cloudSynced
+                      ? lang === 'en'
+                        ? 'Cloud sync active across mobile & desktop'
+                        : 'Sincronización en la nube activa entre celular y PC'
+                      : lang === 'en'
+                        ? 'Local profile only · Sign in with Google for cloud sync'
+                        : 'Perfil local · Inicia con Google para sincronizar en la nube'}
+                  </span>
+                </div>
+
+                {errorMessage && (
+                  <div
+                    role="alert"
+                    className="flex w-full items-start gap-1.5 rounded-lg border border-[#e05b4f]/45 bg-[#fff0ee] px-2.5 py-1.5 text-left text-[11px] font-semibold text-[#b42c22]"
+                  >
+                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>{errorMessage}</span>
+                  </div>
+                )}
+
                 <div className="flex w-full flex-col gap-1.5 pt-1">
                   <button
                     type="button"
@@ -1055,6 +1166,26 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     <Play className="h-3.5 w-3.5 fill-current" />
                     <span>{savedProgress.hasSave ? t.continuePlay : t.play}</span>
                   </button>
+
+                  {!user.cloudSynced && (
+                    <button
+                      type="button"
+                      disabled={googleLoading}
+                      onClick={() => void handleGoogleCloudSignIn()}
+                      className="flex min-h-[34px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#0284c7]/45 bg-[#e0f2fe] px-4 py-1 text-xs font-bold text-[#0369a1] transition-colors hover:bg-[#bae6fd] disabled:opacity-60"
+                    >
+                      {googleLoading ? (
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                      ) : (
+                        <Cloud className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                      <span>
+                        {lang === 'en'
+                          ? 'Sync with Google (Cloud)'
+                          : 'Sincronizar con Google (Nube)'}
+                      </span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -1125,6 +1256,28 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <div className="overflow-y-auto px-3.5 py-2.5">
                   {activeTab === 'login' && !socialProvider && (
                     <form onSubmit={handleLoginSubmit} className="space-y-2" noValidate>
+                      <button
+                        type="button"
+                        disabled={googleLoading}
+                        onClick={() => void handleGoogleCloudSignIn()}
+                        className="flex min-h-[36px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#0284c7]/45 bg-gradient-to-b from-[#e0f2fe] to-[#bae6fd] px-3 py-1.5 text-xs font-extrabold text-[#0369a1] shadow-2xs transition-colors hover:from-[#bae6fd] hover:to-[#7dd3fc] disabled:cursor-wait disabled:opacity-65"
+                      >
+                        {googleLoading ? (
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                        ) : (
+                          <Cloud className="h-3.5 w-3.5 shrink-0" />
+                        )}
+                        <span>
+                          {googleLoading
+                            ? lang === 'en'
+                              ? 'Connecting Google Cloud...'
+                              : 'Conectando con Google...'
+                            : lang === 'en'
+                              ? 'Continue with Google · Cloud Sync'
+                              : 'Continuar con Google · Nube'}
+                        </span>
+                      </button>
+
                       {lastProfileHint && (
                         <div className="flex items-center justify-between gap-2 border-b border-[#e8c694]/65 pb-1.5 text-[11px]">
                           <div className="flex min-w-0 items-center gap-1 text-[#6c3a1d]">
@@ -1232,12 +1385,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         <div className="grid grid-cols-3 gap-1.5">
                           <button
                             type="button"
-                            onClick={() => {
-                              setErrorCode(null);
-                              setSocialIdentifier('');
-                              setSocialProvider('google');
-                            }}
-                            className="flex h-8 cursor-pointer items-center justify-center gap-1 rounded-lg border border-[#e4b36f]/65 bg-white px-2 text-[11px] font-bold text-[#3a1f12] transition-colors hover:bg-[#fff4e2] whitespace-nowrap"
+                            disabled={googleLoading}
+                            onClick={() => void handleGoogleCloudSignIn()}
+                            className="flex h-8 cursor-pointer items-center justify-center gap-1 rounded-lg border border-[#0284c7]/50 bg-[#e0f2fe] px-2 text-[11px] font-bold text-[#0369a1] transition-colors hover:bg-[#bae6fd] whitespace-nowrap disabled:opacity-60"
                           >
                             <span>Google</span>
                           </button>
@@ -1340,6 +1490,24 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
                   {activeTab === 'register' && (
                     <form onSubmit={handleRegisterSubmit} className="space-y-2" noValidate>
+                      <button
+                        type="button"
+                        disabled={googleLoading}
+                        onClick={() => void handleGoogleCloudSignIn()}
+                        className="flex min-h-[34px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#0284c7]/45 bg-gradient-to-b from-[#e0f2fe] to-[#bae6fd] px-3 py-1 text-xs font-extrabold text-[#0369a1] shadow-2xs transition-colors hover:from-[#bae6fd] hover:to-[#7dd3fc] disabled:cursor-wait disabled:opacity-65"
+                      >
+                        {googleLoading ? (
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                        ) : (
+                          <Cloud className="h-3.5 w-3.5 shrink-0" />
+                        )}
+                        <span>
+                          {lang === 'en'
+                            ? 'Sign up with Google · Cross-Device Cloud'
+                            : 'Entrar con Google · Progreso en la Nube'}
+                        </span>
+                      </button>
+
                       <div className="grid grid-cols-2 gap-x-2 gap-y-1.5">
                         <div>
                           <label
@@ -1665,6 +1833,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   onResetHudScale={onResetHudScale}
                   onExportBackupCode={onExportBackupCode}
                   onImportBackupCode={onImportBackupCode}
+                  onManualCloudSync={onManualCloudSync}
                   compact
                 />
               </div>
