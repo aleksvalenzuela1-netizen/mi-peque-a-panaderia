@@ -2759,7 +2759,7 @@ export function buildBakeryWorld(
   }> = [
     {
       side: 'left',
-      x: -14.4,
+      x: -16.8,
       z: 0.3,
       w: 4.6,
       d: 6.8,
@@ -2772,7 +2772,7 @@ export function buildBakeryWorld(
     },
     {
       side: 'left',
-      x: -19.8,
+      x: -22.5,
       z: 0.6,
       w: 4.4,
       d: 6.2,
@@ -2785,7 +2785,7 @@ export function buildBakeryWorld(
     },
     {
       side: 'right',
-      x: 14.4,
+      x: 16.8,
       z: 0.3,
       w: 4.6,
       d: 6.8,
@@ -2798,7 +2798,7 @@ export function buildBakeryWorld(
     },
     {
       side: 'right',
-      x: 19.8,
+      x: 22.5,
       z: 0.6,
       w: 4.4,
       d: 6.2,

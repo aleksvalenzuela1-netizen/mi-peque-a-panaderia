@@ -1866,6 +1866,10 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       const isPlacementActive =
         curPhase === 'playing' && (editModeRef.current || activeDraft !== null);
       const expMetrics = getBakeryExpansionMetrics(sim.expansionLevel);
+      const targetMinZoom = Math.max(0.28, 0.42 - sim.expansionLevel * 0.012);
+      if (controls.minZoom !== targetMinZoom) {
+        controls.minZoom = targetMinZoom;
+      }
 
       const syncExpansionLightingAndShadows = (hw: number, bz: number) => {
         const shadowSpan = 11.5 + Math.max(hw, bz * 0.85);
