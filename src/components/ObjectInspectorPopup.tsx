@@ -69,7 +69,7 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
   const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 760;
   const cardW = Math.min(264, vw - 20);
-  const cardH = 166;
+  const cardH = Math.min(182, Math.max(130, vh - 116));
 
   let left = Math.round((vw - cardW) / 2);
   let top = Math.round(vh - cardH - 64);
@@ -84,11 +84,11 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
   }
 
   left = Math.max(10, Math.min(vw - cardW - 10, left));
-  top = Math.max(60, Math.min(vh - cardH - 56, top));
+  top = Math.max(54, Math.min(vh - cardH - 44, top));
 
   return (
     <div
-      className="pointer-events-auto fixed z-30 rounded-2xl border-2 border-[#f4ba54] bg-[#4a200e] p-2.5 text-[#fff9ef] shadow-[0_12px_30px_rgba(24,8,2,0.55)]"
+      className="bakery-scroll pointer-events-auto fixed z-30 max-h-[calc(100dvh-96px)] overflow-y-auto rounded-2xl border-2 border-[#f4ba54] bg-[#4a200e] p-2.5 text-[#fff9ef] shadow-[0_12px_30px_rgba(24,8,2,0.55)]"
       style={{ left, top, width: cardW }}
     >
       {/* Cabecera: nombre, nivel y cerrar */}

@@ -41,18 +41,26 @@ import { createExtraShopItemModels } from './shopItemModels';
 export interface BakerySceneRefs {
   ovenEmbers: THREE.MeshStandardMaterial[];
   ovenUpperDecks: THREE.Group[];
+  ovenGroups: THREE.Group[];
   displayBreadMeshes: Record<CoreProductId, THREE.Object3D[]>;
   flourSackMeshes: THREE.Object3D[];
   openSignMesh: THREE.Mesh;
   openSignMat: THREE.MeshStandardMaterial;
   extraTables: THREE.Group[];
   bakerGroup: THREE.Group;
+  bakerHeadGroup: THREE.Group;
+  bakerLeftArm: THREE.Object3D;
+  bakerRightArm: THREE.Object3D;
+  bakerTrayGroup: THREE.Group;
   bakerLeftLeg: THREE.Object3D;
   bakerRightLeg: THREE.Object3D;
   bakerApronMat: THREE.MeshStandardMaterial;
   bakerHatMat: THREE.MeshStandardMaterial;
   bakerScarfMat: THREE.MeshStandardMaterial;
   panBotGroup: THREE.Group;
+  panBotHeadGroup: THREE.Group;
+  panBotLeftArm: THREE.Object3D;
+  panBotRightArm: THREE.Object3D;
   panBotBodyMat: THREE.MeshStandardMaterial;
   panBotHeadMat: THREE.MeshStandardMaterial;
   panBotAntennaTip: THREE.MeshStandardMaterial;
@@ -1497,26 +1505,47 @@ export function buildBakeryWorld(
   bakerScarf.rotation.x = Math.PI / 2;
   bakerScarf.position.y = 0.99;
 
+  const bakerHeadGroup = new THREE.Group();
+  bakerHeadGroup.position.y = 1.16;
   const bakerHead = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 12), skinMat);
-  bakerHead.position.y = 1.16;
   bakerHead.castShadow = true;
+  bakerHeadGroup.add(bakerHead);
 
   for (const ex of [-0.058, 0.058]) {
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), eyeDarkMat);
-    eye.position.set(ex, 1.18, 0.148);
-    bakerGroup.add(eye);
+    eye.position.set(ex, 0.02, 0.148);
+    bakerHeadGroup.add(eye);
   }
 
   const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.12, 12), bakerHatMat);
-  hatBand.position.y = 1.33;
+  hatBand.position.y = 0.17;
   const hatPuff = new THREE.Mesh(new THREE.SphereGeometry(0.195, 12, 10), bakerHatMat);
-  hatPuff.position.y = 1.46;
+  hatPuff.position.y = 0.30;
+  bakerHeadGroup.add(hatBand, hatPuff);
 
+  const bakerLeftArm = new THREE.Group();
+  bakerLeftArm.position.set(-0.24, 0.92, 0);
+  const bArmLMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.22, 4, 8), bakerApronMat);
+  bArmLMesh.position.y = -0.14;
+  const bHandLMesh = new THREE.Mesh(new THREE.SphereGeometry(0.056, 8, 8), skinMat);
+  bHandLMesh.position.y = -0.27;
+  bakerLeftArm.add(bArmLMesh, bHandLMesh);
+
+  const bakerRightArm = new THREE.Group();
+  bakerRightArm.position.set(0.24, 0.92, 0);
+  const bArmRMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.22, 4, 8), bakerApronMat);
+  bArmRMesh.position.y = -0.14;
+  const bHandRMesh = new THREE.Mesh(new THREE.SphereGeometry(0.056, 8, 8), skinMat);
+  bHandRMesh.position.y = -0.27;
+  bakerRightArm.add(bArmRMesh, bHandRMesh);
+
+  const bakerTrayGroup = new THREE.Group();
+  bakerTrayGroup.position.set(0, 0.72, 0.29);
   const tray = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.03, 0.28), oakMat);
-  tray.position.set(0, 0.72, 0.29);
   const trayLoaf = createBreadPiece('croissant');
   trayLoaf.scale.setScalar(0.8);
-  trayLoaf.position.set(0, 0.74, 0.29);
+  trayLoaf.position.set(0, 0.02, 0);
+  bakerTrayGroup.add(tray, trayLoaf);
 
   bakerGroup.add(
     bakerShadow,
@@ -1524,11 +1553,10 @@ export function buildBakeryWorld(
     bakerRightLeg,
     bakerTorso,
     bakerScarf,
-    bakerHead,
-    hatBand,
-    hatPuff,
-    tray,
-    trayLoaf,
+    bakerHeadGroup,
+    bakerLeftArm,
+    bakerRightArm,
+    bakerTrayGroup,
   );
   bakerGroup.visible = false;
   scene.add(bakerGroup);
@@ -1550,8 +1578,10 @@ export function buildBakeryWorld(
   const botBody = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.54, 14), panBotBodyMat);
   botBody.position.y = 0.48;
   botBody.castShadow = true;
+
+  const panBotHeadGroup = new THREE.Group();
+  panBotHeadGroup.position.y = 0.92;
   const botHead = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.24, 0.28), panBotHeadMat);
-  botHead.position.y = 0.92;
   botHead.castShadow = true;
 
   const panBotAntennaTip = new THREE.MeshStandardMaterial({
@@ -1560,13 +1590,30 @@ export function buildBakeryWorld(
     emissiveIntensity: 0.95,
   });
   const visor = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.09, 0.03), panBotAntennaTip);
-  visor.position.set(0, 0.93, 0.14);
+  visor.position.set(0, 0.01, 0.14);
   const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.18, 6), brassMat);
-  antenna.position.y = 1.12;
+  antenna.position.y = 0.20;
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), panBotAntennaTip);
-  bulb.position.y = 1.22;
+  bulb.position.y = 0.30;
+  panBotHeadGroup.add(botHead, visor, antenna, bulb);
 
-  panBotGroup.add(botShadow, botWheel, botBody, botHead, visor, antenna, bulb);
+  const panBotLeftArm = new THREE.Group();
+  panBotLeftArm.position.set(-0.27, 0.62, 0);
+  const pbArmL = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.24, 8), panBotBodyMat);
+  pbArmL.position.y = -0.11;
+  const pbClampL = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 8), brassMat);
+  pbClampL.position.y = -0.24;
+  panBotLeftArm.add(pbArmL, pbClampL);
+
+  const panBotRightArm = new THREE.Group();
+  panBotRightArm.position.set(0.27, 0.62, 0);
+  const pbArmR = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.24, 8), panBotBodyMat);
+  pbArmR.position.y = -0.11;
+  const pbClampR = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 8), brassMat);
+  pbClampR.position.y = -0.24;
+  panBotRightArm.add(pbArmR, pbClampR);
+
+  panBotGroup.add(botShadow, botWheel, botBody, panBotHeadGroup, panBotLeftArm, panBotRightArm);
   panBotGroup.visible = false;
   scene.add(panBotGroup);
 
@@ -3359,18 +3406,26 @@ export function buildBakeryWorld(
   return {
     ovenEmbers,
     ovenUpperDecks,
+    ovenGroups,
     displayBreadMeshes,
     flourSackMeshes,
     openSignMesh,
     openSignMat,
     extraTables,
     bakerGroup,
+    bakerHeadGroup,
+    bakerLeftArm,
+    bakerRightArm,
+    bakerTrayGroup,
     bakerLeftLeg,
     bakerRightLeg,
     bakerApronMat,
     bakerHatMat,
     bakerScarfMat,
     panBotGroup,
+    panBotHeadGroup,
+    panBotLeftArm,
+    panBotRightArm,
     panBotBodyMat,
     panBotHeadMat,
     panBotAntennaTip,

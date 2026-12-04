@@ -87,6 +87,9 @@ import {
   PlacedItemTransform,
   PlacementValidationReason,
   PRESTIGE_BONUS_PER_CITY_PCT,
+  computePriceForTier,
+  getPricingTierFromRatio,
+  PricingTier,
   ProductId,
   PRODUCTS_CATALOG,
   ProductState,
@@ -246,6 +249,11 @@ export class BakerySimulation {
   dayStaffWages = 0;
   dayTheftLosses = 0;
   dayIngredientCosts = 0;
+  dayUnitsSold = 0;
+  dayTipsEarned = 0;
+  dayThievesFoiled = 0;
+  daySecurityBonus = 0;
+  nightHadTheftLoss = false;
   lastDaySummary: EndOfDaySummary | null = null;
   lastDaySummaryNonce = 0;
 
@@ -298,6 +306,8 @@ export class BakerySimulation {
   perfectBakeOpportunity: PerfectBakeOpportunity | null = null;
   private perfectBakeCooldown = 0;
   nightsSurvived = 0;
+  thievesFoiled = 0;
+  nightsSecured = 0;
   lifetimeRevenueAllCycles = 0;
   private lastClockHour = 8;
 
@@ -845,7 +855,7 @@ export class BakerySimulation {
     this.addXp(35);
     this.pendingEvents.push({
       id: `ev_research_${Date.now()}`,
-      type: 'level_up',
+      type: 'recipe_unlock',
       x: 0,
       y: 1.5,
       z: 2.0,
@@ -949,8 +959,10 @@ export class BakerySimulation {
         return { completed: false, earnedMoney: 0, earnedXp: 0 };
       }
       st.stock = res.next;
-      st.totalSold += Math.abs(res.actualDelta);
-      this.addRecipeMastery(it.productId, Math.abs(res.actualDelta) * 12);
+      const deltaUnits = Math.abs(res.actualDelta);
+      st.totalSold += deltaUnits;
+      this.dayUnitsSold += deltaUnits;
+      this.addRecipeMastery(it.productId, deltaUnits * 12);
     }
 
     const { rewardMoney, rewardXp } = this.cateringOrder;
@@ -1091,13 +1103,20 @@ export class BakerySimulation {
   catchThief(caughtByGuard = false): void {
     if (!this.activeThief || this.activeThief.state !== 'stealing') return;
     this.activeThief.state = 'caught';
-    const reward = 50 + Math.floor(Math.random() * 40);
+    const baseReward = 50 + Math.floor(Math.random() * 40);
+    const guardBonus = caughtByGuard ? 15 : 10;
+    const reward = baseReward + guardBonus;
     this.money += reward;
+    this.thievesFoiled++;
+    this.dayThievesFoiled++;
+    this.daySecurityBonus += reward;
+    this.addXp(caughtByGuard ? 12 : 8);
+    this.bakeryRating = Math.min(5.0, Math.round((this.bakeryRating + 0.04) * 100) / 100);
     this.pendingEvents.push({
       id: `ev_thief_${Date.now()}`,
-      type: 'tip',
+      type: 'security_reward',
       x: this.activeThief.x,
-      y: 1.6,
+      y: 1.65,
       z: this.activeThief.z,
       amount: reward,
       label: caughtByGuard
@@ -1156,6 +1175,13 @@ export class BakerySimulation {
             duration: stealDuration,
             state: 'stealing',
           };
+          this.pendingEvents.push({
+            id: `ev_thief_alert_${Date.now()}`,
+            type: 'thief_alert',
+            x: startX,
+            y: 1.7,
+            z: 5.2,
+          });
           this.setNotice(
             conqueredTier > 0 && isNightShift
               ? '¡LADRÓN NOCTURNO EXPERTO! ¡Activa la alarma rápido antes de que escape!'
@@ -1188,6 +1214,7 @@ export class BakerySimulation {
       const loss = Math.min(this.money, Math.floor(baseSteal + Math.random() * 45));
       this.money -= loss;
       this.dayTheftLosses += loss;
+      this.nightHadTheftLoss = true;
       this.setNotice(`¡El ladrón escapó con $${loss} de la caja!`);
       this.activeThief = null;
       const nextCooldown = Math.max(28, 75 - conqueredTier * 10);
@@ -1399,6 +1426,7 @@ export class BakerySimulation {
             Math.round((2.5 + waiterMembers.length * 0.75) * (1 + tipBonusPct / 100) * 100) / 100;
           this.money += tableTip;
           this.dayGrossSales += tableTip;
+          this.dayTipsEarned += tableTip;
           this.economy.totalRevenue += tableTip;
           this.addXp(2);
           this.pendingEvents.push({
@@ -1507,9 +1535,35 @@ export class BakerySimulation {
     const currentInGameHour = (this.clockSeconds / SECONDS_PER_FULL_DAY) * 24;
     this.lastClockHour = currentInGameHour;
 
-    // Al amanecer (06:00) tras superar la madrugada, contar una noche superada para ranking y recetas secretas
+    // Al amanecer (06:00) tras superar la madrugada, contar una noche superada y premiar seguridad nocturna
     if (prevHour < 6 && currentInGameHour >= 6) {
       this.nightsSurvived++;
+      if (!this.nightHadTheftLoss) {
+        this.nightsSecured++;
+        const secTierCount =
+          this.securityUpgrades.alarm +
+          this.securityUpgrades.cameras +
+          this.securityUpgrades.reinforced_locks +
+          this.securityUpgrades.guard;
+        if (this.level >= STAFF_SECURITY_UNLOCK_LEVEL || this.hasGuardStaff() || secTierCount > 0) {
+          const dawnBonus = (this.hasGuardStaff() ? 25 : 10) + secTierCount * 12;
+          this.money += dawnBonus;
+          this.daySecurityBonus += dawnBonus;
+          this.addXp(10);
+          this.bakeryRating = Math.min(5.0, Math.round((this.bakeryRating + 0.03) * 100) / 100);
+          this.pendingEvents.push({
+            id: `ev_dawn_sec_${Date.now()}`,
+            type: 'security_reward',
+            x: BAKERY_LAYOUT.entranceDoor.x,
+            y: 1.85,
+            z: BAKERY_LAYOUT.entranceDoor.z - 0.6,
+            amount: dawnBonus,
+            label: `🛡️ Noche segura +$${dawnBonus}`,
+          });
+          this.setNotice(`¡Noche tranquila superada! Bono de seguridad: +$${dawnBonus} y +0.03⭐`);
+        }
+      }
+      this.nightHadTheftLoss = false;
       this.checkSecretRecipeUnlocks();
       this.syncLeaderboard(false);
     }
@@ -1526,7 +1580,15 @@ export class BakerySimulation {
     this.dayStaffWages = staffWages;
     this.money = Math.max(0, this.money - staffWages);
 
-    const netProfit = this.dayGrossSales - this.dayStaffWages - this.dayTheftLosses - this.dayIngredientCosts;
+    const netProfit =
+      this.dayGrossSales +
+      this.daySecurityBonus -
+      this.dayStaffWages -
+      this.dayTheftLosses -
+      this.dayIngredientCosts;
+    const dailyMissionsCompleted = this.dailyMissions.filter(
+      (m) => m.claimed || m.progress >= m.target,
+    ).length;
     this.lastDaySummary = {
       dayNumber: this.dayNumber,
       grossSales: this.dayGrossSales,
@@ -1534,6 +1596,13 @@ export class BakerySimulation {
       theftLosses: this.dayTheftLosses,
       ingredientCosts: this.dayIngredientCosts,
       netProfit,
+      unitsSold: this.dayUnitsSold,
+      tipsEarned: Math.round(this.dayTipsEarned * 100) / 100,
+      dailyMissionsCompleted,
+      dailyMissionsTotal: this.dailyMissions.length,
+      thievesFoiled: this.dayThievesFoiled,
+      securityBonus: Math.round(this.daySecurityBonus * 100) / 100,
+      nightSecured: !this.nightHadTheftLoss && this.dayTheftLosses <= 0,
     };
     this.lastDaySummaryNonce++;
 
@@ -1543,6 +1612,10 @@ export class BakerySimulation {
     this.dayStaffWages = 0;
     this.dayTheftLosses = 0;
     this.dayIngredientCosts = 0;
+    this.dayUnitsSold = 0;
+    this.dayTipsEarned = 0;
+    this.dayThievesFoiled = 0;
+    this.daySecurityBonus = 0;
 
     this.initDailyMissionsForDay(this.dayNumber);
     this.updateDailyFeaturedProduct();
@@ -2182,6 +2255,11 @@ export class BakerySimulation {
     this.dayStaffWages = 0;
     this.dayTheftLosses = 0;
     this.dayIngredientCosts = 0;
+    this.dayUnitsSold = 0;
+    this.dayTipsEarned = 0;
+    this.dayThievesFoiled = 0;
+    this.daySecurityBonus = 0;
+    this.nightHadTheftLoss = false;
 
     this.initDefaultPlacements();
     this.initDefaultProducts();
@@ -2374,6 +2452,13 @@ export class BakerySimulation {
     pState.price = Math.round(newPrice * 10) / 10;
   }
 
+  setProductPricingTier(pid: ProductId, tier: PricingTier): void {
+    const pState = this.products[pid];
+    const cfg = PRODUCTS_CATALOG[pid];
+    if (!pState || !cfg) return;
+    pState.price = computePriceForTier(cfg, tier);
+  }
+
   toggleAutoBake(pid: ProductId): void {
     const pState = this.products[pid];
     if (pState) {
@@ -2403,7 +2488,9 @@ export class BakerySimulation {
         return { completed: false, earnedMoney: 0, earnedXp: 0 };
       }
       st.stock = res.next;
-      st.totalSold += Math.abs(res.actualDelta);
+      const units = Math.abs(res.actualDelta);
+      st.totalSold += units;
+      this.dayUnitsSold += units;
     }
 
     const { rewardMoney, rewardXp } = this.activeTakeawayOrder;
@@ -2494,7 +2581,9 @@ export class BakerySimulation {
     }
 
     pState.stock = primarySale.next;
-    pState.totalSold += Math.abs(primarySale.actualDelta);
+    const primaryUnits = Math.abs(primarySale.actualDelta);
+    pState.totalSold += primaryUnits;
+    this.dayUnitsSold += primaryUnits;
     this.addRecipeMastery(c.desiredProduct, 5);
 
     const hasCashier = this.hasCashierStaff();
@@ -2553,7 +2642,9 @@ export class BakerySimulation {
         const pairSale = adjustStockSafe(pairedProduct.stock, -1, maxStock);
         if (pairSale.ok) {
           pairedProduct.stock = pairSale.next;
-          pairedProduct.totalSold += Math.abs(pairSale.actualDelta);
+          const pairUnits = Math.abs(pairSale.actualDelta);
+          pairedProduct.totalSold += pairUnits;
+          this.dayUnitsSold += pairUnits;
           this.addRecipeMastery(pairedProduct.id, 5);
           let pairPrice = pairedProduct.price * (1 + saleValueBonusPct / 100);
           if (this.activeBoosts.doubleRevenue > 0) pairPrice *= 2;
@@ -2588,6 +2679,7 @@ export class BakerySimulation {
     if (totalEarned > 0) {
       this.money += totalEarned;
       this.dayGrossSales += totalEarned;
+      this.dayTipsEarned += bonusTip + salonComboTip;
       this.economy.totalRevenue += totalEarned;
       this.lifetimeRevenueAllCycles += totalEarned;
     }
@@ -2648,6 +2740,7 @@ export class BakerySimulation {
     const timeOfDay = this.getTimeOfDay();
     const weatherTrafficMult = DYNAMIC_WEATHER_CONFIG[this.weatherId].trafficMult;
     const rushTrafficMult = this.rushHourActive ? 1.55 : 1.0;
+    const pricingTrafficMult = this.getAveragePricingDemandMultiplier();
     const trafficMult =
       (timeOfDay === 'morning'
         ? 1.0
@@ -2658,7 +2751,8 @@ export class BakerySimulation {
             : 0.25) *
       (1 + this.getPlacedItemStatBonusPct('traffic') / 100) *
       weatherTrafficMult *
-      rushTrafficMult;
+      rushTrafficMult *
+      pricingTrafficMult;
 
     this.customerSpawnTimer -= dt * timeScale * trafficMult;
     if (this.customerSpawnTimer <= 0 && this.customers.length < MAX_CUSTOMERS && this.isOpen) {
@@ -2699,9 +2793,51 @@ export class BakerySimulation {
 
         case 'browsing': {
           if (c.actionTimer >= c.actionDuration) {
-            // Verificar stock del producto deseado
+            // Verificar stock y sensibilidad al precio del producto deseado
             const pState = this.products[c.desiredProduct];
-            if (pState && pState.stock > 0) {
+            const cfg = PRODUCTS_CATALOG[c.desiredProduct];
+            if (pState && cfg && pState.stock > 0) {
+              const tier = getPricingTierFromRatio(pState.price, cfg.fairPrice);
+              const ratio = pState.price / Math.max(0.5, cfg.fairPrice);
+              if (tier === 'premium') {
+                const secretTolerance = this.unlockedRewards.has('perkSecretRecipe') ? 0.14 : 0;
+                const ratingTolerance = (this.bakeryRating - 3.0) * 0.08;
+                const rejectChance = Math.min(
+                  0.4,
+                  Math.max(0.03, (ratio - 1.1) * 0.62 - ratingTolerance - secretTolerance),
+                );
+                if (Math.random() < rejectChance) {
+                  const cheaperAlt = Object.values(this.products).find((p) => {
+                    if (!this.isProductOrderable(p.id) || p.stock <= 0) return false;
+                    const altCfg = PRODUCTS_CATALOG[p.id];
+                    return altCfg ? p.price / Math.max(0.5, altCfg.fairPrice) <= 1.12 : false;
+                  });
+                  if (cheaperAlt) {
+                    c.desiredProduct = cheaperAlt.id;
+                    c.state = 'queuing';
+                    c.targetX = BAKERY_LAYOUT.registerPaySpot.x;
+                    c.targetZ = BAKERY_LAYOUT.registerPaySpot.z;
+                    break;
+                  }
+                  c.state = 'leaving_angry';
+                  c.leaveReason = 'too_expensive';
+                  c.targetX = BAKERY_LAYOUT.entranceOutside.x;
+                  c.targetZ = BAKERY_LAYOUT.entranceOutside.z;
+                  this.economy.customersLost++;
+                  this.pendingEvents.push({
+                    id: `ev_exp_${Date.now()}_${i}`,
+                    type: 'angry',
+                    eventKey: 'too_expensive',
+                    x: c.x,
+                    y: 1.55,
+                    z: c.z,
+                  });
+                  break;
+                }
+              } else if (tier === 'budget' && Math.random() < 0.25) {
+                this.popularity = Math.min(100, this.popularity + 1);
+              }
+
               c.state = 'queuing';
               c.targetX = BAKERY_LAYOUT.registerPaySpot.x;
               c.targetZ = BAKERY_LAYOUT.registerPaySpot.z;
@@ -2801,6 +2937,23 @@ export class BakerySimulation {
         }
       }
     }
+  }
+
+  private getAveragePricingDemandMultiplier(): number {
+    const orderables = this.getOrderableProductIds();
+    if (orderables.length === 0) return 1;
+    let sum = 0;
+    let count = 0;
+    for (let i = 0; i < orderables.length; i++) {
+      const pid = orderables[i];
+      const st = this.products[pid];
+      const cfg = PRODUCTS_CATALOG[pid];
+      if (!st || !cfg) continue;
+      const tier = getPricingTierFromRatio(st.price, cfg.fairPrice);
+      sum += tier === 'budget' ? 1.16 : tier === 'premium' ? 0.88 : 1.0;
+      count++;
+    }
+    return count > 0 ? sum / count : 1;
   }
 
   private findFreeSalonTable(): { id: MovableObjectId; x: number; z: number } | null {
@@ -2950,6 +3103,11 @@ export class BakerySimulation {
               y: 1.5,
               z: ovenPos.z,
               amount: stockRes.actualDelta,
+              eventParams: {
+                productId: b.productId,
+                count: stockRes.actualDelta,
+                ovenIndex: b.ovenIndex,
+              },
               label: isGolden
                 ? `✨ +${stockRes.actualDelta} ${PRODUCTS_CATALOG[b.productId].shortName} Dorado`
                 : `+${stockRes.actualDelta} ${PRODUCTS_CATALOG[b.productId].shortName}`,
@@ -3170,6 +3328,15 @@ export class BakerySimulation {
       a.claimed = true;
       this.money += a.rewardMoney;
       this.addXp(a.rewardXp);
+      const regSpot = BAKERY_LAYOUT.registerPaySpot;
+      this.pendingEvents.push({
+        id: `ev_ach_${Date.now()}`,
+        type: 'achievement',
+        x: regSpot.x - 1.2,
+        y: 1.85,
+        z: regSpot.z,
+        label: `🏆 ${a.title}`,
+      });
     }
   }
 
@@ -3330,6 +3497,14 @@ export class BakerySimulation {
         this.unlockedSecretRecipes.add(r.id);
         const cfg = SECRET_RECIPES_CATALOG.find((item) => item.id === r.id);
         if (cfg) {
+          this.pendingEvents.push({
+            id: `ev_sec_recipe_${Date.now()}`,
+            type: 'recipe_unlock',
+            x: 0,
+            y: 1.8,
+            z: 1.8,
+            label: `✨ ${cfg.nameEs}`,
+          });
           this.setNotice(
             `¡Receta Secreta desbloqueada: ${cfg.nameEs}! (+${cfg.revenueBonusPct}% ganancias permanentes)`,
           );
@@ -3558,7 +3733,9 @@ export class BakerySimulation {
       const res = adjustStockSafe(st.stock, -item.required, maxStock);
       if (!res.ok) return false;
       st.stock = res.next;
-      st.totalSold += Math.abs(res.actualDelta);
+      const units = Math.abs(res.actualDelta);
+      st.totalSold += units;
+      this.dayUnitsSold += units;
     }
 
     const mult = 1 + (this.getSecretRecipeBonusPct() + this.getGoldenCrumbsBonusPct()) / 100;
@@ -3743,7 +3920,9 @@ export class BakerySimulation {
         return { completed: false, earnedMoney: 0, earnedXp: 0, earnedTickets: 0 };
       }
       st.stock = res.next;
-      st.totalSold += Math.abs(res.actualDelta);
+      const units = Math.abs(res.actualDelta);
+      st.totalSold += units;
+      this.dayUnitsSold += units;
     }
 
     const mult = 1 + (this.getSecretRecipeBonusPct() + this.getGoldenCrumbsBonusPct()) / 100;
@@ -3867,6 +4046,11 @@ export class BakerySimulation {
     this.dayStaffWages = 0;
     this.dayTheftLosses = 0;
     this.dayIngredientCosts = 0;
+    this.dayUnitsSold = 0;
+    this.dayTipsEarned = 0;
+    this.dayThievesFoiled = 0;
+    this.daySecurityBonus = 0;
+    this.nightHadTheftLoss = false;
     this.economy.totalRevenue = 0;
 
     this.initDefaultPlacements();
@@ -3978,6 +4162,8 @@ export class BakerySimulation {
       prestigeResetCount: this.prestigeResetCount,
       perfectBakesCount: this.perfectBakesCount,
       nightsSurvived: this.nightsSurvived,
+      thievesFoiled: this.thievesFoiled,
+      nightsSecured: this.nightsSecured,
       lifetimeRevenueAllCycles: Math.max(this.lifetimeRevenueAllCycles, this.economy.totalRevenue),
       principalBakers: JSON.parse(JSON.stringify(this.principalBakers)),
       serviceStreak: this.serviceStreak,
@@ -4142,6 +4328,12 @@ export class BakerySimulation {
     }
     if (typeof data.nightsSurvived === 'number' && Number.isFinite(data.nightsSurvived)) {
       this.nightsSurvived = Math.max(0, Math.floor(data.nightsSurvived));
+    }
+    if (typeof data.thievesFoiled === 'number' && Number.isFinite(data.thievesFoiled)) {
+      this.thievesFoiled = Math.max(0, Math.floor(data.thievesFoiled));
+    }
+    if (typeof data.nightsSecured === 'number' && Number.isFinite(data.nightsSecured)) {
+      this.nightsSecured = Math.max(0, Math.floor(data.nightsSecured));
     }
     if (
       typeof data.lifetimeRevenueAllCycles === 'number' &&
@@ -4395,6 +4587,14 @@ export class BakerySimulation {
       serviceStreakTipMult: getServiceStreakTipMultiplier(this.serviceStreak),
       perfectFreshCharges: this.perfectFreshCharges,
       perfectFreshProductId: this.perfectFreshProductId,
+      thievesFoiled: this.thievesFoiled,
+      nightsSecured: this.nightsSecured,
+      staffVisualState: {
+        bakerTask: this.staff.bakerTask,
+        cashierTask: this.staff.cashierTask,
+        guardTask: this.staff.guardTask,
+        guardOnDuty: this.staff.guardOnDuty,
+      },
     };
   }
 }

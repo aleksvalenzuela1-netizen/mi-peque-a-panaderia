@@ -17,6 +17,7 @@ import {
   Paintbrush,
   Play,
   Plus,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   TrendingUp,
@@ -65,8 +66,10 @@ import {
   DockTab,
   FLOUR_PACK_COST,
   FLOUR_PACK_KG,
+  getPricingTierFromRatio,
   hasOwnedShopBaseItem,
   isProductEligibleForOrders,
+  PricingTier,
   ProductId,
   PRODUCTS_CATALOG,
   SecurityUpgradeId,
@@ -88,6 +91,7 @@ interface ManagementDockProps {
   onBuyFlour: () => void;
   onStartBake: (productId: ProductId) => void;
   onAdjustPrice: (productId: ProductId, delta: number) => void;
+  onSetPricingTier?: (productId: ProductId, tier: PricingTier) => void;
   onBuyUpgrade: (upgradeId: UpgradeId) => void;
   onClaimAchievement: (achievementId: string) => void;
   onWatchAd: (adType: AdRewardType) => void;
@@ -118,6 +122,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
   onBuyFlour,
   onStartBake,
   onAdjustPrice,
+  onSetPricingTier,
   onBuyUpgrade,
   onClaimAchievement,
   onWatchAd,
@@ -217,61 +222,61 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
   const pageStart = safePage * ITEMS_PER_PAGE;
 
   return (
-    <div className="pointer-events-none fixed right-0 bottom-10 left-0 z-20 flex justify-center px-1.5 sm:px-2">
-      {/* Contenedor principal compacto con scroll interno limpio */}
-      <section className="pointer-events-auto flex max-h-[72dvh] w-full max-w-[92vw] flex-col overflow-hidden rounded-xl border border-[#e69f42]/65 bg-[#fffcf5]/97 text-[#361c10] shadow-xl sm:max-w-[820px]">
-        {/* Cabecera fija del panel en tono cacao/caramelo rico: pestañas desplazables sin recorte, estado rápido y cerrar */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-[#f4ba54]/55 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-2 py-1 text-[#fff9ef] sm:px-2.5">
-          <div className="bakery-scroll flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-lg bg-[#3c190a]/65 p-0.5">
+    <div className="pointer-events-none fixed right-0 bottom-8 left-0 z-20 flex justify-center px-1 sm:px-1.5">
+      {/* Contenedor principal compacto (~25% más reducido) con scroll interno limpio */}
+      <section className="pointer-events-auto flex max-h-[62dvh] w-full max-w-[90vw] flex-col overflow-hidden rounded-lg border border-[#e69f42]/60 bg-[#fffcf5]/97 text-[#361c10] shadow-lg sm:max-w-[710px]">
+        {/* Cabecera fija del panel en tono cacao/caramelo rico */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-[#f4ba54]/50 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-1.5 py-0.5 text-[#fff9ef] sm:px-2">
+          <div className="bakery-scroll flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-md bg-[#3c190a]/65 p-[1.5px]">
             <button
               type="button"
               onClick={() => onChangeTab('bake')}
-              className={`flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-bold transition-colors whitespace-nowrap ${
+              className={`flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-[2px] text-[9.5px] font-bold transition-colors whitespace-nowrap ${
                 activeTab === 'bake'
-                  ? 'bg-gradient-to-b from-[#ff7a64] to-[#e04c42] text-white shadow-xs'
+                  ? 'bg-gradient-to-b from-[#ff7a64] to-[#e04c42] text-white shadow-2xs'
                   : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
-              <ArtisanOvenIcon strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
+              <ArtisanOvenIcon strokeWidth={2} className="h-3 w-3 shrink-0" />
               <span>{t.tabBake}</span>
             </button>
             <button
               type="button"
               onClick={() => onChangeTab('upgrades')}
-              className={`flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-bold transition-colors whitespace-nowrap ${
+              className={`flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-[2px] text-[9.5px] font-bold transition-colors whitespace-nowrap ${
                 activeTab === 'upgrades'
-                  ? 'bg-gradient-to-b from-[#20c5b0] to-[#0d9488] text-white shadow-xs'
+                  ? 'bg-gradient-to-b from-[#20c5b0] to-[#0d9488] text-white shadow-2xs'
                   : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Sparkles strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
+              <Sparkles strokeWidth={2} className="h-3 w-3 shrink-0" />
               <span>{t.tabUpgrades}</span>
             </button>
             <button
               type="button"
               onClick={() => onChangeTab('finances')}
-              className={`flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-bold transition-colors whitespace-nowrap ${
+              className={`flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-[2px] text-[9.5px] font-bold transition-colors whitespace-nowrap ${
                 activeTab === 'finances'
-                  ? 'bg-gradient-to-b from-[#16be7e] to-[#047857] text-white shadow-xs'
+                  ? 'bg-gradient-to-b from-[#16be7e] to-[#047857] text-white shadow-2xs'
                   : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
-              <TrendingUp strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
+              <TrendingUp strokeWidth={2} className="h-3 w-3 shrink-0" />
               <span>{t.tabFinances}</span>
             </button>
             <button
               type="button"
               onClick={() => onChangeTab('achievements')}
-              className={`flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-bold transition-colors whitespace-nowrap ${
+              className={`flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-[2px] text-[9.5px] font-bold transition-colors whitespace-nowrap ${
                 activeTab === 'achievements'
-                  ? 'bg-gradient-to-b from-[#9d5cf6] to-[#7335c8] text-white shadow-xs'
+                  ? 'bg-gradient-to-b from-[#9d5cf6] to-[#7335c8] text-white shadow-2xs'
                   : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Trophy strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
+              <Trophy strokeWidth={2} className="h-3 w-3 shrink-0" />
               <span>{t.tabAchievements}</span>
               {snapshot.claimableAchievementCount > 0 && (
-                <span className="font-mono-tabular rounded bg-[#ffd24c] px-1 text-[9px] font-extrabold text-[#4a1e07]">
+                <span className="font-mono-tabular rounded bg-[#ffd24c] px-1 text-[8.5px] font-extrabold text-[#4a1e07]">
                   {snapshot.claimableAchievementCount}
                 </span>
               )}
@@ -279,33 +284,33 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
             <button
               type="button"
               onClick={() => onChangeTab('staff')}
-              className={`flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-bold transition-colors whitespace-nowrap ${
+              className={`flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-[2px] text-[9.5px] font-bold transition-colors whitespace-nowrap ${
                 activeTab === 'staff'
-                  ? 'bg-gradient-to-b from-[#3b82f6] to-[#1d4ed8] text-white shadow-xs'
+                  ? 'bg-gradient-to-b from-[#3b82f6] to-[#1d4ed8] text-white shadow-2xs'
                   : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Users strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
+              <Users strokeWidth={2} className="h-3 w-3 shrink-0" />
               <span>{t.tabStaff}</span>
             </button>
             <button
               type="button"
               onClick={() => onChangeTab('recipes')}
-              className={`flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-bold transition-colors whitespace-nowrap ${
+              className={`flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-[2px] text-[9.5px] font-bold transition-colors whitespace-nowrap ${
                 activeTab === 'recipes'
-                  ? 'bg-gradient-to-b from-[#f59e0b] to-[#d97706] text-white shadow-xs'
+                  ? 'bg-gradient-to-b from-[#f59e0b] to-[#d97706] text-white shadow-2xs'
                   : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Coffee strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
+              <Coffee strokeWidth={2} className="h-3 w-3 shrink-0" />
               <span>{t.tabRecipes}</span>
             </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-1">
             {/* Estado de hornos */}
-            <div className="font-mono-tabular hidden items-center gap-1 text-[10.5px] text-[#ffe8c5] sm:flex">
-              <ArtisanOvenIcon strokeWidth={2} className="h-3.5 w-3.5 text-[#ff9f43]" />
+            <div className="font-mono-tabular hidden items-center gap-1 text-[9.5px] text-[#ffe8c5] sm:flex">
+              <ArtisanOvenIcon strokeWidth={2} className="h-3 w-3 text-[#ff9f43]" />
               <span>
                 {t.ovens}: {snapshot.activeBatches.length}/{snapshot.maxOvenSlots}
               </span>
@@ -314,7 +319,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 return (
                   <div
                     key={b.id}
-                    className="h-1 w-7 overflow-hidden rounded-full bg-[#3c190a]"
+                    className="h-1 w-6 overflow-hidden rounded-full bg-[#3c190a]"
                     title={`${getProductText(b.productId, lang).shortName}: ${pct}%`}
                   >
                     <div
@@ -330,10 +335,10 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
             <button
               type="button"
               onClick={() => onWatchAd('double_revenue')}
-              className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-0.5 text-[10.5px] font-bold text-white shadow-2xs transition-colors hover:from-[#1ed08c] hover:to-[#058c65] whitespace-nowrap"
+              className="flex cursor-pointer items-center gap-0.5 rounded bg-gradient-to-b from-[#16be7e] to-[#047857] px-1.5 py-[2px] text-[9.5px] font-bold text-white shadow-2xs transition-colors hover:from-[#1ed08c] hover:to-[#058c65] whitespace-nowrap"
               title={t.adBoostTitle}
             >
-              <Play strokeWidth={2} className="h-3 w-3 shrink-0" />
+              <Play strokeWidth={2} className="h-2.5 w-2.5 shrink-0" />
               <span>{t.adBoostBtn}</span>
             </button>
 
@@ -345,9 +350,9 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 snapshot.money < FLOUR_PACK_COST ||
                 snapshot.flourKg >= snapshot.maxFlourKg
               }
-              className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#ffe066] to-[#f4a623] px-2 py-0.5 text-[10.5px] font-extrabold text-[#471e07] shadow-2xs transition-colors hover:from-[#ffe985] hover:to-[#fbb434] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
+              className="flex cursor-pointer items-center gap-0.5 rounded bg-gradient-to-b from-[#ffe066] to-[#f4a623] px-1.5 py-[2px] text-[9.5px] font-extrabold text-[#471e07] shadow-2xs transition-colors hover:from-[#ffe985] hover:to-[#fbb434] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
             >
-              <FlourSackIcon strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
+              <FlourSackIcon strokeWidth={2} className="h-3 w-3 shrink-0" />
               <span>
                 {t.flourBtn} ({FLOUR_PACK_KG}kg · ${FLOUR_PACK_COST})
               </span>
@@ -358,14 +363,14 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
               <button
                 type="button"
                 onClick={() => onWatchAd('bonus_flour')}
-                className="flex cursor-pointer items-center gap-1 rounded-md border border-[#fde68a]/65 bg-gradient-to-b from-[#7c3aed] to-[#5b21b6] px-2 py-0.5 text-[10.5px] font-bold text-white shadow-2xs transition-colors hover:from-[#8b5cf6] hover:to-[#6d28d9] whitespace-nowrap"
+                className="flex cursor-pointer items-center gap-0.5 rounded border border-[#fde68a]/60 bg-gradient-to-b from-[#7c3aed] to-[#5b21b6] px-1.5 py-[2px] text-[9.5px] font-bold text-white shadow-2xs transition-colors hover:from-[#8b5cf6] hover:to-[#6d28d9] whitespace-nowrap"
                 title={
                   lang === 'en'
                     ? 'Watch a short rewarded ad for +20kg flour + Tickets'
                     : 'Ver un anuncio recompensado para recibir +20kg de harina + Tickets'
                 }
               >
-                <Play strokeWidth={2} className="h-3 w-3 shrink-0" />
+                <Play strokeWidth={2} className="h-2.5 w-2.5 shrink-0" />
                 <span>{lang === 'en' ? '+20kg Flour (Ad)' : '+20kg Harina (Anuncio)'}</span>
               </button>
             )}
@@ -374,23 +379,23 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
             <button
               type="button"
               onClick={onToggleCollapse}
-              className="flex cursor-pointer items-center gap-0.5 rounded-md border border-[#ffd894]/40 bg-white/14 px-2 py-0.5 text-[10.5px] font-bold text-[#fff9ef] transition-colors hover:bg-white/24 whitespace-nowrap"
+              className="flex cursor-pointer items-center gap-0.5 rounded border border-[#ffd894]/40 bg-white/14 px-1.5 py-[2px] text-[9.5px] font-bold text-[#fff9ef] transition-colors hover:bg-white/24 whitespace-nowrap"
               title={t.hideTitle}
             >
               <span>{t.hide}</span>
-              <X strokeWidth={2} className="h-3.5 w-3.5" />
+              <X strokeWidth={2} className="h-3 w-3" />
             </button>
           </div>
         </div>
 
         {/* Cuerpo interno con scroll vertical limpio para evitar cortes en tarjetas */}
-        <div className="bakery-scroll min-h-0 flex-1 overflow-y-auto p-1.5 sm:p-2">
+        <div className="bakery-scroll min-h-0 flex-1 overflow-y-auto p-1 sm:p-1.5">
           {activeTab === 'bake' && (
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1">
               {snapshot.hasBakerStaff && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#10b981]/50 bg-[#ecfdf5] px-2.5 py-1.5 text-[11px] text-[#065f46]">
-                  <div className="flex items-center gap-1.5 font-extrabold">
-                    <ChefToqueIcon strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[#10b981]/45 bg-[#ecfdf5] px-2 py-1 text-[10px] text-[#065f46]">
+                  <div className="flex items-center gap-1 font-extrabold">
+                    <ChefToqueIcon strokeWidth={2} className="h-3 w-3 shrink-0 text-[#059669]" />
                     <span>
                       {lang === 'en'
                         ? `Oven Baker active · ${getBakerSecondsPerBread(snapshot.principalBakers.master_baker.speedLevel).toFixed(2)}s/loaf · Auto-baking unlocked recipes safely`
@@ -401,7 +406,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     <button
                       type="button"
                       onClick={() => onInspectEmployee('master_baker')}
-                      className="cursor-pointer rounded-md bg-[#047857] px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-[#065f46]"
+                      className="cursor-pointer rounded bg-[#047857] px-1.5 py-0.5 text-[9.5px] font-extrabold text-white hover:bg-[#065f46]"
                     >
                       {lang === 'en' ? 'Upgrade Baker' : 'Mejorar Panadero'}
                     </button>
@@ -409,7 +414,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 sm:gap-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 sm:gap-1.5 lg:grid-cols-4">
               {bakeProductIds.slice(pageStart, pageStart + ITEMS_PER_PAGE).map((pid) => {
                 const cfg = PRODUCTS_CATALOG[pid];
                 const pText = getProductText(pid, lang);
@@ -445,14 +450,14 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   return (
                     <div
                       key={pid}
-                      className="flex flex-col justify-between rounded-xl border border-dashed border-[#e0a863]/55 bg-[#fff8eb] p-2 text-[#734525]"
+                      className="flex flex-col justify-between rounded-lg border border-dashed border-[#e0a863]/50 bg-[#fff8eb] p-1.5 text-[#734525]"
                     >
                       <div>
-                        <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#4e2612]">
+                        <div className="flex items-center justify-between gap-1.5 text-[11px] font-bold text-[#4e2612]">
                           <span>{pText.name}</span>
-                          <Lock strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
+                          <Lock strokeWidth={2} className="h-3 w-3 shrink-0 text-[#d97706]" />
                         </div>
-                        <p className="mt-1 text-[11px] leading-snug">
+                        <p className="mt-0.5 text-[10px] leading-snug">
                           {isTartaUpgradeNeeded
                             ? t.unlockTartaMsg
                             : t.unlockLevelMsg.replace('{level}', String(reqLv))}
@@ -462,12 +467,12 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         <button
                           type="button"
                           onClick={() => onChangeTab('upgrades')}
-                          className="mt-1.5 cursor-pointer self-start text-[11px] font-bold text-[#0d9488] hover:underline"
+                          className="mt-1 cursor-pointer self-start text-[10px] font-bold text-[#0d9488] hover:underline"
                         >
                           {t.goToUpgrades}
                         </button>
                       ) : (
-                        <span className="font-mono-tabular mt-1.5 text-[11px] font-bold text-[#7c3aed]">
+                        <span className="font-mono-tabular mt-1 text-[10px] font-bold text-[#7c3aed]">
                           {t.currentLevel}: {snapshot.level}/{reqLv}
                         </span>
                       )}
@@ -491,30 +496,30 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 return (
                   <div
                     key={pid}
-                    className={`flex flex-col justify-between rounded-xl border p-1.5 shadow-2xs sm:p-2 ${
+                    className={`flex flex-col justify-between rounded-lg border p-1 shadow-2xs sm:p-1.5 ${
                       isFeatured
-                        ? 'border-[#eab308] bg-gradient-to-b from-[#fffbeb] to-[#fef3c7] ring-1 ring-[#facc15]/60'
+                        ? 'border-[#eab308] bg-gradient-to-b from-[#fffbeb] to-[#fef3c7] ring-1 ring-[#facc15]/50'
                         : originCountry
-                          ? 'border-[#f59e0b]/55 bg-[#fff9e2]'
-                          : 'border-[#ecc38b]/60 bg-[#fffaf1]'
+                          ? 'border-[#f59e0b]/50 bg-[#fff9e2]'
+                          : 'border-[#ecc38b]/55 bg-[#fffaf1]'
                     }`}
                   >
                     <div>
-                      <div className="flex items-start justify-between gap-1.5">
-                        <span className="flex min-w-0 flex-1 items-start gap-1 text-xs leading-tight font-bold text-[#361c10]">
+                      <div className="flex items-start justify-between gap-1">
+                        <span className="flex min-w-0 flex-1 items-start gap-1 text-[11px] leading-tight font-bold text-[#361c10]">
                           {isFeatured ? (
-                            <ArtisanStarIcon filled strokeWidth={2} className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#d97706]" />
+                            <ArtisanStarIcon filled strokeWidth={2} className="mt-0.5 h-3 w-3 shrink-0 text-[#d97706]" />
                           ) : (
                             originCountry && (
-                              <CityGlobeIcon strokeWidth={2} className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0d9488]" />
+                              <CityGlobeIcon strokeWidth={2} className="mt-0.5 h-3 w-3 shrink-0 text-[#0d9488]" />
                             )
                           )}
                           <span className="break-words">{pText.name}</span>
                         </span>
-                        <div className="flex shrink-0 items-center gap-1">
+                        <div className="flex shrink-0 items-center gap-0.5">
                           {(state.goldenStock ?? 0) > 0 && (
                             <span
-                              className="font-mono-tabular inline-flex items-center gap-0.5 rounded bg-[#fef08a] px-1 py-0.2 text-[9px] font-extrabold text-[#92400e]"
+                              className="font-mono-tabular inline-flex items-center gap-0.5 rounded bg-[#fef08a] px-1 text-[8.5px] font-extrabold text-[#92400e]"
                               title={lang === 'en' ? 'Golden loaves (+50% value)' : 'Panes dorados (+50% valor)'}
                             >
                               <GoldenCrumbIcon strokeWidth={2} className="h-2.5 w-2.5 shrink-0 text-[#b45309]" />
@@ -522,21 +527,21 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                             </span>
                           )}
                           {isFeatured && (
-                            <span className="font-mono-tabular rounded bg-[#fde68a] px-1 py-0.2 text-[9px] font-extrabold text-[#92400e] ring-1 ring-[#eab308]/45">
+                            <span className="font-mono-tabular rounded bg-[#fde68a] px-1 text-[8.5px] font-extrabold text-[#92400e] ring-1 ring-[#eab308]/40">
                               +35%
                             </span>
                           )}
                           {state.stock >= maxStock ? (
-                            <span className="rounded bg-[#dcfce7] px-1 py-0.2 text-[9px] font-extrabold text-[#15803d]">
+                            <span className="rounded bg-[#dcfce7] px-1 text-[8px] font-extrabold text-[#15803d]">
                               {lang === 'en' ? 'FULL' : 'LLENA'}
                             </span>
                           ) : state.stock <= 0 ? (
-                            <span className="rounded bg-[#fee2e2] px-1 py-0.2 text-[9px] font-extrabold text-[#b91c1c]">
+                            <span className="rounded bg-[#fee2e2] px-1 text-[8px] font-extrabold text-[#b91c1c]">
                               {lang === 'en' ? 'EMPTY' : 'VACÍA'}
                             </span>
                           ) : null}
                           <span
-                            className={`font-mono-tabular text-xs font-bold ${
+                            className={`font-mono-tabular text-[11px] font-bold ${
                               state.stock <= 0
                                 ? 'text-[#dc2626]'
                                 : state.stock >= maxStock
@@ -549,7 +554,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         </div>
                       </div>
 
-                      <div className="mt-0.5 flex items-center justify-between gap-1 text-[11px] leading-tight text-[#784625]">
+                      <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px] leading-tight text-[#784625]">
                         <span className="truncate">
                           {isFeatured ? (
                             <span className="font-bold text-[#b45309]">
@@ -570,38 +575,98 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                       </div>
                     </div>
 
-                    {/* Control de precio */}
-                    <div className="my-1 flex items-center justify-between rounded-lg border border-[#f2d09c]/60 bg-[#fff2dc] px-2 py-0.5">
-                      <span className="truncate text-[11px] font-semibold text-[#6b391a]">
-                        {priceLabel}
-                      </span>
-                      <div className="flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          onClick={() => onAdjustPrice(pid, -cfg.priceStep)}
-                          className="cursor-pointer rounded p-0.5 text-[#5b2d15] hover:bg-[#ffe1b3]"
-                          title={t.priceDown}
-                        >
-                          <Minus className="h-3 w-3" />
-                        </button>
-                        <span className="font-mono-tabular min-w-[44px] text-center text-xs font-bold text-[#361c10]">
-                          ${state.price.toFixed(2)}
+                    {/* Control de precio y estrategia rápida */}
+                    <div className="my-0.5 flex flex-col gap-0.5 rounded-md border border-[#f2d09c]/55 bg-[#fff2dc] px-1.5 py-[2px]">
+                      <div className="flex items-center justify-between">
+                        <span className="truncate text-[10px] font-semibold text-[#6b391a]">
+                          {priceLabel}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => onAdjustPrice(pid, cfg.priceStep)}
-                          className="cursor-pointer rounded p-0.5 text-[#5b2d15] hover:bg-[#ffe1b3]"
-                          title={t.priceUp}
-                        >
-                          <Plus className="h-3 w-3" />
-                        </button>
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => onAdjustPrice(pid, -cfg.priceStep)}
+                            className="cursor-pointer rounded p-0.5 text-[#5b2d15] hover:bg-[#ffe1b3]"
+                            title={t.priceDown}
+                          >
+                            <Minus className="h-2.5 w-2.5" />
+                          </button>
+                          <span className="font-mono-tabular min-w-[38px] text-center text-[10.5px] font-bold text-[#361c10]">
+                            ${state.price.toFixed(2)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onAdjustPrice(pid, cfg.priceStep)}
+                            className="cursor-pointer rounded p-0.5 text-[#5b2d15] hover:bg-[#ffe1b3]"
+                            title={t.priceUp}
+                          >
+                            <Plus className="h-2.5 w-2.5" />
+                          </button>
+                        </div>
                       </div>
+                      {onSetPricingTier && (() => {
+                        const activeTier = getPricingTierFromRatio(state.price, cfg.fairPrice);
+                        const tierOptions: Array<{
+                          tier: PricingTier;
+                          labelEs: string;
+                          labelEn: string;
+                          hintEs: string;
+                          hintEn: string;
+                        }> = [
+                          {
+                            tier: 'budget',
+                            labelEs: 'Económico',
+                            labelEn: 'Budget',
+                            hintEs: '+Demanda y popularidad',
+                            hintEn: '+Demand & popularity',
+                          },
+                          {
+                            tier: 'standard',
+                            labelEs: 'Estándar',
+                            labelEn: 'Standard',
+                            hintEs: 'Equilibrio justo',
+                            hintEn: 'Balanced margin',
+                          },
+                          {
+                            tier: 'premium',
+                            labelEs: 'Premium',
+                            labelEn: 'Premium',
+                            hintEs: '+Margen por unidad',
+                            hintEn: '+Unit profit margin',
+                          },
+                        ];
+                        return (
+                          <div className="grid grid-cols-3 gap-0.5">
+                            {tierOptions.map((opt) => {
+                              const isSel = activeTier === opt.tier;
+                              return (
+                                <button
+                                  key={opt.tier}
+                                  type="button"
+                                  onClick={() => onSetPricingTier(pid, opt.tier)}
+                                  title={lang === 'en' ? opt.hintEn : opt.hintEs}
+                                  className={`cursor-pointer rounded px-1 py-[1px] text-[8.5px] font-extrabold transition-colors ${
+                                    isSel
+                                      ? opt.tier === 'budget'
+                                        ? 'bg-[#0d9488] text-white'
+                                        : opt.tier === 'premium'
+                                          ? 'bg-[#b45309] text-white'
+                                          : 'bg-[#5a2813] text-[#ffd54f]'
+                                      : 'bg-white/75 text-[#6b391a] hover:bg-[#fde68a]/70'
+                                  }`}
+                                >
+                                  {lang === 'en' ? opt.labelEn : opt.labelEs}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       {snapshot.hasBakerStaff ? (
                         <div
-                          className={`flex flex-1 items-center justify-center rounded-lg border px-2 py-1 text-[11px] font-extrabold ${
+                          className={`flex flex-1 items-center justify-center rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${
                             state.stock >= maxStock
                               ? 'border-[#bbf7d0] bg-[#dcfce7] text-[#15803d]'
                               : bakingCount > 0
@@ -632,7 +697,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                           type="button"
                           onClick={() => onStartBake(pid)}
                           disabled={!canBake}
-                          className="flex-1 cursor-pointer rounded-lg bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-2 py-1 text-xs font-extrabold text-[#3f1a06] shadow-2xs transition-colors hover:from-[#ffe378] hover:via-[#fcbd36] hover:to-[#f29822] disabled:cursor-not-allowed disabled:opacity-45"
+                          className="flex-1 cursor-pointer rounded-md bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-1.5 py-0.5 text-[10.5px] font-extrabold text-[#3f1a06] shadow-2xs transition-colors hover:from-[#ffe378] hover:via-[#fcbd36] hover:to-[#f29822] disabled:cursor-not-allowed disabled:opacity-45"
                         >
                           {state.stock >= maxStock
                             ? lang === 'en'
@@ -650,7 +715,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
           )}
 
           {activeTab === 'upgrades' && (
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 sm:gap-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 sm:gap-1.5 lg:grid-cols-4">
               {UPGRADES_CATALOG.slice(pageStart, pageStart + ITEMS_PER_PAGE).map((u) => {
                 const uText = getUpgradeText(u.id, lang);
                 const lv = snapshot.upgrades[u.id];
@@ -662,24 +727,24 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 return (
                   <div
                     key={u.id}
-                    className={`flex flex-col justify-between rounded-xl border p-2 shadow-2xs ${
+                    className={`flex flex-col justify-between rounded-lg border p-1.5 shadow-2xs ${
                       levelLocked
                         ? 'border-dashed border-[#c4b5fd]/70 bg-[#faf5ff]/85 opacity-95'
                         : 'border-[#ecc38b]/60 bg-[#fffaf1]'
                     }`}
                   >
                     <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="min-w-0 flex-1 text-xs leading-tight font-bold break-words text-[#361c10]">
+                      <div className="flex items-start justify-between gap-1.5">
+                        <span className="min-w-0 flex-1 text-[11px] leading-tight font-bold break-words text-[#361c10]">
                           {uText.name}
                         </span>
-                        <span className="font-mono-tabular shrink-0 text-[11px] font-bold text-[#0d9488]">
+                        <span className="font-mono-tabular shrink-0 text-[10px] font-bold text-[#0d9488]">
                           {levelLocked
                             ? `${lvShort}${u.requiredLevel}`
                             : `${lvShort} ${lv}/${u.maxLevel}`}
                         </span>
                       </div>
-                      <p className="mt-1 text-[11px] leading-snug text-[#6e4123]">
+                      <p className="mt-0.5 text-[10px] leading-snug text-[#6e4123]">
                         {uText.description}
                       </p>
                     </div>
@@ -688,7 +753,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                       type="button"
                       onClick={() => onBuyUpgrade(u.id)}
                       disabled={levelLocked || isMax || !canAfford}
-                      className={`mt-1.5 w-full cursor-pointer rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
+                      className={`mt-1 w-full cursor-pointer rounded-md px-2 py-0.5 text-[10.5px] font-bold transition-colors ${
                         isMax
                           ? 'cursor-default bg-[#d1fae5] text-[#065f46]'
                           : levelLocked
@@ -709,84 +774,84 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
           )}
 
           {activeTab === 'finances' && (
-            <div className="space-y-1.5">
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 [@media(max-height:540px)]:grid-cols-4">
-                <div className="rounded-xl border border-[#a7f3d0] bg-[#fffcf5] p-2.5 shadow-2xs">
-                  <div className="text-[11px] font-semibold text-[#0f766e]">{t.salesRevenue}</div>
-                  <div className="font-mono-tabular mt-0.5 text-base font-extrabold text-[#047857]">
+            <div className="space-y-1">
+              <div className="grid grid-cols-2 gap-1 sm:grid-cols-4 [@media(max-height:540px)]:grid-cols-4">
+                <div className="rounded-lg border border-[#a7f3d0] bg-[#fffcf5] p-1.5 shadow-2xs">
+                  <div className="text-[10px] font-semibold text-[#0f766e]">{t.salesRevenue}</div>
+                  <div className="font-mono-tabular mt-0.5 text-sm font-extrabold text-[#047857]">
                     +${snapshot.economy.totalRevenue.toFixed(2)}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-[#6e4123]">
+                  <div className="text-[10px] text-[#6e4123]">
                     {snapshot.economy.customersServed} {t.customersServed}
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-[#fecaca] bg-[#fffcf5] p-2.5 shadow-2xs">
-                  <div className="text-[11px] font-semibold text-[#9a3412]">{t.flourAndRent}</div>
-                  <div className="font-mono-tabular mt-0.5 text-base font-extrabold text-[#dc2626]">
+                <div className="rounded-lg border border-[#fecaca] bg-[#fffcf5] p-1.5 shadow-2xs">
+                  <div className="text-[10px] font-semibold text-[#9a3412]">{t.flourAndRent}</div>
+                  <div className="font-mono-tabular mt-0.5 text-sm font-extrabold text-[#dc2626]">
                     -${totalCosts.toFixed(2)}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-[#6e4123]">
+                  <div className="text-[10px] text-[#6e4123]">
                     {t.rentPerCycle}: ${operatingCostPerCycle.toFixed(1)} / {t.perCycle}
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-[#ecc38b]/65 bg-[#fffcf5] p-2.5 shadow-2xs">
-                  <div className="text-[11px] font-semibold text-[#7a4526]">{t.netProfit}</div>
+                <div className="rounded-lg border border-[#ecc38b]/65 bg-[#fffcf5] p-1.5 shadow-2xs">
+                  <div className="text-[10px] font-semibold text-[#7a4526]">{t.netProfit}</div>
                   <div
-                    className={`font-mono-tabular mt-0.5 text-base font-extrabold ${
+                    className={`font-mono-tabular mt-0.5 text-sm font-extrabold ${
                       netProfit >= 0 ? 'text-[#047857]' : 'text-[#dc2626]'
                     }`}
                   >
                     {netProfit >= 0 ? '+' : ''}${netProfit.toFixed(2)}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-[#6e4123]">
+                  <div className="text-[10px] text-[#6e4123]">
                     {t.upgradesSpent}: ${snapshot.economy.totalUpgradeSpend.toFixed(0)}
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-[#ecc38b]/65 bg-[#fffcf5] p-2.5 shadow-2xs">
-                  <div className="flex items-center gap-1 text-[11px] font-semibold text-[#7a4526]">
-                    <ShoppingBag strokeWidth={2} className="h-3.5 w-3.5 text-[#ee5a4f]" />
+                <div className="rounded-lg border border-[#ecc38b]/65 bg-[#fffcf5] p-1.5 shadow-2xs">
+                  <div className="flex items-center gap-1 text-[10px] font-semibold text-[#7a4526]">
+                    <ShoppingBag strokeWidth={2} className="h-3 w-3 text-[#ee5a4f]" />
                     <span>{t.prodAndSat}</span>
                   </div>
-                  <div className="font-mono-tabular mt-0.5 text-base font-extrabold text-[#361c10]">
+                  <div className="font-mono-tabular mt-0.5 text-sm font-extrabold text-[#361c10]">
                     {snapshot.economy.batchesBaked} {t.batches}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-[#6e4123]">
+                  <div className="text-[10px] text-[#6e4123]">
                     {t.lostCustomers}: {snapshot.economy.customersLost}
                   </div>
                 </div>
               </div>
 
               {/* Espacios para anuncios recompensados AdMob */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#f59e0b]/45 bg-[#fff8dc] px-3 py-2">
-                <span className="text-xs font-bold text-[#78350f]">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[#f59e0b]/45 bg-[#fff8dc] px-2 py-1">
+                <span className="text-[11px] font-bold text-[#78350f]">
                   {t.adBonusesTitle}
                 </span>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => onWatchAd('double_revenue')}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-3 py-1.5 text-xs font-bold text-white shadow-2xs transition-colors hover:from-[#1ed08c] hover:to-[#058c65]"
+                    className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-1 text-[10.5px] font-bold text-white shadow-2xs transition-colors hover:from-[#1ed08c] hover:to-[#058c65]"
                   >
-                    <Play strokeWidth={2} className="h-3.5 w-3.5" />
+                    <Play strokeWidth={2} className="h-3 w-3" />
                     <span>{t.adDoubleBtn}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onWatchAd('free_tickets')}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#ffe066] to-[#f4a623] px-3 py-1.5 text-xs font-extrabold text-[#471e07] shadow-2xs transition-colors hover:from-[#ffe985] hover:to-[#fbb434]"
+                    className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#ffe066] to-[#f4a623] px-2 py-1 text-[10.5px] font-extrabold text-[#471e07] shadow-2xs transition-colors hover:from-[#ffe985] hover:to-[#fbb434]"
                   >
-                    <Play strokeWidth={2} className="h-3.5 w-3.5" />
+                    <Play strokeWidth={2} className="h-3 w-3" />
                     <span>{t.adTicketsBtn}</span>
                   </button>
                   <button
                     type="button"
                     onClick={onOpenCoinShop}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#20c5b0] to-[#0d9488] px-3 py-1.5 text-xs font-bold text-white shadow-2xs transition-colors hover:from-[#2dd4bf] hover:to-[#0f766e]"
+                    className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#20c5b0] to-[#0d9488] px-2 py-1 text-[10.5px] font-bold text-white shadow-2xs transition-colors hover:from-[#2dd4bf] hover:to-[#0f766e]"
                   >
-                    <BakeryCoinIcon strokeWidth={2} className="h-3.5 w-3.5" />
+                    <BakeryCoinIcon strokeWidth={2} className="h-3 w-3" />
                     <span>{t.buyCoinsBtn}</span>
                   </button>
                 </div>
@@ -795,7 +860,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
           )}
 
           {activeTab === 'achievements' && (
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 sm:gap-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 sm:gap-1.5 lg:grid-cols-4">
               {snapshot.achievements.slice(pageStart, pageStart + ITEMS_PER_PAGE).map((ach) => {
                 const aText = getAchievementText(ach, lang);
                 const pct = Math.min(
@@ -807,7 +872,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 return (
                   <div
                     key={ach.id}
-                    className={`flex flex-col justify-between rounded-xl border p-2 shadow-2xs ${
+                    className={`flex flex-col justify-between rounded-lg border p-1.5 shadow-2xs ${
                       ach.claimed
                         ? 'border-[#10b981]/35 bg-[#ecfdf5]'
                         : readyToClaim
@@ -816,19 +881,19 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     }`}
                   >
                     <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="min-w-0 flex-1 text-xs leading-tight font-bold break-words text-[#361c10]">
+                      <div className="flex items-start justify-between gap-1.5">
+                        <span className="min-w-0 flex-1 text-[11px] leading-tight font-bold break-words text-[#361c10]">
                           {aText.title}
                         </span>
-                        <span className="font-mono-tabular shrink-0 text-[11px] font-bold text-[#6e4123]">
+                        <span className="font-mono-tabular shrink-0 text-[10px] font-bold text-[#6e4123]">
                           {ach.progress}/{ach.target}
                         </span>
                       </div>
-                      <p className="mt-0.5 text-[11px] leading-snug text-[#784625]">
+                      <p className="mt-0.5 text-[10px] leading-snug text-[#784625]">
                         {aText.description}
                       </p>
 
-                      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#efe2f8]">
+                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#efe2f8]">
                         <div
                           className={`h-full rounded-full transition-all duration-200 ${
                             ach.claimed
@@ -842,8 +907,8 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                       </div>
                     </div>
 
-                    <div className="mt-2 flex items-center justify-between gap-2">
-                      <div className="font-mono-tabular flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                    <div className="mt-1.5 flex items-center justify-between gap-1.5">
+                      <div className="font-mono-tabular flex flex-wrap items-center gap-1 text-[9.5px] font-bold">
                         {ach.rewardMoney > 0 && (
                           <span className="text-[#047857]">+${ach.rewardMoney}</span>
                         )}
@@ -859,8 +924,8 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                       </div>
 
                       {ach.claimed ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-[#d1fae5] px-2 py-0.5 text-[11px] font-bold text-[#065f46]">
-                          <Check className="h-3 w-3" />
+                        <span className="inline-flex items-center gap-0.5 rounded bg-[#d1fae5] px-1.5 py-0.5 text-[10px] font-bold text-[#065f46]">
+                          <Check className="h-2.5 w-2.5" />
                           <span>{c.completed}</span>
                         </span>
                       ) : (
@@ -868,7 +933,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                           type="button"
                           disabled={!readyToClaim}
                           onClick={() => onClaimAchievement(ach.id)}
-                          className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                          className={`cursor-pointer rounded-md px-2 py-0.5 text-[10px] font-bold transition-colors whitespace-nowrap ${
                             readyToClaim
                               ? 'bg-gradient-to-b from-[#16be7e] to-[#047857] text-white shadow-2xs hover:from-[#1ed08c] hover:to-[#058c65]'
                               : 'cursor-not-allowed bg-[#f3e6d3] text-[#9a785c]'
@@ -918,20 +983,20 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
               },
             ];
             return (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5">
               {/* CONTRATACIÓN INMEDIATA DESDE NIVEL 1 + MEJORAS INDIVIDUALES (TAMBIÉN TOCABLES EN 3D) */}
-              <div className="rounded-xl border border-[#f59e0b]/60 bg-[#fff9eb] p-2 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-lg border border-[#f59e0b]/60 bg-[#fff9eb] p-1.5 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <span className="font-extrabold text-[#4e2612]">
                     {lang === 'es'
-                      ? 'Equipo Principal (Disponible desde Nivel 1 · Tócales en el mapa 3D)'
-                      : 'Core Staff (Hire from Level 1 · Tap directly in the 3D bakery)'}
+                      ? 'Equipo Principal (Desde Nivel 1 · Tócales en el mapa 3D)'
+                      : 'Core Staff (From Level 1 · Tap in 3D bakery)'}
                   </span>
-                  <span className="rounded bg-[#fef3c7] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#92400e]">
+                  <span className="rounded bg-[#fef3c7] px-1.5 py-0.25 text-[9px] font-extrabold text-[#92400e]">
                     {lang === 'es' ? 'Progresión Nv. 1–10' : 'Lv. 1–10 Upgrades'}
                   </span>
                 </div>
-                <div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="mt-1 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   {principalCards.map((card) => {
                     const prof = snapshot.principalBakers[card.id];
                     const isBakerCard = card.id === 'master_baker';
@@ -985,37 +1050,68 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     return (
                       <div
                         key={card.id}
-                        className={`rounded-lg border p-2 ${
+                        className={`rounded-md border p-1.5 ${
                           card.hired
                             ? 'border-[#10b981]/55 bg-[#fffcf5]'
                             : 'border-[#e6be82]/70 bg-[#fff8eb]'
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-1.5">
+                        <div className="flex items-start justify-between gap-1">
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 font-extrabold text-[#361c10]">
+                            <div className="flex items-center gap-1 font-extrabold text-[#361c10]">
                               {isBakerCard ? (
-                                <ChefToqueIcon strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
+                                <ChefToqueIcon strokeWidth={2} className="h-3 w-3 shrink-0 text-[#d97706]" />
                               ) : (
-                                <CashierBellIcon strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#0d9488]" />
+                                <CashierBellIcon strokeWidth={2} className="h-3 w-3 shrink-0 text-[#0d9488]" />
                               )}
                               <span>{lang === 'es' ? card.nameEs : card.nameEn}</span>
                             </div>
-                            <p className="text-[10px] text-[#784625]">
+                            <p className="text-[9.5px] text-[#784625]">
                               {lang === 'es' ? card.roleEs : card.roleEn}
                             </p>
                           </div>
                           {card.hired ? (
-                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#dcfce7] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#15803d]">
-                              <Check strokeWidth={2.25} className="h-3 w-3 shrink-0" />
-                              <span>{lang === 'es' ? 'En 3D' : 'Live 3D'}</span>
-                            </span>
+                            <div className="flex shrink-0 flex-col items-end gap-0.5">
+                              <span className="inline-flex items-center gap-0.5 rounded bg-[#dcfce7] px-1 py-0.25 text-[9px] font-extrabold text-[#15803d]">
+                                <Check strokeWidth={2.25} className="h-2.5 w-2.5 shrink-0" />
+                                <span>
+                                  {lang === 'es'
+                                    ? `Nv.${prof.speedLevel + prof.carryLevel + prof.charismaLevel}/30`
+                                    : `Lv.${prof.speedLevel + prof.carryLevel + prof.charismaLevel}/30`}
+                                </span>
+                              </span>
+                              <span className="rounded bg-[#e0f2fe] px-1 py-0.2 text-[8.5px] font-extrabold text-[#0369a1]">
+                                {isBakerCard
+                                  ? snapshot.staffVisualState.bakerTask === 'baking'
+                                    ? lang === 'es'
+                                      ? 'Horneando'
+                                      : 'Baking'
+                                    : snapshot.staffVisualState.bakerTask === 'restocking'
+                                      ? lang === 'es'
+                                        ? 'Abasteciendo'
+                                        : 'Restocking'
+                                      : lang === 'es'
+                                        ? 'En pausa'
+                                        : 'Idle'
+                                  : snapshot.staffVisualState.cashierTask === 'counter'
+                                    ? lang === 'es'
+                                      ? 'Cobrando'
+                                      : 'Checkout'
+                                    : snapshot.staffVisualState.cashierTask === 'delivering'
+                                      ? lang === 'es'
+                                        ? 'En mesa'
+                                        : 'At table'
+                                      : lang === 'es'
+                                        ? 'En espera'
+                                        : 'Standby'}
+                              </span>
+                            </div>
                           ) : (
                             <button
                               type="button"
                               disabled={snapshot.money < card.hireCost}
                               onClick={() => onHireStaff(card.hireRole)}
-                              className="min-h-[36px] shrink-0 cursor-pointer rounded-lg bg-gradient-to-b from-[#10b981] to-[#047857] px-2.5 py-1 text-[10.5px] font-extrabold text-white shadow-xs hover:from-[#059669] hover:to-[#065f46] disabled:cursor-not-allowed disabled:opacity-45"
+                              className="min-h-[28px] shrink-0 cursor-pointer rounded-md bg-gradient-to-b from-[#10b981] to-[#047857] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-xs hover:from-[#059669] hover:to-[#065f46] disabled:cursor-not-allowed disabled:opacity-45"
                             >
                               {lang === 'es'
                                 ? `Contratar ($${card.hireCost})`
@@ -1026,7 +1122,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
 
                         {card.hired ? (
                           <>
-                            <div className="mt-1.5 grid grid-cols-3 gap-1">
+                            <div className="mt-1 grid grid-cols-3 gap-1">
                               {skills.map((sk) => {
                                 const lv = prof[sk.key];
                                 const cost = getPrincipalSkillUpgradeCost(lv);
@@ -1038,24 +1134,24 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                                     type="button"
                                     disabled={maxed || !canBuy || !onUpgradePrincipalBaker}
                                     onClick={() => onUpgradePrincipalBaker?.(card.id, sk.key)}
-                                    className="flex min-h-[38px] cursor-pointer flex-col items-center justify-center rounded-lg border border-[#e4b674] bg-[#fff4dd] px-1 py-1 text-center transition-colors hover:bg-[#ffe8bd] disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="flex min-h-[30px] cursor-pointer flex-col items-center justify-center rounded-md border border-[#e4b674] bg-[#fff4dd] px-1 py-0.5 text-center transition-colors hover:bg-[#ffe8bd] disabled:cursor-not-allowed disabled:opacity-50"
                                   >
-                                    <span className="text-[9.5px] font-extrabold text-[#5a2813]">
+                                    <span className="text-[9px] font-extrabold text-[#5a2813]">
                                       {lang === 'es' ? sk.labelEs : sk.labelEn}
                                     </span>
-                                    <span className="font-mono-tabular text-[9px] font-bold text-[#0f766e]">
+                                    <span className="font-mono-tabular text-[8.5px] font-bold text-[#0f766e]">
                                       Nv.{lv} · {sk.statStr}
                                     </span>
-                                    <span className="font-mono-tabular text-[9.5px] font-black text-[#047857]">
+                                    <span className="font-mono-tabular text-[9px] font-black text-[#047857]">
                                       {maxed ? (lang === 'es' ? 'MÁX' : 'MAX') : `$${cost}`}
                                     </span>
                                   </button>
                                 );
                               })}
                             </div>
-                            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1">
-                              <div className="flex flex-wrap items-center gap-1">
-                                <span className="text-[9.5px] font-bold text-[#784625]">
+                            <div className="mt-1 flex flex-wrap items-center justify-between gap-1">
+                              <div className="flex flex-wrap items-center gap-0.5">
+                                <span className="text-[9px] font-bold text-[#784625]">
                                   {lang === 'es' ? 'Uniforme:' : 'Uniform:'}
                                 </span>
                                 {BAKER_UNIFORM_STYLES.map((st) => {
@@ -1066,14 +1162,14 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                                       type="button"
                                       onClick={() => onSetPrincipalBakerUniform?.(card.id, st.id)}
                                       title={lang === 'es' ? st.nameEs : st.nameEn}
-                                      className={`flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[9.5px] font-bold transition-colors ${
+                                      className={`flex cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 text-[9px] font-bold transition-colors ${
                                         active
                                           ? 'bg-[#5a2813] text-[#ffd24c]'
                                           : 'bg-[#fff2dc] text-[#5a2813] hover:bg-[#ffe4b5]'
                                       }`}
                                     >
                                       <span
-                                        className="h-2.5 w-2.5 rounded-full border border-black/25"
+                                        className="h-2 w-2 rounded-full border border-black/25"
                                         style={{ backgroundColor: st.swatchHex }}
                                       />
                                     </button>
@@ -1084,22 +1180,22 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => onInspectEmployee(card.id)}
-                                  className="cursor-pointer rounded-md border border-[#d97706]/50 bg-[#fef3c7] px-2 py-0.5 text-[9.5px] font-extrabold text-[#92400e] hover:bg-[#fde68a]"
+                                  className="cursor-pointer rounded border border-[#d97706]/50 bg-[#fef3c7] px-1.5 py-0.25 text-[9px] font-extrabold text-[#92400e] hover:bg-[#fde68a]"
                                 >
-                                  {lang === 'es' ? 'Abrir ficha 3D' : 'Open 3D card'}
+                                  {lang === 'es' ? 'Ficha 3D' : '3D card'}
                                 </button>
                               )}
                             </div>
                           </>
                         ) : (
-                          <div className="mt-1.5 rounded-md border border-dashed border-[#e4b674]/70 bg-[#fffcf5] px-2 py-1 text-[10px] font-semibold text-[#784625]">
+                          <div className="mt-1 rounded border border-dashed border-[#e4b674]/70 bg-[#fffcf5] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#784625]">
                             {card.id === 'master_cashier'
                               ? lang === 'es'
-                                ? 'Actualmente cobras manualmente en caja. Contrátalo para automatizar el cobro.'
-                                : 'Currently manual register checkout. Hire to automate checkout.'
+                                ? 'Cobro manual en caja. Contrátalo para automatizar.'
+                                : 'Manual checkout. Hire to automate.'
                               : lang === 'es'
-                                ? 'Actualmente horneas manualmente. Contrátalo para automatizar los hornos.'
-                                : 'Currently manual baking. Hire to automate ovens.'}
+                                ? 'Horneado manual. Contrátalo para automatizar.'
+                                : 'Manual baking. Hire to automate.'}
                           </div>
                         )}
                       </div>
@@ -1109,28 +1205,28 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
               </div>
 
               {staffSecurityLocked && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-[#7c3aed]/55 bg-[#faf5ff] px-3 py-2 text-xs text-[#5b21b6]">
-                  <div className="flex items-center gap-1.5 font-extrabold">
-                    <Lock className="h-3.5 w-3.5 shrink-0 text-[#7c3aed]" />
+                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-dashed border-[#7c3aed]/55 bg-[#faf5ff] px-2 py-1 text-[10.5px] text-[#5b21b6]">
+                  <div className="flex items-center gap-1 font-extrabold">
+                    <Lock className="h-3 w-3 shrink-0 text-[#7c3aed]" />
                     <span>
                       {lang === 'es'
                         ? `El Velador Nocturno y la Seguridad Antirrobo se desbloquean en Nivel ${STAFF_SECURITY_UNLOCK_LEVEL}`
                         : `Night Guard & Anti-Theft Security unlock at Level ${STAFF_SECURITY_UNLOCK_LEVEL}`}
                     </span>
                   </div>
-                  <span className="font-mono-tabular rounded-md bg-[#ede9fe] px-2 py-0.5 text-[10.5px] font-extrabold text-[#6d28d9]">
+                  <span className="font-mono-tabular rounded bg-[#ede9fe] px-1.5 py-0.25 text-[9.5px] font-extrabold text-[#6d28d9]">
                     {t.currentLevel}: {snapshot.level}/{STAFF_SECURITY_UNLOCK_LEVEL}
                   </span>
                 </div>
               )}
 
-              <div className={`rounded-xl border border-[#e0a863]/55 bg-[#fff8eb] p-2 text-xs ${staffSecurityLocked ? 'opacity-75' : ''}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className={`rounded-lg border border-[#e0a863]/55 bg-[#fff8eb] p-1.5 text-[11px] ${staffSecurityLocked ? 'opacity-75' : ''}`}>
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <div>
                     <div className="font-extrabold text-[#4e2612]">
                       {lang === 'es' ? 'Velador Nocturno y Nómina' : 'Night Guard & Payroll'}
                     </div>
-                    <p className="mt-0.5 text-[10px] leading-snug text-[#784625]">
+                    <p className="text-[9.5px] leading-snug text-[#784625]">
                       {lang === 'es'
                         ? 'A partir del Nivel 3 patrulla la puerta (21:00–05:00) y detiene ladrones.'
                         : 'Unlocked at Level 3: patrols the entrance (21:00–05:00) & stops thieves.'}
@@ -1140,18 +1236,18 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     type="button"
                     disabled={staffSecurityLocked || snapshot.money < 200}
                     onClick={() => onHireStaff('guard')}
-                    className="flex min-h-[36px] cursor-pointer flex-col items-start rounded-lg bg-gradient-to-b from-[#334155] to-[#0f172a] px-2.5 py-1.5 text-left text-white shadow-xs hover:from-[#475569] hover:to-[#1e293b] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="flex min-h-[28px] cursor-pointer items-center rounded-md bg-gradient-to-b from-[#334155] to-[#0f172a] px-2 py-1 text-left text-white shadow-xs hover:from-[#475569] hover:to-[#1e293b] disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    <span className="text-[11px] font-extrabold">
+                    <span className="text-[10px] font-extrabold">
                       {staffSecurityLocked ? `Nv.${STAFF_SECURITY_UNLOCK_LEVEL} · ` : '+ '}
-                      {lang === 'es' ? 'Velador Nocturno ($200)' : 'Night Guard ($200)'}
+                      {lang === 'es' ? 'Velador ($200)' : 'Guard ($200)'}
                     </span>
                   </button>
                 </div>
               </div>
 
               {/* Hired Staff List */}
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
                 {snapshot.hiredStaff.map((staff) => {
                   const roleTag =
                     staff.role === 'baker'
@@ -1170,18 +1266,18 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                             ? 'Operario'
                             : 'Operator';
                   return (
-                    <div key={staff.id} className="flex items-center justify-between rounded-xl border border-[#dfb580]/50 bg-white p-2 shadow-2xs">
-                      <div className="min-w-0 pr-1.5">
+                    <div key={staff.id} className="flex items-center justify-between rounded-lg border border-[#dfb580]/50 bg-white p-1.5 shadow-2xs">
+                      <div className="min-w-0 pr-1">
                         <div className="flex flex-wrap items-center gap-1">
-                          <span className="text-xs font-extrabold text-[#361c10]">{staff.name}</span>
-                          <span className="rounded bg-[#fef3c7] px-1.5 py-0.2 text-[9px] font-bold text-[#92400e]">
+                          <span className="text-[11px] font-extrabold text-[#361c10]">{staff.name}</span>
+                          <span className="rounded bg-[#fef3c7] px-1 py-0.2 text-[8.5px] font-bold text-[#92400e]">
                             {roleTag}
                           </span>
                         </div>
-                        <div className="text-[10px] font-semibold text-[#784625]">
+                        <div className="text-[9.5px] font-semibold text-[#784625]">
                           {lang === 'es' ? `Nv. ${staff.level}` : `Lv. ${staff.level}`} · {staff.traitName} (+{staff.bonusPercent}%)
                         </div>
-                        <div className="text-[9.5px] text-[#9a785c]">
+                        <div className="text-[9px] text-[#9a785c]">
                           {lang === 'es' ? `Sueldo: $${staff.upkeepCost}/ciclo` : `Wage: $${staff.upkeepCost}/cycle`}
                         </div>
                       </div>
@@ -1190,14 +1286,14 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                           type="button"
                           disabled={staff.role === 'guard' && staffSecurityLocked}
                           onClick={() => onTrainStaff(staff.id)}
-                          className="cursor-pointer rounded-md bg-[#e0f2fe] px-2 py-1 text-[10px] font-bold text-[#0369a1] hover:bg-[#bae6fd] disabled:cursor-not-allowed disabled:opacity-45"
+                          className="cursor-pointer rounded bg-[#e0f2fe] px-1.5 py-0.5 text-[9.5px] font-bold text-[#0369a1] hover:bg-[#bae6fd] disabled:cursor-not-allowed disabled:opacity-45"
                         >
                           {t.train} (${Math.round(staff.hiredCost * 0.65 * staff.level)})
                         </button>
                         <button
                           type="button"
                           onClick={() => onFireStaff(staff.id)}
-                          className="cursor-pointer rounded-md bg-[#fee2e2] px-2 py-1 text-[10px] font-bold text-[#b91c1c] hover:bg-[#fecaca]"
+                          className="cursor-pointer rounded bg-[#fee2e2] px-1.5 py-0.5 text-[9.5px] font-bold text-[#b91c1c] hover:bg-[#fecaca]"
                         >
                           {t.fire}
                         </button>
@@ -1206,29 +1302,63 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   );
                 })}
                 {snapshot.hiredStaff.length === 0 && (
-                  <div className="py-2 text-center text-xs font-semibold text-[#9a785c] sm:col-span-2">
+                  <div className="py-1.5 text-center text-[10.5px] font-semibold text-[#9a785c] sm:col-span-2">
                     {lang === 'es'
-                      ? 'Sin personal contratado aún. Empieza contratando al Cajero ($120) o al Panadero de Hornos ($240) arriba.'
+                      ? 'Sin personal contratado aún. Empieza contratando al Cajero ($120) o al Panadero ($240) arriba.'
                       : 'No staff hired yet. Hire your Cashier ($120) or Oven Baker ($240) above to begin automating.'}
                   </div>
                 )}
               </div>
 
               {/* Security Upgrades */}
-              <div className={`mt-1 rounded-xl border border-[#e0a863]/55 bg-[#fff8eb] p-2 text-xs ${staffSecurityLocked ? 'opacity-75' : ''}`}>
-                <div className="font-extrabold text-[#4e2612]">{t.securityTitle}</div>
-                <div className="text-[10px] text-[#784625]">{t.securityDesc}</div>
-                <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <div className={`mt-0.5 rounded-lg border border-[#e0a863]/55 bg-[#fff8eb] p-1.5 text-[11px] ${staffSecurityLocked ? 'opacity-75' : ''}`}>
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <div className="flex items-center gap-1 font-extrabold text-[#4e2612]">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#0284c7]" />
+                    <span>{t.securityTitle}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1 text-[9px] font-extrabold">
+                    <span className="font-mono-tabular rounded bg-[#e0f2fe] px-1.5 py-0.25 text-[#0369a1]">
+                      {lang === 'es'
+                        ? `Noches seguras: ${snapshot.nightsSecured}`
+                        : `Safe nights: ${snapshot.nightsSecured}`}
+                    </span>
+                    <span className="font-mono-tabular rounded bg-[#dcfce7] px-1.5 py-0.25 text-[#15803d]">
+                      {lang === 'es'
+                        ? `Detenidos: ${snapshot.thievesFoiled}`
+                        : `Foiled: ${snapshot.thievesFoiled}`}
+                    </span>
+                    {snapshot.hasGuardStaff && (
+                      <span
+                        className={`rounded px-1.5 py-0.25 ${
+                          snapshot.staffVisualState.guardOnDuty
+                            ? 'bg-[#fef3c7] text-[#b45309]'
+                            : 'bg-[#f1f5f9] text-[#475569]'
+                        }`}
+                      >
+                        {snapshot.staffVisualState.guardOnDuty
+                          ? lang === 'es'
+                            ? 'Velador activo'
+                            : 'Guard on duty'
+                          : lang === 'es'
+                            ? 'Turno 21:00–05:00'
+                            : 'Shift 21:00–05:00'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-0.5 text-[9.5px] text-[#784625]">{t.securityDesc}</div>
+                <div className="mt-1.5 grid grid-cols-1 gap-1 sm:grid-cols-2">
                   {(['alarm', 'cameras', 'reinforced_locks', 'guard'] as SecurityUpgradeId[]).map((secId) => {
                     const lv = snapshot.securityUpgrades[secId] ?? 0;
                     const baseCost = secId === 'alarm' ? 140 : secId === 'cameras' ? 220 : secId === 'reinforced_locks' ? 310 : 450;
                     const cost = lv < 3 ? Math.round(baseCost * (lv + 1)) : 0;
                     const name = secId === 'alarm' ? t.alarm : secId === 'cameras' ? t.cameras : secId === 'reinforced_locks' ? t.locks : t.guard;
                     return (
-                      <div key={secId} className="flex items-center justify-between rounded-xl border border-[#dfb580]/50 bg-white p-2 shadow-2xs">
+                      <div key={secId} className="flex items-center justify-between rounded-lg border border-[#dfb580]/50 bg-white p-1.5 shadow-2xs">
                         <div>
-                          <div className="text-xs font-extrabold text-[#361c10]">{name}</div>
-                          <div className="text-[10px] font-semibold text-[#784625]">
+                          <div className="text-[11px] font-extrabold text-[#361c10]">{name}</div>
+                          <div className="text-[9.5px] font-semibold text-[#784625]">
                             {lang === 'es' ? `Nivel ${lv}/3` : `Level ${lv}/3`}
                           </div>
                         </div>
@@ -1237,14 +1367,14 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                             type="button"
                             disabled={staffSecurityLocked || snapshot.money < cost}
                             onClick={() => onBuySecurityUpgrade(secId)}
-                            className="cursor-pointer rounded-lg bg-gradient-to-b from-[#10b981] to-[#047857] px-2.5 py-1 text-xs font-bold text-white shadow-2xs hover:from-[#059669] hover:to-[#065f46] disabled:cursor-not-allowed disabled:opacity-45"
+                            className="cursor-pointer rounded-md bg-gradient-to-b from-[#10b981] to-[#047857] px-2 py-0.5 text-[10.5px] font-bold text-white shadow-2xs hover:from-[#059669] hover:to-[#065f46] disabled:cursor-not-allowed disabled:opacity-45"
                           >
                             {staffSecurityLocked
                               ? `${lang === 'es' ? 'Nv.' : 'Lv.'} ${STAFF_SECURITY_UNLOCK_LEVEL}`
                               : `${lang === 'es' ? 'Mejorar' : 'Upgrade'} ($${cost})`}
                           </button>
                         ) : (
-                          <span className="rounded bg-[#d1fae5] px-2 py-1 text-xs font-bold text-[#065f46]">
+                          <span className="rounded bg-[#d1fae5] px-1.5 py-0.5 text-[10.5px] font-bold text-[#065f46]">
                             {lang === 'es' ? 'Máx' : 'Max'}
                           </span>
                         )}
@@ -1258,14 +1388,14 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
           })()}
 
           {activeTab === 'recipes' && (
-            <div className="flex flex-col gap-2 p-2">
-              <div className="flex items-center justify-between border-b border-[#dfb580]/40 pb-1.5">
+            <div className="flex flex-col gap-1.5 p-1">
+              <div className="flex items-center justify-between border-b border-[#dfb580]/40 pb-1">
                 <div>
-                  <h4 className="text-xs font-extrabold text-[#4a2010]">{t.recipesTitle}</h4>
-                  <p className="text-[10px] text-[#784625]">{t.recipesSubtitle}</p>
+                  <h4 className="text-[11px] font-extrabold text-[#4a2010]">{t.recipesTitle}</h4>
+                  <p className="text-[9.5px] text-[#784625]">{t.recipesSubtitle}</p>
                 </div>
               </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 md:grid-cols-3">
                 {SPECIALTY_PRODUCT_IDS.map((pid) => {
                   const cfg = PRODUCTS_CATALOG[pid];
                   const pState = snapshot.products[pid];
@@ -1287,7 +1417,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   return (
                     <div
                       key={pid}
-                      className={`flex flex-col justify-between rounded-xl border p-2.5 shadow-2xs transition-all ${
+                      className={`flex flex-col justify-between rounded-lg border p-1.5 shadow-2xs transition-all ${
                         isResearched
                           ? 'border-[#10b981]/50 bg-gradient-to-b from-[#f0fdf4] to-white'
                           : levelLocked || !hasReqMachine
@@ -1296,13 +1426,13 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                       }`}
                     >
                       <div>
-                        <div className="flex items-start justify-between gap-1.5">
-                          <span className="min-w-0 flex-1 text-xs leading-tight font-extrabold break-words text-[#361c10]">
+                        <div className="flex items-start justify-between gap-1">
+                          <span className="min-w-0 flex-1 text-[11px] leading-tight font-extrabold break-words text-[#361c10]">
                             {pText.name}
                           </span>
-                          <div className="flex shrink-0 items-center gap-1">
+                          <div className="flex shrink-0 items-center gap-0.5">
                             <span
-                              className={`font-mono-tabular rounded-md px-1.5 py-0.5 text-[9px] font-extrabold whitespace-nowrap ${
+                              className={`font-mono-tabular rounded px-1 py-0.25 text-[8.5px] font-extrabold whitespace-nowrap ${
                                 levelLocked
                                   ? 'bg-[#ede9fe] text-[#6d28d9]'
                                   : 'bg-[#dcfce7] text-[#15803d]'
@@ -1311,7 +1441,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                               {lang === 'es' ? `Nv.${reqLevel}` : `Lv.${reqLevel}`}
                             </span>
                             <span
-                              className={`rounded-md px-1.5 py-0.5 text-[9px] font-extrabold whitespace-nowrap ${
+                              className={`rounded px-1 py-0.25 text-[8.5px] font-extrabold whitespace-nowrap ${
                                 cfg.isBeverage
                                   ? 'bg-[#e0f2fe] text-[#0369a1]'
                                   : 'bg-[#fef3c7] text-[#92400e]'
@@ -1321,7 +1451,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                             </span>
                           </div>
                         </div>
-                        <div className="mt-1 flex items-center justify-between text-[11px] text-[#5c3116]">
+                        <div className="mt-0.5 flex items-center justify-between text-[10px] text-[#5c3116]">
                           <span>
                             {lang === 'es' ? 'Precio' : 'Price'}: $
                             {pState?.price ? pState.price.toFixed(2) : cfg.fairPrice.toFixed(2)}
@@ -1332,7 +1462,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         </div>
                         {reqMachineName && (
                           <div
-                            className={`mt-1 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9.5px] font-bold ${
+                            className={`mt-0.5 inline-flex items-center gap-0.5 rounded border px-1 py-0.25 text-[9px] font-bold ${
                               hasReqMachine
                                 ? 'border-[#10b981]/35 bg-[#ecfdf5] text-[#047857]'
                                 : 'border-[#d97706]/40 bg-[#fffbeb] text-[#92400e]'
@@ -1354,20 +1484,20 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         )}
                       </div>
 
-                      <div className="mt-2.5 pt-1.5 border-t border-[#dfb580]/30">
+                      <div className="mt-1.5 border-t border-[#dfb580]/30 pt-1">
                         {isResearched ? (
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between text-[10px] font-extrabold text-[#047857]">
+                          <div className="space-y-0.5">
+                            <div className="flex items-center justify-between text-[9.5px] font-extrabold text-[#047857]">
                               <span>{t.masteryLevel} {mLevel}/5</span>
-                              <span className="text-[#059669] font-mono-tabular">{mXp}/{mNext} XP</span>
+                              <span className="font-mono-tabular text-[#059669]">{mXp}/{mNext} XP</span>
                             </div>
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#d1fae5]">
+                            <div className="h-1 w-full overflow-hidden rounded-full bg-[#d1fae5]">
                               <div
                                 className="h-full bg-gradient-to-r from-[#10b981] to-[#047857] transition-all duration-300"
                                 style={{ width: `${xpPct}%` }}
                               />
                             </div>
-                            <div className="text-[9px] font-semibold text-[#065f46]">
+                            <div className="text-[8.5px] font-semibold text-[#065f46]">
                               {t.masteryBonus} (+{(mLevel - 1) * 3}%)
                             </div>
                           </div>
@@ -1376,7 +1506,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                             type="button"
                             onClick={() => onResearchRecipe(pid)}
                             disabled={!canResearch}
-                            className={`flex w-full cursor-pointer items-center justify-center gap-1 rounded-lg py-1 text-xs font-bold shadow-xs transition-colors disabled:cursor-not-allowed ${
+                            className={`flex w-full cursor-pointer items-center justify-center gap-1 rounded-md py-0.5 text-[10.5px] font-bold shadow-xs transition-colors disabled:cursor-not-allowed ${
                               levelLocked || !hasReqMachine
                                 ? 'bg-[#ede9fe] text-[#6d28d9]'
                                 : 'bg-gradient-to-b from-[#f59e0b] to-[#d97706] text-white hover:from-[#fbbf24] hover:to-[#b45309] disabled:opacity-45'
@@ -1384,21 +1514,21 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                           >
                             {levelLocked ? (
                               <>
-                                <Lock strokeWidth={2} className="h-3.5 w-3.5" />
+                                <Lock strokeWidth={2} className="h-3 w-3" />
                                 <span>
                                   {t.requiresLevel} {reqLevel}
                                 </span>
                               </>
                             ) : !hasReqMachine ? (
                               <>
-                                <Lock strokeWidth={2} className="h-3.5 w-3.5" />
+                                <Lock strokeWidth={2} className="h-3 w-3" />
                                 <span>
                                   {lang === 'es' ? 'Compra máquina en Tienda' : 'Buy machine in Shop'}
                                 </span>
                               </>
                             ) : (
                               <>
-                                <Sparkles strokeWidth={2} className="h-3.5 w-3.5" />
+                                <Sparkles strokeWidth={2} className="h-3 w-3" />
                                 <span>{t.researchBtn} (${cost})</span>
                               </>
                             )}
@@ -1413,20 +1543,20 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
           )}
 
           {(totalPages > 1 || noticeText || boostLabels.length > 0) && (
-            <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-[#ecc38b]/45 pt-1.5 text-[11px] font-semibold text-[#784625]">
+            <div className="mt-1 flex items-center justify-between gap-1.5 border-t border-[#ecc38b]/45 pt-1 text-[10px] font-semibold text-[#784625]">
               <span className="min-w-0 truncate">
                 {stationLabel ? `${stationLabel} · ` : ''}
                 {noticeText}
               </span>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5">
                 {activeTab === 'upgrades' && (
                   <button
                     type="button"
                     onClick={onOpenDesign}
-                    className="flex cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#20c5b0] to-[#0d9488] px-2.5 py-1 text-[11px] font-bold text-white shadow-2xs transition-colors hover:from-[#2dd4bf] hover:to-[#0f766e] whitespace-nowrap"
+                    className="flex cursor-pointer items-center gap-1 rounded-md bg-gradient-to-b from-[#20c5b0] to-[#0d9488] px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs transition-colors hover:from-[#2dd4bf] hover:to-[#0f766e] whitespace-nowrap"
                   >
-                    <Paintbrush strokeWidth={2} className="h-3.5 w-3.5" />
+                    <Paintbrush strokeWidth={2} className="h-3 w-3" />
                     <span>{t.designBtn}</span>
                   </button>
                 )}
@@ -1436,27 +1566,27 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   </span>
                 )}
                 {totalPages > 1 && (
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-0.5">
                     <button
                       type="button"
                       disabled={safePage === 0}
                       onClick={() => setPage((p) => Math.max(0, p - 1))}
-                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-[#dfb580] bg-[#fff4de] text-[#6b4228] hover:bg-[#ffebca] disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border border-[#dfb580] bg-[#fff4de] text-[#6b4228] hover:bg-[#ffebca] disabled:cursor-not-allowed disabled:opacity-40"
                       aria-label="Previous page"
                     >
-                      <ChevronLeft strokeWidth={2} className="h-3.5 w-3.5" />
+                      <ChevronLeft strokeWidth={2} className="h-3 w-3" />
                     </button>
-                    <span className="font-mono-tabular px-0.5 text-[10px] font-extrabold text-[#5a2813]">
+                    <span className="font-mono-tabular px-0.5 text-[9.5px] font-extrabold text-[#5a2813]">
                       {safePage + 1}/{totalPages}
                     </span>
                     <button
                       type="button"
                       disabled={safePage >= totalPages - 1}
                       onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-[#dfb580] bg-[#fff4de] text-[#6b4228] hover:bg-[#ffebca] disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border border-[#dfb580] bg-[#fff4de] text-[#6b4228] hover:bg-[#ffebca] disabled:cursor-not-allowed disabled:opacity-40"
                       aria-label="Next page"
                     >
-                      <ChevronRight strokeWidth={2} className="h-3.5 w-3.5" />
+                      <ChevronRight strokeWidth={2} className="h-3 w-3" />
                     </button>
                   </div>
                 )}

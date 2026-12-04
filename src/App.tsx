@@ -12,12 +12,14 @@ import {
   Bookmark,
   Check,
   ChefHat,
+  ChevronUp,
   Coins,
   Copy,
   Eye,
   Gift,
   Globe,
   Link2,
+  Minus,
   Move,
   Music,
   Package,
@@ -40,6 +42,7 @@ import {
 import { soundEngine } from './audio/soundEngine';
 import { voiceEngine } from './audio/voiceEngine';
 import { AdRewardModal } from './components/AdRewardModal';
+import { ArtisanStarIcon, CashierBellIcon } from './components/BakeryIcons';
 import { BakeryDesignModal } from './components/BakeryDesignModal';
 import { BakeryNamingModal } from './components/BakeryNamingModal';
 import { BottomBarHUD } from './components/BottomBarHUD';
@@ -124,6 +127,7 @@ import {
   MovableObjectId,
   OfflineEarningsReport,
   PatioSide,
+  PricingTier,
   ProductId,
   PRODUCTS_CATALOG,
   ShopItemId,
@@ -271,7 +275,17 @@ function AppContent() {
   const vipReviewTimerRef = useRef<number | null>(null);
   const [vipReviewVisible, setVipReviewVisible] = useState(false);
   const [activeVipReview, setActiveVipReview] = useState<VipReviewPayload | null>(null);
+  const [vipCardMode, setVipCardMode] = useState<'expanded' | 'minimized' | 'dismissed'>('expanded');
+  const lastVipCriticIdRef = useRef<string | null>(snapshot.activeVipCritic?.id ?? null);
   const [highlightedStation, setHighlightedStation] = useState<StationId | null>(null);
+
+  useEffect(() => {
+    const nextId = snapshot.activeVipCritic?.id ?? null;
+    if (nextId !== lastVipCriticIdRef.current) {
+      lastVipCriticIdRef.current = nextId;
+      setVipCardMode('expanded');
+    }
+  }, [snapshot.activeVipCritic?.id]);
 
   const [referralTick, setReferralTick] = useState(0);
   const [referralLinkCopied, setReferralLinkCopied] = useState(false);
@@ -755,6 +769,8 @@ function AppContent() {
     setRushHourCueVisible(false);
     setVipReviewVisible(false);
     setActiveVipReview(null);
+    lastVipCriticIdRef.current = null;
+    setVipCardMode('expanded');
     setActiveEndOfDaySummary(null);
     setDailyStreakStatus(saveService.getDailyStreakStatus(accountId));
     voiceEngine.stopSpeech();
@@ -855,6 +871,16 @@ function AppContent() {
     [persistNow, syncHud],
   );
 
+  const handleSetPricingTier = useCallback(
+    (pid: ProductId, tier: PricingTier) => {
+      simRef.current.setProductPricingTier(pid, tier);
+      soundEngine.playUiTap();
+      persistNow();
+      syncHud();
+    },
+    [persistNow, syncHud],
+  );
+
   const handleServeCounterCustomer = useCallback(
     (customerId?: string) => {
       if (simRef.current.serveCounterCustomer(customerId)) {
@@ -868,7 +894,7 @@ function AppContent() {
 
   const handleCatchThief = useCallback(() => {
     simRef.current.catchThief();
-    soundEngine.playCash();
+    soundEngine.playSecurityReward();
     persistNow();
     syncHud();
   }, [persistNow, syncHud]);
@@ -913,7 +939,7 @@ function AppContent() {
   const handleClaimPerfectBake = useCallback(() => {
     const res = simRef.current.claimPerfectBakeQte();
     if (res.claimed) {
-      soundEngine.playCash();
+      soundEngine.playPerfectBake();
       juiceRef.current?.triggerCelebration('victory');
       persistNow();
       syncHud();
@@ -1636,6 +1662,7 @@ function AppContent() {
   const handleClaimAchievement = useCallback(
     (achievementId: string) => {
       simRef.current.claimAchievement(achievementId);
+      soundEngine.playAchievementClaim();
       persistNow();
       syncHud();
     },
@@ -2624,6 +2651,7 @@ function AppContent() {
             onBuyFlour={handleBuyFlour}
             onStartBake={handleStartBake}
             onAdjustPrice={handleAdjustPrice}
+            onSetPricingTier={handleSetPricingTier}
             onBuyUpgrade={handleBuyUpgrade}
             onClaimAchievement={handleClaimAchievement}
             onWatchAd={handleOpenAd}
@@ -2633,6 +2661,7 @@ function AppContent() {
             operatingCostPerCycle={simRef.current.getOperatingCostPerCycle()}
             onHireStaff={(role) => {
               if (simRef.current.hireStaff(role)) {
+                soundEngine.playUpgrade();
                 persistNow();
                 syncHud();
                 triggerStoryScene('staff_team_briefing');
@@ -2642,6 +2671,7 @@ function AppContent() {
             }}
             onTrainStaff={(staffId) => {
               if (simRef.current.trainStaff(staffId)) {
+                soundEngine.playUpgrade();
                 persistNow();
               }
               syncHud();
@@ -2654,15 +2684,18 @@ function AppContent() {
             }}
             onBuySecurityUpgrade={(upgradeId) => {
               if (simRef.current.buySecurityUpgrade(upgradeId)) {
+                soundEngine.playUpgrade();
                 persistNow();
               }
               syncHud();
             }}
             onResearchRecipe={(pid) => {
-              simRef.current.researchRecipe(pid);
-              persistNow();
+              if (simRef.current.researchRecipe(pid)) {
+                soundEngine.playRecipeUnlock();
+                persistNow();
+                triggerStoryScene('first_recipe_research');
+              }
               syncHud();
-              triggerStoryScene('first_recipe_research');
             }}
             onUpgradePrincipalBaker={handleUpgradePrincipalBaker}
             onSetPrincipalBakerUniform={handleSetPrincipalBakerUniform}
@@ -2674,121 +2707,168 @@ function AppContent() {
             }}
           />
 
-          {/* Tarjeta flotante compacta de Crítico Gastronómico VIP (Combo + Cofre de Recompensa) */}
+          {/* Tarjeta flotante compacta, minimizable y cerrable de Crítico Gastronómico VIP + Cofre */}
           {phase === 'playing' &&
             !hasModalOpen &&
             !editMode &&
             !placementDraft &&
-            snapshot.activeVipCritic && (() => {
+            (snapshot.activeVipCritic || snapshot.pendingVipChest) && (() => {
               const vip = snapshot.activeVipCritic;
-              const pct = Math.max(
-                0,
-                Math.min(100, (vip.remainingSeconds / Math.max(1, vip.totalSeconds)) * 100),
-              );
-              const canServe = vip.items.every(
-                (it) => (snapshot.products[it.productId as ProductId]?.stock ?? 0) >= it.required,
-              );
+              const vipPct = vip
+                ? Math.max(
+                    0,
+                    Math.min(100, (vip.remainingSeconds / Math.max(1, vip.totalSeconds)) * 100),
+                  )
+                : 0;
+              const vipCanServe = vip
+                ? vip.items.every(
+                    (it) => (snapshot.products[it.productId as ProductId]?.stock ?? 0) >= it.required,
+                  )
+                : false;
+
               return (
-                <div className="pointer-events-auto fixed bottom-16 left-2 z-20 w-[236px] max-w-[82vw] overflow-hidden rounded-xl border-2 border-[#f59e0b] bg-[#fffcf2]/96 p-2 text-[#361c10] shadow-[0_8px_22px_rgba(62,28,12,0.28)]">
-                  <div className="flex items-center justify-between gap-1">
-                    <div className="flex min-w-0 items-center gap-1">
-                      <Star className="h-3.5 w-3.5 shrink-0 fill-[#fbbf24] text-[#d97706]" />
-                      <span className="truncate text-[11px] font-extrabold text-[#78350f]">
-                        {lang === 'en' ? vip.criticNameEn : vip.criticNameEs}
-                      </span>
-                    </div>
-                    <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1 py-0.5 text-[9.5px] font-extrabold text-[#b45309]">
-                      {Math.ceil(vip.remainingSeconds)}s
-                    </span>
-                  </div>
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {vip.items.map((it) => {
-                      const pid = it.productId as ProductId;
-                      const stock = snapshot.products[pid]?.stock ?? 0;
-                      const ok = stock >= it.required;
-                      const label = getProductText(pid, lang).shortName;
-                      return (
-                        <span
-                          key={pid}
-                          className={`rounded px-1.5 py-0.5 font-mono-tabular text-[10px] font-extrabold ${
-                            ok ? 'bg-[#dcfce7] text-[#15803d]' : 'bg-[#fee2e2] text-[#b91c1c]'
-                          }`}
-                        >
-                          {label}: {stock}/{it.required}
+                <div className="pointer-events-none fixed bottom-9 left-1.5 z-20 flex flex-col items-start gap-1">
+                  {snapshot.pendingVipChest && (
+                    <button
+                      type="button"
+                      onClick={handleClaimVipChest}
+                      className="pointer-events-auto flex min-h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#fde047] bg-gradient-to-r from-[#b45309] via-[#d97706] to-[#b45309] px-2 py-1 text-white shadow-md transition-transform hover:scale-102"
+                    >
+                      <Gift className="h-3.5 w-3.5 shrink-0 text-[#fef08a]" />
+                      <div className="text-left leading-tight">
+                        <div className="text-[10px] font-extrabold text-[#fffbeb]">
+                          {lang === 'en' ? 'Open VIP Chest!' : '¡Abrir Cofre VIP!'}
+                        </div>
+                        <div className="font-mono-tabular text-[9px] font-bold text-[#fef08a]">
+                          +${snapshot.pendingVipChest.money.toFixed(0)} · +
+                          {snapshot.pendingVipChest.xp} XP · +
+                          {snapshot.pendingVipChest.reputationBoost.toFixed(2)}★
+                        </div>
+                      </div>
+                    </button>
+                  )}
+
+                  {vip && vipCardMode === 'expanded' && (
+                    <div className="pointer-events-auto w-[192px] max-w-[78vw] overflow-hidden rounded-lg border border-[#f59e0b] bg-[#fffcf2]/96 p-1.5 text-[#361c10] shadow-[0_6px_16px_rgba(62,28,12,0.24)]">
+                      <div className="flex items-center justify-between gap-1">
+                        <div className="flex min-w-0 items-center gap-1">
+                          <ArtisanStarIcon filled className="h-3 w-3 shrink-0 text-[#d97706]" />
+                          <span className="truncate text-[10px] font-extrabold text-[#78350f]">
+                            {lang === 'en' ? vip.criticNameEn : vip.criticNameEs}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <span className="font-mono-tabular rounded bg-[#fef3c7] px-1 py-[1px] text-[9px] font-extrabold text-[#b45309]">
+                            {Math.ceil(vip.remainingSeconds)}s
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setVipCardMode('minimized')}
+                            className="flex h-4 w-4 cursor-pointer items-center justify-center rounded bg-[#fef3c7]/80 text-[#78350f] transition-colors hover:bg-[#fde68a]"
+                            title={lang === 'en' ? 'Minimize VIP card' : 'Minimizar tarjeta VIP'}
+                            aria-label={lang === 'en' ? 'Minimize VIP card' : 'Minimizar tarjeta VIP'}
+                          >
+                            <Minus strokeWidth={2.5} className="h-2.5 w-2.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setVipCardMode('dismissed')}
+                            className="flex h-4 w-4 cursor-pointer items-center justify-center rounded bg-[#fee2e2]/80 text-[#991b1b] transition-colors hover:bg-[#fecaca]"
+                            title={lang === 'en' ? 'Close VIP card' : 'Cerrar tarjeta VIP'}
+                            aria-label={lang === 'en' ? 'Close VIP card' : 'Cerrar tarjeta VIP'}
+                          >
+                            <X strokeWidth={2.5} className="h-2.5 w-2.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-0.5">
+                        {vip.items.map((it) => {
+                          const pid = it.productId as ProductId;
+                          const stock = snapshot.products[pid]?.stock ?? 0;
+                          const ok = stock >= it.required;
+                          const label = getProductText(pid, lang).shortName;
+                          return (
+                            <span
+                              key={pid}
+                              className={`font-mono-tabular rounded px-1 py-[1px] text-[9px] font-extrabold ${
+                                ok ? 'bg-[#dcfce7] text-[#15803d]' : 'bg-[#fee2e2] text-[#b91c1c]'
+                              }`}
+                            >
+                              {label}: {stock}/{it.required}
+                            </span>
+                          );
+                        })}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!vipCanServe}
+                        onClick={handleFulfillVipCritic}
+                        className="mt-1 flex min-h-[26px] w-full cursor-pointer items-center justify-center gap-1 rounded-md bg-gradient-to-b from-[#f59e0b] to-[#d97706] px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow-xs hover:from-[#fbbf24] hover:to-[#e0850f] disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        <Gift className="h-3 w-3 shrink-0" />
+                        <span>
+                          {vipCanServe
+                            ? lang === 'en'
+                              ? `Serve VIP (+$${vip.rewardMoney})`
+                              : `Entregar VIP (+$${vip.rewardMoney})`
+                            : lang === 'en'
+                              ? 'Bake combo items'
+                              : 'Hornea el combo VIP'}
                         </span>
-                      );
-                    })}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!canServe}
-                    onClick={handleFulfillVipCritic}
-                    className="mt-1.5 flex min-h-[36px] w-full cursor-pointer items-center justify-center gap-1 rounded-lg bg-gradient-to-b from-[#f59e0b] to-[#d97706] px-2 text-[11px] font-extrabold text-white shadow-xs hover:from-[#fbbf24] hover:to-[#e0850f] disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    <Gift className="h-3.5 w-3.5 shrink-0" />
-                    <span>
-                      {canServe
-                        ? lang === 'en'
-                          ? `Serve VIP (+$${vip.rewardMoney})`
-                          : `Entregar VIP (+$${vip.rewardMoney})`
-                        : lang === 'en'
-                          ? 'Bake combo items'
-                          : 'Hornea el combo VIP'}
-                    </span>
-                  </button>
-                  <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-[#f3d9a4]">
-                    <div
-                      className="h-full bg-gradient-to-r from-[#ea580c] to-[#f59e0b] transition-[width] duration-150"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
+                      </button>
+                      <div className="mt-1 h-[3px] w-full overflow-hidden rounded-full bg-[#f3d9a4]">
+                        <div
+                          className="h-full bg-gradient-to-r from-[#ea580c] to-[#f59e0b] transition-[width] duration-150"
+                          style={{ width: `${vipPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {vip && vipCardMode === 'minimized' && (
+                    <button
+                      type="button"
+                      onClick={() => setVipCardMode('expanded')}
+                      className={`pointer-events-auto flex min-h-[24px] cursor-pointer items-center gap-1 rounded-lg border px-2 py-0.5 text-[9.5px] font-extrabold shadow-sm transition-transform hover:scale-102 ${
+                        vipCanServe
+                          ? 'border-[#10b981] bg-[#ecfdf5]/95 text-[#065f46]'
+                          : 'border-[#f59e0b] bg-[#fffbeb]/95 text-[#92400e]'
+                      }`}
+                      title={lang === 'en' ? 'Open VIP order' : 'Ver pedido VIP'}
+                    >
+                      <ArtisanStarIcon
+                        filled
+                        className={`h-3 w-3 shrink-0 ${
+                          vipCanServe ? 'text-[#059669]' : 'text-[#d97706]'
+                        }`}
+                      />
+                      <span className="font-mono-tabular">
+                        {vipCanServe
+                          ? `VIP ✓ · +$${vip.rewardMoney}`
+                          : `VIP · ${Math.ceil(vip.remainingSeconds)}s`}
+                      </span>
+                      <ChevronUp strokeWidth={2.5} className="h-3 w-3 shrink-0" />
+                    </button>
+                  )}
                 </div>
               );
             })()}
 
-          {/* Cofre de Recompensa VIP listo para abrir */}
-          {phase === 'playing' &&
-            !hasModalOpen &&
-            snapshot.pendingVipChest && (
-              <div className="pointer-events-auto fixed bottom-16 left-2 z-20">
-                <button
-                  type="button"
-                  onClick={handleClaimVipChest}
-                  className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border-2 border-[#fde047] bg-gradient-to-r from-[#b45309] via-[#d97706] to-[#b45309] px-3 py-1.5 text-white shadow-lg transition-transform hover:scale-105"
-                >
-                  <Gift className="h-4 w-4 shrink-0 text-[#fef08a]" />
-                  <div className="text-left leading-tight">
-                    <div className="text-[11px] font-extrabold text-[#fffbeb]">
-                      {lang === 'en' ? 'Open VIP Reward Chest!' : '¡Abrir Cofre VIP!'}
-                    </div>
-                    <div className="font-mono-tabular text-[9.5px] font-bold text-[#fef08a]">
-                      +${snapshot.pendingVipChest.money.toFixed(0)} · +
-                      {snapshot.pendingVipChest.xp} XP · +
-                      {snapshot.pendingVipChest.reputationBoost.toFixed(2)}⭐
-                    </div>
-                  </div>
-                </button>
-              </div>
-            )}
-
-          {/* Botón manual de cobro en caja (solo visible cuando NO hay Cajero contratado) */}
+          {/* Botón discreto manual de cobro en caja cuando el panel está oculto (solo sin Cajero contratado) */}
           {phase === 'playing' &&
             !hasModalOpen &&
             !editMode &&
             !placementDraft &&
+            dockCollapsed &&
             !snapshot.hasCashierStaff &&
             snapshot.waitingCounterCount > 0 && (
-              <div
-                className={`pointer-events-auto fixed right-2 z-30 ${
-                  dockCollapsed ? 'bottom-12' : 'top-[102px]'
-                }`}
-              >
+              <div className="pointer-events-auto fixed right-1.5 bottom-9 z-20">
                 <button
                   type="button"
                   onClick={() => handleServeCounterCustomer()}
-                  className="flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl border-2 border-[#fde047] bg-gradient-to-b from-[#16be7e] to-[#047857] px-3 py-1.5 text-[11px] font-extrabold text-white shadow-[0_6px_16px_rgba(4,120,87,0.45)] transition-transform hover:scale-105 active:scale-95"
+                  className="flex min-h-[26px] cursor-pointer items-center gap-1 rounded-lg border border-[#fde047]/80 bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm transition-transform hover:scale-102 active:scale-95"
                 >
-                  <Coins className="h-4 w-4 shrink-0 text-[#fef08a]" />
+                  <CashierBellIcon strokeWidth={2} className="h-3 w-3 shrink-0 text-[#fef08a]" />
                   <span>
                     {lang === 'en'
                       ? `Serve counter (${snapshot.waitingCounterCount})`
@@ -2798,59 +2878,67 @@ function AppContent() {
               </div>
             )}
 
-          {phase === 'playing' && snapshot.activeThief && snapshot.activeThief.state === 'stealing' && !hasModalOpen && (
-            <div className="pointer-events-auto fixed top-[92px] left-1/2 -translate-x-1/2 z-20 flex justify-center px-2">
-              <button
-                type="button"
-                onClick={handleCatchThief}
-                className="flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border-2 border-[#ef4444] bg-gradient-to-r from-[#991b1b] via-[#dc2626] to-[#991b1b] px-2.5 py-1 text-white shadow-lg transition-transform hover:scale-105 animate-bounce"
-                title="¡Haz clic para atrapar al ladrón!"
-              >
-                <ShieldAlert className="h-4 w-4 text-[#fef08a]" />
-                <div className="text-left leading-tight">
-                  <div className="text-[10.5px] font-extrabold text-[#fef9c3]">¡ALERTA DE ROBO! ¡Toca para atrapar al ladrón!</div>
-                  <div className="text-[9px] font-semibold text-white/90">
-                    Tiempo restante: {Math.ceil(snapshot.activeThief.remainingTime)}s
-                  </div>
-                </div>
-              </button>
-            </div>
-          )}
+          {phase === 'playing' &&
+            !hasModalOpen &&
+            ((snapshot.activeThief && snapshot.activeThief.state === 'stealing') ||
+              Boolean(snapshot.perfectBakeOpportunity)) && (
+              <div className="pointer-events-none fixed top-[56px] left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-1 px-2">
+                {snapshot.activeThief && snapshot.activeThief.state === 'stealing' && (
+                  <button
+                    type="button"
+                    onClick={handleCatchThief}
+                    className="pointer-events-auto flex min-h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#ef4444] bg-gradient-to-r from-[#991b1b] via-[#dc2626] to-[#991b1b] px-2.5 py-0.5 text-white shadow-md transition-transform hover:scale-102 animate-bounce"
+                    title={lang === 'en' ? 'Tap to catch the thief!' : '¡Haz clic para atrapar al ladrón!'}
+                  >
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#fef08a]" />
+                    <div className="text-left leading-tight">
+                      <div className="text-[10px] font-extrabold text-[#fef9c3]">
+                        {lang === 'en'
+                          ? 'THEFT ALERT! Tap to stop intruder!'
+                          : '¡ALERTA DE ROBO! ¡Toca para atrapar al ladrón!'}
+                      </div>
+                      <div className="font-mono-tabular text-[8.5px] font-semibold text-white/90">
+                        {lang === 'en' ? 'Time left:' : 'Tiempo restante:'}{' '}
+                        {Math.ceil(snapshot.activeThief.remainingTime)}s
+                      </div>
+                    </div>
+                  </button>
+                )}
 
-          {phase === 'playing' && snapshot.perfectBakeOpportunity && !hasModalOpen && (
-            <div className="pointer-events-auto fixed top-[92px] left-1/2 z-20 -translate-x-1/2 flex justify-center px-2">
-              <button
-                type="button"
-                onClick={handleClaimPerfectBake}
-                className="relative flex min-h-[38px] cursor-pointer items-center gap-1.5 overflow-hidden rounded-xl border-2 border-[#fde047] bg-gradient-to-r from-[#d97706] via-[#f59e0b] to-[#d97706] px-3 py-1.5 text-white shadow-lg transition-transform hover:scale-105"
-              >
-                <Sparkles className="h-4 w-4 shrink-0 text-[#fef08a]" />
-                <div className="text-left leading-tight">
-                  <div className="text-[11px] font-extrabold text-[#fffbeb]">
-                    {lang === 'en' ? 'PERFECT BAKE x3! Tap for Bonus' : '¡HORNEO PERFECTO x3! Toca para Bono'}
-                  </div>
-                  <div className="font-mono-tabular text-[9.5px] font-bold text-[#fef08a]">
-                    {snapshot.perfectBakeOpportunity.remainingSeconds.toFixed(1)}s · x3 $ · +XP
-                  </div>
-                </div>
-                <div
-                  aria-hidden="true"
-                  className="absolute bottom-0 left-0 h-[3px] bg-[#fef08a] transition-[width] duration-100"
-                  style={{
-                    width: `${Math.max(
-                      0,
-                      Math.min(
-                        100,
-                        (snapshot.perfectBakeOpportunity.remainingSeconds /
-                          Math.max(0.1, snapshot.perfectBakeOpportunity.totalSeconds)) *
-                          100,
-                      ),
-                    )}%`,
-                  }}
-                />
-              </button>
-            </div>
-          )}
+                {snapshot.perfectBakeOpportunity && (
+                  <button
+                    type="button"
+                    onClick={handleClaimPerfectBake}
+                    className="pointer-events-auto relative flex min-h-[30px] cursor-pointer items-center gap-1.5 overflow-hidden rounded-lg border border-[#fde047] bg-gradient-to-r from-[#d97706] via-[#f59e0b] to-[#d97706] px-2.5 py-0.5 text-white shadow-md transition-transform hover:scale-102"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#fef08a]" />
+                    <div className="text-left leading-tight">
+                      <div className="text-[10px] font-extrabold text-[#fffbeb]">
+                        {lang === 'en' ? 'PERFECT BAKE x3! Tap for Bonus' : '¡HORNEO PERFECTO x3! Toca para Bono'}
+                      </div>
+                      <div className="font-mono-tabular text-[9px] font-bold text-[#fef08a]">
+                        {snapshot.perfectBakeOpportunity.remainingSeconds.toFixed(1)}s · x3 $ · +XP
+                      </div>
+                    </div>
+                    <div
+                      aria-hidden="true"
+                      className="absolute bottom-0 left-0 h-[2.5px] bg-[#fef08a] transition-[width] duration-100"
+                      style={{
+                        width: `${Math.max(
+                          0,
+                          Math.min(
+                            100,
+                            (snapshot.perfectBakeOpportunity.remainingSeconds /
+                              Math.max(0.1, snapshot.perfectBakeOpportunity.totalSeconds)) *
+                              100,
+                          ),
+                        )}%`,
+                      }}
+                    />
+                  </button>
+                )}
+              </div>
+            )}
 
           {phase === 'playing' && !offlineReport && (
             <GuideAvatar
@@ -2922,22 +3010,22 @@ function AppContent() {
               const isUrgent = order.remaining <= 10;
 
               return (
-                <div className="pointer-events-auto fixed top-10 left-1.5 z-10 w-[166px] rounded-lg border border-[#c87d2e]/75 bg-[#36180b]/92 p-1 text-[#fff9ef] shadow-md sm:left-2 sm:w-[184px]">
+                <div className="pointer-events-auto fixed top-[60px] left-1.5 z-10 w-[148px] rounded-lg border border-[#c87d2e]/75 bg-[#36180b]/92 p-1 text-[#fff9ef] shadow-md sm:w-[164px]">
                   <div className="flex items-center justify-between gap-1">
                     <div className="flex min-w-0 items-center gap-1">
-                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded bg-[#f59e0b]/25 text-[#ffd24c]">
+                      <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded bg-[#f59e0b]/25 text-[#ffd24c]">
                         <Package className="h-2.5 w-2.5" />
                       </span>
-                      <span className="truncate text-[9.5px] font-extrabold tracking-wide text-[#ffe0a3]">
+                      <span className="truncate text-[9px] font-extrabold tracking-wide text-[#ffe0a3]">
                         {tb.title}
                       </span>
                     </div>
                     <div className="flex shrink-0 items-center gap-0.5">
-                      <span className="font-mono-tabular rounded bg-[#16be7e]/25 px-1 py-0.2 text-[8.5px] font-extrabold text-[#6ee7b7]">
+                      <span className="font-mono-tabular rounded bg-[#16be7e]/25 px-1 py-0.2 text-[8px] font-extrabold text-[#6ee7b7]">
                         +${order.rewardMoney}
                       </span>
                       <span
-                        className={`font-mono-tabular rounded px-1 py-0.2 text-[8.5px] font-extrabold ${
+                        className={`font-mono-tabular rounded px-1 py-0.2 text-[8px] font-extrabold ${
                           isUrgent
                             ? 'bg-[#ef4444]/30 text-[#fca5a5]'
                             : 'bg-black/30 text-[#f5d096]'
@@ -2949,7 +3037,7 @@ function AppContent() {
                   </div>
 
                   {/* Barra de tiempo restante */}
-                  <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-black/35">
+                  <div className="mt-0.5 h-[3px] w-full overflow-hidden rounded-full bg-black/35">
                     <div
                       className={`h-full rounded-full transition-all ${
                         allReady
@@ -2963,7 +3051,7 @@ function AppContent() {
                   </div>
 
                   {/* Lista de 2-3 panes solicitados */}
-                  <div className="mt-1 flex flex-wrap items-center gap-0.5">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-0.5">
                     {order.items.map((it) => {
                       const have = snapshot.products[it.productId]?.stock ?? 0;
                       const itemReady = have >= it.required;
@@ -2978,14 +3066,14 @@ function AppContent() {
                             }
                           }}
                           title={itemReady ? prodText.name : `${prodText.name} · ${tb.bakeHint}`}
-                          className={`flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-0.5 rounded border px-1 py-0.25 text-[8.5px] font-bold transition-colors ${
+                          className={`flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-0.5 rounded border px-1 py-0.25 text-[8px] font-bold transition-colors ${
                             itemReady
                               ? 'border-[#16be7e]/60 bg-[#064e3b]/65 text-[#a7f3d0]'
                               : 'border-[#f4ba54]/40 bg-[#4e2410]/85 text-[#fde68a] hover:border-[#ffd24c]'
                           }`}
                         >
                           <span className="truncate">{prodText.shortName}</span>
-                          <span className="font-mono-tabular shrink-0 text-[8.5px] font-extrabold">
+                          <span className="font-mono-tabular shrink-0 text-[8px] font-extrabold">
                             {Math.min(have, it.required)}/{it.required}
                           </span>
                         </button>
@@ -2994,15 +3082,15 @@ function AppContent() {
                   </div>
 
                   {/* Botón de entrega con bono o aviso de horneado rápido */}
-                  <div className="mt-1 flex items-center justify-between gap-1">
-                    <span className="min-w-0 truncate text-[8px] font-semibold text-[#e5c193]">
+                  <div className="mt-0.5 flex items-center justify-between gap-1">
+                    <span className="min-w-0 truncate text-[7.5px] font-semibold text-[#e5c193]">
                       {allReady ? tb.readyHint : tb.bakeHint}
                     </span>
                     <button
                       type="button"
                       disabled={!allReady}
                       onClick={handleFulfillTakeawayOrder}
-                      className={`shrink-0 rounded px-1.5 py-0.25 text-[8.5px] font-extrabold shadow-2xs transition-colors ${
+                      className={`shrink-0 rounded px-1.5 py-0.25 text-[8px] font-extrabold shadow-2xs transition-colors ${
                         allReady
                           ? 'cursor-pointer bg-gradient-to-b from-[#16be7e] to-[#047857] text-white hover:from-[#1ed08c] hover:to-[#058c65]'
                           : 'cursor-not-allowed bg-white/10 text-white/45'
@@ -3015,120 +3103,132 @@ function AppContent() {
               );
             })()}
 
-          {/* Píldora de Encargo Especial de la Ciudad (Catering masivo) */}
-          {phase === 'playing' &&
-            !hasModalOpen &&
-            !editMode &&
-            !placementDraft &&
-            snapshot.cateringOrder && (() => {
-              const catering = snapshot.cateringOrder;
-              const allReady = catering.items.every(
-                (it) => (snapshot.products[it.productId]?.stock ?? 0) >= it.count,
-              );
-              const isUrgent = catering.timeRemaining <= 20;
-
-              return (
-                <div className="pointer-events-auto fixed top-10 right-1.5 z-10 flex flex-col items-end sm:right-2">
+          {/* Columna derecha compacta sin solapamientos (Catering, Hora Pico, Reseña VIP y Cobro manual si el panel está abierto) */}
+          {phase === 'playing' && !hasModalOpen && (
+            <div
+              className={`pointer-events-none fixed right-1.5 z-20 flex flex-col items-end gap-1 ${
+                dockCollapsed && snapshot.sessionMissions?.length > 0 ? 'top-[86px]' : 'top-[60px]'
+              }`}
+            >
+              {!editMode &&
+                !placementDraft &&
+                !dockCollapsed &&
+                !snapshot.hasCashierStaff &&
+                snapshot.waitingCounterCount > 0 && (
                   <button
                     type="button"
-                    onClick={() => setCateringModalOpen(true)}
-                    className={`flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-bold text-white shadow-md transition-transform hover:scale-102 ${
-                      allReady
-                        ? 'border-[#10b981] bg-gradient-to-r from-[#059669] to-[#047857]'
-                        : isUrgent
-                          ? 'border-[#ef4444] bg-gradient-to-r from-[#dc2626] to-[#b91c1c] animate-pulse'
-                          : 'border-[#f59e0b] bg-gradient-to-r from-[#b45309] to-[#78350f]'
-                    }`}
-                    title="Ver Encargo Especial de la Ciudad"
+                    onClick={() => handleServeCounterCustomer()}
+                    className="pointer-events-auto flex min-h-[26px] cursor-pointer items-center gap-1 rounded-lg border border-[#fde047]/80 bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm transition-transform hover:scale-102 active:scale-95"
                   >
-                    <Truck className="h-3 w-3 text-[#fef08a]" />
-                    <span className="text-[10px]">Encargo ({Math.ceil(catering.timeRemaining)}s)</span>
-                    <span className="font-mono-tabular rounded bg-black/30 px-1 py-0.2 text-[9px] font-extrabold text-[#fef9c3]">
-                      +${catering.rewardMoney}
+                    <CashierBellIcon strokeWidth={2} className="h-3 w-3 shrink-0 text-[#fef08a]" />
+                    <span>
+                      {lang === 'en'
+                        ? `Serve counter (${snapshot.waitingCounterCount})`
+                        : `Cobrar en caja (${snapshot.waitingCounterCount})`}
                     </span>
                   </button>
-                </div>
-              );
-            })()}
+                )}
 
-          {/* Aviso breve y discreto al iniciar la Hora Pico (pareado con campanilla amigable) */}
-          {phase === 'playing' &&
-            rushHourCueVisible &&
-            snapshot.rushHourActive &&
-            !hasModalOpen && (
-              <div
-                aria-live="polite"
-                className="pointer-events-none fixed top-10 right-1.5 z-10 flex justify-end px-1.5"
-              >
-                <div className="bakery-duel-modal-in flex max-w-[240px] items-center gap-1.5 rounded-lg border border-[#fde047]/80 bg-gradient-to-r from-[#b45309] via-[#d97706] to-[#b45309] px-2 py-0.5 text-white shadow-md">
-                  <span className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded bg-[#fef08a]/25">
+              {!editMode &&
+                !placementDraft &&
+                snapshot.cateringOrder && (() => {
+                  const catering = snapshot.cateringOrder;
+                  const allReady = catering.items.every(
+                    (it) => (snapshot.products[it.productId]?.stock ?? 0) >= it.count,
+                  );
+                  const isUrgent = catering.timeRemaining <= 20;
+
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setCateringModalOpen(true)}
+                      className={`pointer-events-auto flex cursor-pointer items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[9.5px] font-bold text-white shadow-sm transition-transform hover:scale-102 ${
+                        allReady
+                          ? 'border-[#10b981] bg-gradient-to-r from-[#059669] to-[#047857]'
+                          : isUrgent
+                            ? 'border-[#ef4444] bg-gradient-to-r from-[#dc2626] to-[#b91c1c] animate-pulse'
+                            : 'border-[#f59e0b] bg-gradient-to-r from-[#b45309] to-[#78350f]'
+                      }`}
+                      title="Ver Encargo Especial de la Ciudad"
+                    >
+                      <Truck className="h-2.5 w-2.5 text-[#fef08a]" />
+                      <span>Encargo ({Math.ceil(catering.timeRemaining)}s)</span>
+                      <span className="font-mono-tabular rounded bg-black/30 px-1 py-0.2 text-[8.5px] font-extrabold text-[#fef9c3]">
+                        +${catering.rewardMoney}
+                      </span>
+                    </button>
+                  );
+                })()}
+
+              {rushHourCueVisible && snapshot.rushHourActive && (
+                <div
+                  aria-live="polite"
+                  className="bakery-duel-modal-in flex max-w-[216px] items-center gap-1 rounded-lg border border-[#fde047]/80 bg-gradient-to-r from-[#b45309] via-[#d97706] to-[#b45309] px-1.5 py-0.5 text-white shadow-sm"
+                >
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded bg-[#fef08a]/25">
                     <Zap className="h-2.5 w-2.5 fill-[#fef08a] text-[#fef08a]" />
                   </span>
                   <div className="min-w-0 leading-tight">
-                    <div className="text-[10px] font-extrabold tracking-wide text-[#fef9c3]">
+                    <div className="text-[9.5px] font-extrabold tracking-wide text-[#fef9c3]">
                       {text.topBar.rushHourTitle}
                     </div>
-                    <div className="truncate text-[9px] font-semibold text-white/95">
+                    <div className="truncate text-[8.5px] font-semibold text-white/95">
                       {text.topBar.rushHourCueSub}
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
-          {/* Reseña positiva breve y discreta al atender a tiempo a un VIP o Crítico Gastronómico */}
-          {phase === 'playing' &&
-            vipReviewVisible &&
-            activeVipReview &&
-            !rushHourCueVisible &&
-            !hasModalOpen && (() => {
-              const isCritic = activeVipReview.tier === 'critic';
-              const reviewerName =
-                lang === 'en' ? activeVipReview.reviewerNameEn : activeVipReview.reviewerNameEs;
-              const breadName = getProductText(activeVipReview.productId, lang).shortName;
-              const quotePool = text.vipReview.quotes;
-              const quoteTpl = quotePool[activeVipReview.reviewVariant % quotePool.length];
-              const quoteText = quoteTpl.replace('{bread}', breadName);
+              {vipReviewVisible &&
+                activeVipReview &&
+                !rushHourCueVisible && (() => {
+                  const isCritic = activeVipReview.tier === 'critic';
+                  const reviewerName =
+                    lang === 'en' ? activeVipReview.reviewerNameEn : activeVipReview.reviewerNameEs;
+                  const breadName = getProductText(activeVipReview.productId, lang).shortName;
+                  const quotePool = text.vipReview.quotes;
+                  const quoteTpl = quotePool[activeVipReview.reviewVariant % quotePool.length];
+                  const quoteText = quoteTpl.replace('{bread}', breadName);
 
-              return (
-                <div
-                  aria-live="polite"
-                  className="pointer-events-none fixed top-10 right-1.5 z-10 flex justify-end px-1.5"
-                >
-                  <div className="bakery-duel-modal-in flex max-w-[238px] items-center gap-1.5 rounded-lg border border-[#f59e0b]/75 bg-[#fffcf5]/95 px-2 py-0.5 text-[#361c10] shadow-md sm:max-w-[264px]">
-                    <span
-                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-white shadow-2xs ${
-                        isCritic
-                          ? 'bg-gradient-to-b from-[#be123c] to-[#881337]'
-                          : 'bg-gradient-to-b from-[#f59e0b] to-[#d97706]'
-                      }`}
+                  return (
+                    <div
+                      aria-live="polite"
+                      className="bakery-duel-modal-in flex max-w-[218px] items-center gap-1 rounded-lg border border-[#f59e0b]/75 bg-[#fffcf5]/95 px-1.5 py-0.5 text-[#361c10] shadow-sm sm:max-w-[240px]"
                     >
-                      {isCritic ? (
-                        <ChefHat className="h-3 w-3 text-[#fef08a]" />
-                      ) : (
-                        <Star className="h-3 w-3 fill-[#fffbeb] text-[#fffbeb]" />
-                      )}
-                    </span>
-                    <div className="min-w-0 flex-1 leading-tight">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="truncate text-[10px] font-extrabold text-[#4a1e07]">
-                          {reviewerName} ·{' '}
-                          <span className={isCritic ? 'text-[#be123c]' : 'text-[#b45309]'}>
-                            {isCritic ? text.vipReview.criticRole : text.vipReview.vipRole}
+                      <span
+                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded text-white shadow-2xs ${
+                          isCritic
+                            ? 'bg-gradient-to-b from-[#be123c] to-[#881337]'
+                            : 'bg-gradient-to-b from-[#f59e0b] to-[#d97706]'
+                        }`}
+                      >
+                        {isCritic ? (
+                          <ChefHat className="h-2.5 w-2.5 text-[#fef08a]" />
+                        ) : (
+                          <ArtisanStarIcon filled className="h-2.5 w-2.5 text-[#fffbeb]" />
+                        )}
+                      </span>
+                      <div className="min-w-0 flex-1 leading-tight">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="truncate text-[9.5px] font-extrabold text-[#4a1e07]">
+                            {reviewerName} ·{' '}
+                            <span className={isCritic ? 'text-[#be123c]' : 'text-[#b45309]'}>
+                              {isCritic ? text.vipReview.criticRole : text.vipReview.vipRole}
+                            </span>
                           </span>
-                        </span>
-                        <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1 py-0.2 text-[9px] font-extrabold text-[#92400e]">
-                          +${activeVipReview.tipAmount} · +{activeVipReview.reputationGain}%
-                        </span>
+                          <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1 py-0.2 text-[8.5px] font-extrabold text-[#92400e]">
+                            +${activeVipReview.tipAmount} · +{activeVipReview.reputationGain}%
+                          </span>
+                        </div>
+                        <p className="mt-0.25 truncate text-[8.5px] font-semibold text-[#6b391a]">
+                          {quoteText}
+                        </p>
                       </div>
-                      <p className="mt-0.5 truncate text-[9px] font-semibold text-[#6b391a]">
-                        {quoteText}
-                      </p>
                     </div>
-                  </div>
-                </div>
-              );
-            })()}
+                  );
+                })()}
+            </div>
+          )}
 
           {offlineReport && !isAdActive && (
             <OfflineEarningsModal
@@ -3173,9 +3273,9 @@ function AppContent() {
             const bonusTotalPts = Math.max(0, itemLv - 1);
 
             return (
-              <div className="pointer-events-none fixed inset-x-0 bottom-11 z-20 flex justify-center px-2">
+              <div className="pointer-events-none fixed inset-x-0 bottom-8 z-20 flex justify-center px-1.5">
                 <div
-                  className={`pointer-events-auto flex max-w-3xl flex-wrap items-center justify-center gap-1.5 rounded-xl border-2 px-2.5 py-1 text-[#fff9ef] shadow-2xl ${
+                  className={`pointer-events-auto flex max-w-3xl flex-wrap items-center justify-center gap-1 rounded-lg border px-2 py-0.5 text-[#fff9ef] shadow-xl ${
                     isPlacementInvalid
                       ? 'border-[#ef4444] bg-[#4e1814]'
                       : 'border-[#f4ba54] bg-[#4e210e]'
@@ -3719,12 +3819,15 @@ function AppContent() {
           )}
 
           {activeEndOfDaySummary && (
-            <div className="fixed inset-0 z-45 flex items-center justify-center bg-[#241108]/65 p-2 pt-11 sm:p-3 sm:pt-12">
+            <div
+              className="fixed inset-0 z-45 flex items-center justify-center bg-[#241108]/65 p-2 pt-11 sm:p-3 sm:pt-12"
+              onClick={() => setActiveEndOfDaySummary(null)}
+            >
               <div
-                className="bakery-scroll flex max-h-[78dvh] w-full max-w-[92vw] flex-col overflow-y-auto rounded-2xl border border-[#c87d2e]/55 bg-[#fffcf5] p-3.5 text-[#361c10] shadow-2xl animate-fade-in sm:max-w-[380px] sm:p-4"
+                className="bakery-scroll flex max-h-[78dvh] w-full max-w-[92vw] flex-col overflow-y-auto rounded-2xl border border-[#c87d2e]/55 bg-[#fffcf5] p-3 text-[#361c10] shadow-2xl animate-fade-in sm:max-w-[390px] sm:p-3.5"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="flex items-center justify-between border-b border-[#f4ba54]/40 pb-2.5">
+                <div className="flex items-center justify-between border-b border-[#f4ba54]/40 pb-2">
                   <div className="flex items-center gap-2">
                     <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-b from-[#ffd95a] to-[#e98c15] text-[#471e07]">
                       <Coins className="h-4 w-4" />
@@ -3736,19 +3839,73 @@ function AppContent() {
                   <button
                     type="button"
                     onClick={() => setActiveEndOfDaySummary(null)}
+                    aria-label={text.common.close}
                     className="rounded-lg bg-[#f4ba54]/20 p-1 text-[#5a2813] hover:bg-[#f4ba54]/40 cursor-pointer"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
 
-                <div className="my-3 space-y-2 text-xs font-medium">
+                {/* Indicadores clave de desempeño del ciclo */}
+                <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-[11px]">
+                  <div className="rounded-lg border border-[#f4ba54]/35 bg-[#fff7e6] px-2 py-1">
+                    <div className="text-[9.5px] font-semibold text-[#784625]">
+                      {text.endOfDay.unitsSold}
+                    </div>
+                    <div className="font-mono-tabular text-xs font-extrabold text-[#4a2010]">
+                      {activeEndOfDaySummary.unitsSold ?? 0}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[#a7f3d0]/60 bg-[#ecfdf5] px-2 py-1">
+                    <div className="text-[9.5px] font-semibold text-[#065f46]">
+                      {text.endOfDay.tipsEarned}
+                    </div>
+                    <div className="font-mono-tabular text-xs font-extrabold text-[#047857]">
+                      +${(activeEndOfDaySummary.tipsEarned ?? 0).toFixed(2)}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[#c4b5fd]/60 bg-[#f5f3ff] px-2 py-1">
+                    <div className="text-[9.5px] font-semibold text-[#5b21b6]">
+                      {text.endOfDay.dailyGoals}
+                    </div>
+                    <div className="font-mono-tabular text-xs font-extrabold text-[#6d28d9]">
+                      {activeEndOfDaySummary.dailyMissionsCompleted ?? 0}/
+                      {activeEndOfDaySummary.dailyMissionsTotal ?? 3}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[#bae6fd]/70 bg-[#f0f9ff] px-2 py-1">
+                    <div className="flex items-center gap-1 text-[9.5px] font-semibold text-[#0369a1]">
+                      <ShieldCheck className="h-3 w-3 shrink-0" />
+                      <span>{text.endOfDay.securityStatus}</span>
+                    </div>
+                    <div className="text-[10.5px] font-extrabold text-[#0c4a6e]">
+                      {(activeEndOfDaySummary.thievesFoiled ?? 0) > 0
+                        ? text.endOfDay.thiefLossLabel.replace(
+                            '{count}',
+                            String(activeEndOfDaySummary.thievesFoiled ?? 0),
+                          )
+                        : activeEndOfDaySummary.nightSecured
+                          ? text.endOfDay.nightSecuredLabel
+                          : text.endOfDay.theftLosses}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="my-2.5 space-y-1.5 text-xs font-medium">
                   <div className="flex justify-between">
                     <span className="text-[#6b4228]">{text.endOfDay.grossSales}:</span>
                     <span className="font-mono-tabular font-bold text-[#047857]">
                       +${activeEndOfDaySummary.grossSales.toFixed(2)}
                     </span>
                   </div>
+                  {(activeEndOfDaySummary.securityBonus ?? 0) > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-[#6b4228]">{text.endOfDay.securityBonus}:</span>
+                      <span className="font-mono-tabular font-bold text-[#0284c7]">
+                        +${(activeEndOfDaySummary.securityBonus ?? 0).toFixed(2)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span className="text-[#6b4228]">{text.endOfDay.staffWages}:</span>
                     <span className="font-mono-tabular font-bold text-[#b91c1c]">
@@ -3771,7 +3928,7 @@ function AppContent() {
                       </span>
                     </div>
                   )}
-                  <div className="mt-2 flex justify-between border-t border-[#f4ba54]/40 pt-2 text-sm font-extrabold">
+                  <div className="mt-1.5 flex justify-between border-t border-[#f4ba54]/40 pt-1.5 text-sm font-extrabold">
                     <span className="text-[#5a2813]">{text.endOfDay.netProfit}:</span>
                     <span
                       className={`font-mono-tabular ${

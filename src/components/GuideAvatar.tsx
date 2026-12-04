@@ -113,7 +113,7 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
   };
 
   return (
-    <div className="pointer-events-none fixed top-10 left-1.5 right-1.5 z-20 flex items-start justify-start">
+    <div className="pointer-events-none fixed top-[62px] left-1.5 right-1.5 z-20 flex items-start justify-start">
       <AnimatePresence mode="wait">
         <motion.aside
           key="guide-avatar-card"
@@ -121,7 +121,7 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -8, scale: 0.96 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="pointer-events-auto flex max-w-[308px] items-start gap-2 rounded-xl border-2 border-[#eca646]/70 bg-[#fffcf5]/97 p-2 text-[#361c10] shadow-lg"
+          className="pointer-events-auto flex max-w-[276px] items-start gap-1.5 rounded-xl border border-[#eca646]/70 bg-[#fffcf5]/97 p-1.5 text-[#361c10] shadow-lg"
           aria-label={t.buttonTitle}
         >
           <CharacterPortrait

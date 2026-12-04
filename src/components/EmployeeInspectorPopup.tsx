@@ -120,10 +120,40 @@ export const EmployeeInspectorPopup: React.FC<EmployeeInspectorPopupProps> = ({
         },
       ];
 
+  const totalLevel = profile.speedLevel + profile.carryLevel + profile.charismaLevel;
+  const maxTotalLevel = MAX_PRINCIPAL_SKILL_LEVEL * 3;
+  const taskLabel = isBaker
+    ? snapshot.staffVisualState.bakerTask === 'baking'
+      ? lang === 'en'
+        ? 'Baking in oven'
+        : 'Horneando'
+      : snapshot.staffVisualState.bakerTask === 'restocking'
+        ? lang === 'en'
+          ? 'Restocking display'
+          : 'Abasteciendo'
+        : snapshot.staffVisualState.bakerTask === 'sitting'
+          ? lang === 'en'
+            ? 'Resting'
+            : 'Descansando'
+          : lang === 'en'
+            ? 'Standby'
+            : 'En espera'
+    : snapshot.staffVisualState.cashierTask === 'counter'
+      ? lang === 'en'
+        ? 'At register'
+        : 'Cobrando'
+      : snapshot.staffVisualState.cashierTask === 'delivering'
+        ? lang === 'en'
+          ? 'Serving table'
+          : 'Sirviendo mesa'
+        : lang === 'en'
+          ? 'Standby'
+          : 'En espera';
+
   const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 760;
   const cardW = Math.min(296, vw - 20);
-  const cardH = 265;
+  const cardH = Math.min(285, Math.max(180, vh - 114));
 
   let left = Math.round((vw - cardW) / 2);
   let top = Math.round(vh - cardH - 64);
@@ -135,22 +165,28 @@ export const EmployeeInspectorPopup: React.FC<EmployeeInspectorPopupProps> = ({
     }
   }
   left = Math.max(10, Math.min(vw - cardW - 10, left));
-  top = Math.max(60, Math.min(vh - cardH - 54, top));
+  top = Math.max(54, Math.min(vh - cardH - 44, top));
 
   return (
     <div
-      className="pointer-events-auto fixed z-30 rounded-2xl border-2 border-[#f4ba54] bg-[#4a200e] p-2.5 text-[#fff9ef] shadow-[0_12px_30px_rgba(24,8,2,0.58)]"
+      className="bakery-scroll pointer-events-auto fixed z-30 max-h-[calc(100dvh-96px)] overflow-y-auto rounded-2xl border-2 border-[#f4ba54] bg-[#4a200e] p-2.5 text-[#fff9ef] shadow-[0_12px_30px_rgba(24,8,2,0.58)]"
       style={{ left, top, width: cardW }}
     >
       <div className="flex items-start justify-between gap-1.5">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#ffd54f]">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold text-[#ffd54f]">
             {isBaker ? (
               <ChefToqueIcon strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#fbbf24]" />
             ) : (
               <CashierBellIcon strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#60a5fa]" />
             )}
             <span className="truncate">{title}</span>
+            <span className="font-mono-tabular shrink-0 rounded bg-[#78350f] px-1 py-0.25 text-[9px] font-extrabold text-[#fef08a]">
+              {lang === 'en' ? 'Lv.' : 'Nv.'} {totalLevel}/{maxTotalLevel}
+            </span>
+            <span className="shrink-0 rounded bg-[#0e7490]/85 px-1 py-0.25 text-[9px] font-extrabold text-[#cffafe]">
+              {taskLabel}
+            </span>
           </div>
           <div className="font-mono-tabular mt-0.5 inline-flex items-center gap-1 rounded bg-[#065f46]/85 px-1.5 py-0.5 text-[9.5px] font-bold text-[#a7f3d0]">
             <GoldenCrumbIcon strokeWidth={2} className="h-3 w-3 shrink-0 text-[#fbbf24]" />

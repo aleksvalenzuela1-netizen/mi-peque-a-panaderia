@@ -85,7 +85,7 @@ export const SessionMissionsPanel: React.FC<SessionMissionsPanelProps> = ({
   return (
     <aside
       aria-label={t.title}
-      className="pointer-events-none fixed top-[50px] right-1.5 z-[5] flex flex-col items-end sm:top-[54px] sm:right-2"
+      className="pointer-events-none fixed top-[60px] right-1 z-[5] flex flex-col items-end sm:top-[62px] sm:right-1.5"
     >
       {/* Cabecera compacta y discreta */}
       <button
@@ -93,10 +93,10 @@ export const SessionMissionsPanel: React.FC<SessionMissionsPanelProps> = ({
         onClick={() => setExpanded((v) => !v)}
         title={`${t.title} / ${t.achievementsTab}`}
         aria-label={`${t.title} (${readyCount > 0 ? `${readyCount} ${t.readyTag}` : `0/${missions.length}`})`}
-        className={`pointer-events-auto flex min-h-[22px] cursor-pointer items-center gap-1 rounded-md border px-1.5 py-[1px] text-[9.5px] font-bold shadow-xs transition-colors whitespace-nowrap ${
+        className={`pointer-events-auto flex min-h-[20px] cursor-pointer items-center gap-1 rounded-md border px-1.5 py-[1px] text-[9px] font-bold shadow-2xs transition-colors whitespace-nowrap ${
           readyCount > 0
             ? 'border-[#16be7e] bg-[#ecfdf5]/95 text-[#065f46] hover:bg-[#d1fae5]'
-            : 'border-[#eca646]/55 bg-[#fffcf5]/88 text-[#5c3018] hover:bg-[#fff4de]'
+            : 'border-[#eca646]/50 bg-[#fffcf5]/88 text-[#5c3018] hover:bg-[#fff4de]'
         }`}
       >
         <Target

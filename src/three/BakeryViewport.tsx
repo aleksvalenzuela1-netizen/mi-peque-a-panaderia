@@ -51,6 +51,7 @@ import {
   disposeDeliveryRiderRig,
 } from './bakeryModels';
 import { createFloatingBadgeTexture } from './proceduralTextures';
+import { soundEngine } from '../audio/soundEngine';
 
 export interface BakeryCameraHandle {
   rotateBy: (radians: number) => void;
@@ -119,6 +120,18 @@ interface SteamPuff {
   vz: number;
   baseScale: number;
   swaySeed: number;
+}
+
+interface SparkParticle {
+  sprite: THREE.Sprite;
+  mat: THREE.SpriteMaterial;
+  active: boolean;
+  age: number;
+  maxAge: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  baseScale: number;
 }
 
 interface TitlePedestrian {
@@ -226,6 +239,28 @@ function createSteamPuffTexture(): THREE.CanvasTexture {
     ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
     ctx.fill();
   });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createSparkTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 32;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  grad.addColorStop(0.35, 'rgba(255, 240, 180, 0.9)');
+  grad.addColorStop(1, 'rgba(255, 210, 90, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 32, 32);
+
+  // Destello en cruz sutil
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.fillRect(14.5, 4, 3, 24);
+  ctx.fillRect(4, 14.5, 24, 3);
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -700,6 +735,58 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       slot.sprite.visible = true;
     }
 
+    const sparkTex = createSparkTexture();
+    const SPARK_POOL_SIZE = 28;
+    const sparkPool: SparkParticle[] = [];
+    for (let i = 0; i < SPARK_POOL_SIZE; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: sparkTex,
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.visible = false;
+      sprite.renderOrder = 16;
+      scene.add(sprite);
+      sparkPool.push({
+        sprite,
+        mat,
+        active: false,
+        age: 0,
+        maxAge: 0.55,
+        vx: 0,
+        vy: 1.6,
+        vz: 0,
+        baseScale: 0.24,
+      });
+    }
+    let sparkCursor = 0;
+    const ovenBounceTimers = [0, 0, 0, 0];
+
+    function emitSparkBurst(x: number, y: number, z: number, colorHex: number, count = 5) {
+      if (!graphicsSettingsRef.current.particlesEnabled) return;
+      for (let i = 0; i < count; i++) {
+        const slot = sparkPool[sparkCursor];
+        sparkCursor = (sparkCursor + 1) % SPARK_POOL_SIZE;
+        const angle = (Math.PI * 2 * i) / Math.max(1, count) + (Math.random() - 0.5) * 0.5;
+        const radial = 0.65 + Math.random() * 0.85;
+        slot.active = true;
+        slot.age = 0;
+        slot.maxAge = 0.42 + Math.random() * 0.25;
+        slot.vx = Math.cos(angle) * radial;
+        slot.vy = 1.45 + Math.random() * 1.1;
+        slot.vz = Math.sin(angle) * radial;
+        slot.baseScale = 0.2 + Math.random() * 0.12;
+        slot.mat.color.setHex(colorHex);
+        slot.mat.opacity = 1;
+        slot.sprite.position.set(x, y, z);
+        slot.sprite.scale.setScalar(slot.baseScale);
+        slot.sprite.visible = true;
+      }
+    }
+
     // 7a. Peatones ambientales exclusivos de la pantalla de portada (sin afectar la simulación)
     const TITLE_PEDESTRIAN_SPECS: Array<{
       x: number;
@@ -822,6 +909,11 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         steamPool[i].sprite.visible = false;
         steamPool[i].mat.opacity = 0;
       }
+      for (let i = 0; i < sparkPool.length; i++) {
+        sparkPool[i].active = false;
+        sparkPool[i].sprite.visible = false;
+        sparkPool[i].mat.opacity = 0;
+      }
     };
 
     // Aplicador en tiempo real de los ajustes de rendimiento (portada y partida sincronizadas)
@@ -929,6 +1021,11 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           steamPool[i].active = false;
           steamPool[i].sprite.visible = false;
           steamPool[i].mat.opacity = 0;
+        }
+        for (let i = 0; i < sparkPool.length; i++) {
+          sparkPool[i].active = false;
+          sparkPool[i].sprite.visible = false;
+          sparkPool[i].mat.opacity = 0;
         }
       } else {
         weatherPoints.visible = activeWeather !== 'clear';
@@ -2296,6 +2393,23 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         deck.visible = sim.upgrades.ovenSpeed >= 2;
       });
 
+      for (let oi = 0; oi < ovenBounceTimers.length; oi++) {
+        if (ovenBounceTimers[oi] > 0) {
+          ovenBounceTimers[oi] = Math.max(0, ovenBounceTimers[oi] - rawDt);
+        }
+      }
+      for (let oi = 0; oi < world.ovenGroups.length; oi++) {
+        const og = world.ovenGroups[oi];
+        if (!og) continue;
+        const ovenBusy = sim.activeBatches.some((b) => b.ovenIndex === oi);
+        const popT = ovenBounceTimers[oi] ?? 0;
+        const popOffset = popT > 0 ? Math.sin((popT / 0.42) * Math.PI) * 0.085 : 0;
+        const pulseScale = ovenBusy ? Math.sin(nowSec * 12 + oi * 1.4) * 0.014 : 0;
+        const scaleY = 1 + pulseScale + popOffset;
+        const scaleXZ = 1 - popOffset * 0.42 + pulseScale * 0.5;
+        og.scale.set(scaleXZ, scaleY, scaleXZ);
+      }
+
       // Vapor blanco suave saliendo de cada horno activo mientras hornea un lote
       if (phaseRef.current === 'playing' && sim.speed > 0) {
         const steamStep = rawDt * Math.min(2.0, 0.8 + sim.speed * 0.4);
@@ -2448,8 +2562,13 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       const showPrincipalBaker = sim.staff.bakerActive;
       world.bakerGroup.visible = showPrincipalBaker;
       if (showPrincipalBaker) {
-        const bakerSitting = sim.staff.bakerTask === 'sitting';
-        const bakerTargetY = bakerSitting ? -0.14 : 0;
+        const bakerTask = sim.staff.bakerTask;
+        const bakerSitting = bakerTask === 'sitting';
+        const bakerTargetY = bakerSitting
+          ? -0.14
+          : bakerTask === 'baking'
+            ? Math.abs(Math.sin(nowSec * 6.5)) * 0.024
+            : 0;
         world.bakerGroup.position.x = sim.staff.bakerX;
         world.bakerGroup.position.y = THREE.MathUtils.damp(
           world.bakerGroup.position.y,
@@ -2479,7 +2598,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           );
         } else {
           const swing =
-            sim.staff.bakerTask === 'idle'
+            bakerTask === 'idle'
               ? 0
               : Math.sin(sim.staff.bakerWalkPhase) * 0.32;
           world.bakerLeftLeg.rotation.x = THREE.MathUtils.damp(
@@ -2495,12 +2614,61 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             rawDt,
           );
         }
+
+        const isBakingNow = bakerTask === 'baking';
+        const isRestockingNow = bakerTask === 'restocking';
+        world.bakerTrayGroup.visible = isRestockingNow;
+        const targetBakerHeadX = isBakingNow
+          ? 0.12 + Math.sin(nowSec * 6.5) * 0.08
+          : isRestockingNow
+            ? -0.05
+            : Math.sin(nowSec * 1.9) * 0.04;
+        const targetBakerHeadY = isBakingNow
+          ? Math.sin(nowSec * 3.1) * 0.14
+          : Math.sin(nowSec * 1.4) * 0.18;
+        world.bakerHeadGroup.rotation.x = THREE.MathUtils.damp(
+          world.bakerHeadGroup.rotation.x,
+          targetBakerHeadX,
+          9,
+          rawDt,
+        );
+        world.bakerHeadGroup.rotation.y = THREE.MathUtils.damp(
+          world.bakerHeadGroup.rotation.y,
+          targetBakerHeadY,
+          8,
+          rawDt,
+        );
+
+        const targetArmL = isRestockingNow
+          ? -0.96
+          : isBakingNow
+            ? -0.85 + Math.sin(nowSec * 9.5) * 0.34
+            : -Math.sin(sim.staff.bakerWalkPhase) * 0.25;
+        const targetArmR = isRestockingNow
+          ? -0.96
+          : isBakingNow
+            ? -0.85 - Math.sin(nowSec * 9.5) * 0.34
+            : Math.sin(sim.staff.bakerWalkPhase) * 0.25;
+        world.bakerLeftArm.rotation.x = THREE.MathUtils.damp(
+          world.bakerLeftArm.rotation.x,
+          targetArmL,
+          12,
+          rawDt,
+        );
+        world.bakerRightArm.rotation.x = THREE.MathUtils.damp(
+          world.bakerRightArm.rotation.x,
+          targetArmR,
+          12,
+          rawDt,
+        );
       }
 
       const showPrincipalCashier = sim.staff.cashierActive;
       world.panBotGroup.visible = showPrincipalCashier;
       if (showPrincipalCashier) {
-        const bobAmp = sim.staff.cashierTask === 'delivering' ? 0.065 : 0.03;
+        const isDelivering = sim.staff.cashierTask === 'delivering';
+        const isWorkingCounter = sim.staff.cashierWorking;
+        const bobAmp = isDelivering ? 0.065 : isWorkingCounter ? 0.045 : 0.025;
         world.panBotGroup.position.set(
           sim.staff.cashierX,
           Math.abs(Math.sin(sim.staff.cashierBobPhase + now * 0.003)) * bobAmp,
@@ -2512,14 +2680,54 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           10,
           rawDt,
         );
-        const workingHex =
-          sim.staff.cashierTask === 'delivering'
-            ? 0x10b981
-            : sim.staff.cashierWorking
-              ? 0xf59e0b
-              : 0x38bdf8;
+        const workingHex = isDelivering
+          ? 0x10b981
+          : isWorkingCounter
+            ? 0xf59e0b
+            : 0x38bdf8;
         world.panBotAntennaTip.color.setHex(workingHex);
         world.panBotAntennaTip.emissive.setHex(workingHex);
+
+        const targetBotHeadY = isWorkingCounter
+          ? Math.sin(nowSec * 5.2) * 0.22
+          : isDelivering
+            ? Math.sin(nowSec * 2.5) * 0.14
+            : Math.sin(nowSec * 1.4) * 0.24;
+        const targetBotHeadX = isWorkingCounter ? Math.sin(nowSec * 8.5) * 0.08 : 0;
+        world.panBotHeadGroup.rotation.y = THREE.MathUtils.damp(
+          world.panBotHeadGroup.rotation.y,
+          targetBotHeadY,
+          10,
+          rawDt,
+        );
+        world.panBotHeadGroup.rotation.x = THREE.MathUtils.damp(
+          world.panBotHeadGroup.rotation.x,
+          targetBotHeadX,
+          10,
+          rawDt,
+        );
+        const botArmL = isDelivering
+          ? -0.82
+          : isWorkingCounter
+            ? -0.95 + Math.sin(nowSec * 11) * 0.36
+            : Math.sin(nowSec * 2.2) * 0.12;
+        const botArmR = isDelivering
+          ? -0.82
+          : isWorkingCounter
+            ? -0.95 - Math.sin(nowSec * 11) * 0.36
+            : -Math.sin(nowSec * 2.2) * 0.12;
+        world.panBotLeftArm.rotation.x = THREE.MathUtils.damp(
+          world.panBotLeftArm.rotation.x,
+          botArmL,
+          12,
+          rawDt,
+        );
+        world.panBotRightArm.rotation.x = THREE.MathUtils.damp(
+          world.panBotRightArm.rotation.x,
+          botArmR,
+          12,
+          rawDt,
+        );
       }
 
       // Velador / Guardia Nocturno NPC (patrulla visible 21:00–05:00 o al interceptar ladrón)
@@ -2532,10 +2740,17 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           12,
           rawDt,
         );
+        const isAlert = sim.staff.guardTask === 'intercepting';
+        world.nightGuardGroup.rotation.z = THREE.MathUtils.damp(
+          world.nightGuardGroup.rotation.z,
+          isAlert ? Math.sin(nowSec * 12) * 0.06 : 0,
+          10,
+          rawDt,
+        );
         const gSwing =
           sim.staff.guardTask === 'idle'
             ? 0
-            : Math.sin(sim.staff.guardWalkPhase) * (sim.staff.guardTask === 'intercepting' ? 0.55 : 0.34);
+            : Math.sin(sim.staff.guardWalkPhase) * (isAlert ? 0.55 : 0.34);
         world.nightGuardLeftLeg.rotation.x = THREE.MathUtils.damp(
           world.nightGuardLeftLeg.rotation.x,
           gSwing,
@@ -2548,7 +2763,6 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           10,
           rawDt,
         );
-        const isAlert = sim.staff.guardTask === 'intercepting';
         world.nightGuardFlashlightMat.emissive.setHex(isAlert ? 0xf97316 : 0xfde047);
         world.nightGuardFlashlightMat.emissiveIntensity = isAlert ? 2.2 : 1.3;
       }
@@ -2685,6 +2899,11 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             targetBodyZ = Math.sin(nowSec * 1.5 + rig.animSeed) * 0.025;
           } else if (c.state === 'leaving_happy') {
             targetHeadX = -0.05 + Math.sin(c.walkPhase * 2) * 0.04;
+            if (c.reaction === 'celebrate') {
+              extraBodyY = Math.abs(Math.sin(nowSec * 8.2 + rig.animSeed)) * 0.032;
+            }
+          } else if (c.state === 'leaving_angry') {
+            targetHeadY = Math.sin(nowSec * 14 + rig.animSeed) * 0.28;
           }
         }
 
@@ -2795,6 +3014,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       const tCommon = UI_TEXT[curLang].common;
       const canvasRect =
         sim.pendingEvents.length > 0 ? renderer.domElement.getBoundingClientRect() : null;
+      const isPlayingNow = curPhase === 'playing';
       while (sim.pendingEvents.length > 0) {
         const evt = sim.pendingEvents.shift()!;
         if (evt.type === 'sale' && typeof evt.amount === 'number' && evt.amount > 0) {
@@ -2808,6 +3028,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             evt.y,
             evt.z,
           );
+          emitSparkBurst(evt.x, evt.y, evt.z, isFeaturedSale ? 0xf59e0b : 0xfbbf24, 5);
+          if (isPlayingNow) soundEngine.playCashRegister();
           if (onMoneyEventRef.current && canvasRect) {
             _projVec.set(evt.x, evt.y + 0.15, evt.z).project(camera);
             const sx = canvasRect.left + (_projVec.x * 0.5 + 0.5) * canvasRect.width;
@@ -2830,6 +3052,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             evt.y,
             evt.z,
           );
+          emitSparkBurst(evt.x, evt.y, evt.z, 0x34d399, 4);
+          if (isPlayingNow) soundEngine.playCashRegister();
           if (onMoneyEventRef.current && canvasRect) {
             _projVec.set(evt.x, evt.y + 0.15, evt.z).project(camera);
             const sx = canvasRect.left + (_projVec.x * 0.5 + 0.5) * canvasRect.width;
@@ -2844,6 +3068,10 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         } else if (evt.type === 'bake_done') {
           const pid = (evt.eventParams?.productId as ProductId | undefined) ?? 'baguette';
           const count = Number(evt.eventParams?.count ?? evt.amount ?? 0);
+          const ovenIdx = Math.max(0, Math.min(3, Number(evt.eventParams?.ovenIndex ?? 0)));
+          ovenBounceTimers[ovenIdx] = 0.42;
+          emitSparkBurst(evt.x, evt.y - 0.15, evt.z, 0xfb923c, 6);
+          if (isPlayingNow) soundEngine.playOvenDing();
           if (count > 0) {
             const bakeLabel =
               evt.eventKey === 'bake_done'
@@ -2865,6 +3093,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           if (angryLabel) {
             spawnFloatingBadge(angryLabel, '#dc2626', '#fff5f5', evt.x, evt.y, evt.z);
           }
+          if (isPlayingNow) soundEngine.playCustomerUnhappy();
         } else if (evt.type === 'restock' && evt.label) {
           spawnFloatingBadge(evt.label, '#0d9488', '#f0fdfa', evt.x, evt.y, evt.z, false);
         } else if (evt.type === 'vip_ticket') {
@@ -2872,6 +3101,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           if (tickets > 0) {
             const ticketLabel = `+${tickets} ${tickets > 1 ? tCommon.ticketPlural : tCommon.ticketSingular}`;
             spawnFloatingBadge(ticketLabel, '#d97706', '#fffbeb', evt.x, evt.y, evt.z);
+            emitSparkBurst(evt.x, evt.y, evt.z, 0xfde047, 7);
+            if (isPlayingNow) soundEngine.playGoldenTicket();
           }
         } else if (evt.type === 'level_up') {
           const lv = Number(evt.eventParams?.level ?? 1);
@@ -2881,6 +3112,38 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           if (lvLabel) {
             spawnFloatingBadge(lvLabel, '#7c3aed', '#fdf4ff', evt.x, evt.y, evt.z);
           }
+          emitSparkBurst(evt.x, evt.y + 0.2, evt.z, 0xa855f7, 10);
+          if (isPlayingNow) soundEngine.playLevelUp();
+        } else if (evt.type === 'thief_alert') {
+          const alertLabel =
+            evt.label ?? (curLang === 'en' ? 'Night Intruder!' : '¡Alerta nocturna!');
+          spawnFloatingBadge(alertLabel, '#dc2626', '#fff1f2', evt.x, evt.y, evt.z);
+          emitSparkBurst(evt.x, evt.y, evt.z, 0xef4444, 5);
+          if (isPlayingNow) soundEngine.playThiefAlert();
+        } else if (evt.type === 'security_reward') {
+          const amtText = typeof evt.amount === 'number' && evt.amount > 0
+            ? `+${formatCompactCurrency(evt.amount)}`
+            : '';
+          const secLabel =
+            evt.label ??
+            (curLang === 'en'
+              ? `Secured! ${amtText}`.trim()
+              : `¡Local protegido! ${amtText}`.trim());
+          spawnFloatingBadge(secLabel, '#0284c7', '#f0f9ff', evt.x, evt.y, evt.z);
+          emitSparkBurst(evt.x, evt.y, evt.z, 0x38bdf8, 8);
+          if (isPlayingNow) soundEngine.playSecurityReward();
+        } else if (evt.type === 'recipe_unlock') {
+          const recLabel =
+            evt.label ?? (curLang === 'en' ? 'New Recipe!' : '¡Nueva receta!');
+          spawnFloatingBadge(recLabel, '#d97706', '#fffbeb', evt.x, evt.y, evt.z);
+          emitSparkBurst(evt.x, evt.y, evt.z, 0xfbbf24, 8);
+          if (isPlayingNow) soundEngine.playRecipeUnlock();
+        } else if (evt.type === 'achievement') {
+          const achLabel =
+            evt.label ?? (curLang === 'en' ? 'Achievement!' : '¡Logro!');
+          spawnFloatingBadge(achLabel, '#7c3aed', '#faf5ff', evt.x, evt.y, evt.z);
+          emitSparkBurst(evt.x, evt.y, evt.z, 0xc084fc, 8);
+          if (isPlayingNow) soundEngine.playAchievementClaim();
         }
       }
 
@@ -2919,6 +3182,27 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         const fadeIn = Math.min(1, p / 0.18);
         const fadeOut = 1 - p;
         sp.mat.opacity = 0.56 * fadeIn * fadeOut;
+      }
+
+      for (let i = 0; i < sparkPool.length; i++) {
+        const sk = sparkPool[i];
+        if (!sk.active) continue;
+        sk.age += rawDt;
+        const p = sk.age / sk.maxAge;
+        if (p >= 1) {
+          sk.active = false;
+          sk.sprite.visible = false;
+          sk.mat.opacity = 0;
+          continue;
+        }
+        sk.vy -= 3.2 * rawDt;
+        sk.sprite.position.x += sk.vx * rawDt;
+        sk.sprite.position.y += sk.vy * rawDt;
+        sk.sprite.position.z += sk.vz * rawDt;
+        sk.sprite.visible = !hideFloatingOverlays;
+        const scale = sk.baseScale * (1 - p * 0.65);
+        sk.sprite.scale.setScalar(Math.max(0.03, scale));
+        sk.mat.opacity = 1 - p;
       }
 
       // Sincronizar HUD de React a ~10Hz para mantener UI fresca sin re-renderizar a 60fps
@@ -2999,6 +3283,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       selectionRingMat.dispose();
       steamPool.forEach((sp) => sp.mat.dispose());
       steamTex.dispose();
+      sparkPool.forEach((sk) => sk.mat.dispose());
+      sparkTex.dispose();
       weatherGeo.dispose();
       weatherMat.dispose();
       weatherTex.dispose();

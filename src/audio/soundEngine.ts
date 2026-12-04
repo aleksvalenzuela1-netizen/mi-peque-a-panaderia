@@ -41,6 +41,15 @@ class BakerySoundEngine {
   private schedulerTimer: number | null = null;
   private nextStepTime = 0;
   private currentStep = 0; // 0..31 (4 compases × 8 corcheas)
+  private lastSfxTs: Record<string, number> = {};
+
+  private canPlayThrottled(key: string, minGapMs = 110): boolean {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const prev = this.lastSfxTs[key] ?? -Infinity;
+    if (nowMs - prev < minGapMs) return false;
+    this.lastSfxTs[key] = nowMs;
+    return true;
+  }
 
   private bindLifecycleListeners() {
     if (this.lifecycleBound || typeof document === 'undefined' || typeof window === 'undefined') {
@@ -603,6 +612,7 @@ class BakerySoundEngine {
 
   /** Timbre metálico suave cuando sale un lote del horno */
   public playOvenDing() {
+    if (!this.canPlayThrottled('ovenDing', 120)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -626,6 +636,7 @@ class BakerySoundEngine {
 
   /** Sonido de caja registradora / moneda al completar una venta */
   public playCashRegister() {
+    if (!this.canPlayThrottled('cashRegister', 110)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -700,6 +711,7 @@ class BakerySoundEngine {
 
   /** Tono grave breve si un cliente se va molesto */
   public playCustomerUnhappy() {
+    if (!this.canPlayThrottled('unhappy', 150)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -719,6 +731,136 @@ class BakerySoundEngine {
     gain.connect(dest);
     osc.start(now);
     osc.stop(now + 0.22);
+  }
+
+  /** Destello dorado al acertar un Horneo Perfecto */
+  public playPerfectBake() {
+    if (!this.canPlayThrottled('perfectBake', 140)) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    [783.99, 987.77, 1174.66, 1567.98].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + i * 0.045;
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.11, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.34);
+    });
+  }
+
+  /** Acorde culinario cálido al desbloquear una receta nueva */
+  public playRecipeUnlock() {
+    if (!this.canPlayThrottled('recipeUnlock', 160)) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    [587.33, 739.99, 880, 1174.66].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.06;
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.105, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.4);
+    });
+  }
+
+  /** Fanfarria alegre al reclamar un logro o meta diaria */
+  public playAchievementClaim() {
+    if (!this.canPlayThrottled('achievement', 160)) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    [659.25, 783.99, 1046.5, 1318.51].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.055;
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.115, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.36);
+    });
+  }
+
+  /** Doble pulso nítido de alerta nocturna ante ladrón */
+  public playThiefAlert() {
+    if (!this.canPlayThrottled('thiefAlert', 400)) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    [622.25, 466.16, 622.25].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.09;
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.1, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.16);
+    });
+  }
+
+  /** Campanilla protectora con destello de moneda al frustrar robo o superar la noche */
+  public playSecurityReward() {
+    if (!this.canPlayThrottled('securityReward', 180)) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    [523.25, 783.99, 1046.5].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + i * 0.055;
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.11, t + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.37);
+    });
   }
 
   /** Destello dorado al recibir Billetes Dorados de un cliente VIP */

@@ -133,6 +133,29 @@ export const STAFF_SECURITY_UNLOCK_LEVEL = 3;
 export const CATERING_UNLOCK_LEVEL = 4;
 export const TABLE_CHAIR_MAX_QUANTITY = 10;
 
+export type PricingTier = 'budget' | 'standard' | 'premium';
+
+export const PRICING_TIER_MULTIPLIERS: Record<PricingTier, number> = {
+  budget: 0.85,
+  standard: 1.0,
+  premium: 1.25,
+};
+
+export function computePriceForTier(cfg: ProductConfig, tier: PricingTier): number {
+  const raw = cfg.fairPrice * PRICING_TIER_MULTIPLIERS[tier];
+  const step = Math.max(0.25, cfg.priceStep || 0.5);
+  const snapped = Math.round(raw / step) * step;
+  const clamped = Math.max(cfg.minPrice, Math.min(cfg.maxPrice, snapped));
+  return Number(clamped.toFixed(2));
+}
+
+export function getPricingTierFromRatio(price: number, fairPrice: number): PricingTier {
+  const ratio = price / Math.max(0.5, fairPrice);
+  if (ratio <= 0.91) return 'budget';
+  if (ratio >= 1.15) return 'premium';
+  return 'standard';
+}
+
 export interface ProductState {
   id: ProductId;
   stock: number;
@@ -1634,6 +1657,8 @@ export interface BakerySaveData {
   prestigeResetCount?: number;
   perfectBakesCount?: number;
   nightsSurvived?: number;
+  thievesFoiled?: number;
+  nightsSecured?: number;
   lifetimeRevenueAllCycles?: number;
   // Expansión v1.2: Panaderos principales, Racha de Servicio y Horneo Perfecto x3
   principalBakers?: Record<PrincipalBakerId, PrincipalBakerProfile>;
@@ -1668,7 +1693,11 @@ export interface SimEvent {
     | 'restock'
     | 'tip'
     | 'vip_ticket'
-    | 'level_up';
+    | 'level_up'
+    | 'thief_alert'
+    | 'security_reward'
+    | 'recipe_unlock'
+    | 'achievement';
   x: number;
   y: number;
   z: number;
@@ -1838,6 +1867,9 @@ export interface BakerySnapshot {
   serviceStreakTipMult: number;
   perfectFreshCharges: number;
   perfectFreshProductId: ProductId | null;
+  thievesFoiled: number;
+  nightsSecured: number;
+  staffVisualState: Pick<StaffVisualState, 'bakerTask' | 'cashierTask' | 'guardTask' | 'guardOnDuty'>;
 }
 
 export interface EndOfDaySummary {
@@ -1847,6 +1879,13 @@ export interface EndOfDaySummary {
   theftLosses: number;
   ingredientCosts: number;
   netProfit: number;
+  unitsSold?: number;
+  tipsEarned?: number;
+  dailyMissionsCompleted?: number;
+  dailyMissionsTotal?: number;
+  thievesFoiled?: number;
+  securityBonus?: number;
+  nightSecured?: boolean;
 }
 
 export type StaffRole = 'waiter' | 'baker' | 'operator' | 'guard';
