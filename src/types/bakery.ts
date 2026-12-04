@@ -2322,6 +2322,7 @@ export interface EndOfDaySummary {
   nightSecured?: boolean;
   extendedShiftCost?: number;
   staffMoraleMood?: StaffMoraleMood;
+  customerComments?: string[];
 }
 
 export type StaffRole =

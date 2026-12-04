@@ -10,6 +10,7 @@ import {
   Archive,
   ArrowUpCircle,
   Bookmark,
+  Camera,
   Check,
   ChefHat,
   ChevronUp,
@@ -20,6 +21,7 @@ import {
   Gift,
   Globe,
   Link2,
+  MessageSquare,
   Minus,
   Move,
   Music,
@@ -314,6 +316,7 @@ function AppContent() {
     saveService.loadGraphicsSettings(),
   );
   const [editMode, setEditMode] = useState(false);
+  const [cleanView, setCleanView] = useState(false);
   const [placementDraft, setPlacementDraft] = useState<PlacementDraft | null>(null);
   const [placementView, setPlacementView] = useState<PlacementCameraView>('top');
   const [selectedPlacedItemId, setSelectedPlacedItemId] = useState<MovableObjectId | null>(null);
@@ -2789,6 +2792,7 @@ function AppContent() {
             onRotateCamera={(rad) => cameraRef.current?.rotateBy(rad)}
             onZoomCamera={(factor) => cameraRef.current?.zoomBy(factor)}
             onResetCamera={() => cameraRef.current?.resetView()}
+            onToggleCleanView={() => setCleanView((v) => !v)}
             onOpenMissions={() => {
               setShopOpen(false);
               setDesignOpen(false);
@@ -4419,6 +4423,22 @@ function AppContent() {
                       </div>
                     </div>
                   </div>
+
+                  {activeEndOfDaySummary.customerComments && activeEndOfDaySummary.customerComments.length > 0 && (
+                    <div className="mt-2.5 rounded-xl border border-[#d97706]/40 bg-[#fffbeb] p-2.5 text-[11px]">
+                      <div className="mb-1.5 flex items-center gap-1 font-extrabold text-[#92400e]">
+                        <MessageSquare className="h-3.5 w-3.5 text-[#d97706]" />
+                        <span>{lang === 'es' ? '💬 Opiniones y Comentarios de Clientes' : '💬 Customer Feedback & Comments'}</span>
+                      </div>
+                      <div className="space-y-1 text-[#6b4228] italic">
+                        {activeEndOfDaySummary.customerComments.map((comment, idx) => (
+                          <div key={idx} className="rounded-lg bg-white/75 px-2 py-1 text-[10.5px] border border-[#fde047]/40">
+                            "{comment}"
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="mt-3 shrink-0 pt-1">
                     <button

@@ -2208,6 +2208,19 @@ export class BakerySimulation {
       }
     }
 
+    const possibleCommentsEs = [
+      '¡El pan de masa madre estaba crujiente y caliente! Volveré sin duda.',
+      'Excelente ambiente en el local y el café con leche es el mejor.',
+      '¡Los roles de canela recién horneados son mi perdición!',
+      'Muy acogedora la panadería, felicidades por el nuevo diseño.',
+      'La fila estuvo algo movida hoy, pero el servicio fue muy atento.',
+      '¡Qué gran variedad de panes y snacks! Todo súper fresco.',
+    ];
+    const customerComments = [
+      possibleCommentsEs[(this.dayNumber - 1) % possibleCommentsEs.length],
+      possibleCommentsEs[(this.dayNumber + 2) % possibleCommentsEs.length],
+    ];
+
     const dailyMissionsCompleted = this.dailyMissions.filter(
       (m) => m.claimed || m.progress >= m.target,
     ).length;
@@ -2239,6 +2252,7 @@ export class BakerySimulation {
       nightSecured: !this.nightHadTheftLoss && this.dayTheftLosses <= 0,
       extendedShiftCost,
       staffMoraleMood: this.getStaffMood(),
+      customerComments,
     };
     this.lastDaySummaryNonce++;
 

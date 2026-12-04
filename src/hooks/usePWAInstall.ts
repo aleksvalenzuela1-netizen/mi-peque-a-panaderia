@@ -60,7 +60,7 @@ function detectIOSDevice(): boolean {
 function detectEmbeddedOrPortalEnvironment(): boolean {
   if (typeof window === 'undefined') return false;
 
-  // 1) CrazyGames SDK activo (entorno portal) o dominio/referrer de CrazyGames
+  // Solo ocultar si corre dentro del iframe oficial de CrazyGames Portal
   try {
     const cgEnv = window.CrazyGames?.SDK?.environment;
     if (cgEnv === 'crazygames') return true;
@@ -68,24 +68,15 @@ function detectEmbeddedOrPortalEnvironment(): boolean {
     const ref = (document.referrer || '').toLowerCase();
     const combined = `${host} ${ref}`;
     if (
-      combined.includes('crazygames.com') ||
-      combined.includes('crazygames-gameframe.com') ||
-      combined.includes('1001juegos.com')
+      combined.includes('crazygames-gameframe.com')
     ) {
       return true;
     }
   } catch {
-    return true;
+    // Ignore
   }
 
-  // 2) Incrustado dentro de un iframe de portal (CrazyGames, Poki, etc.)
-  try {
-    if (window.self !== window.top) return true;
-  } catch {
-    // Cross-origin iframe lanza SecurityError al acceder a window.top
-    return true;
-  }
-
+  // Mantener visible en Vercel, localhost y navegadores móviles estándar
   return false;
 }
 

@@ -9,6 +9,7 @@ import React from 'react';
 import {
   Archive,
   BarChart3,
+  Camera,
   ChevronDown,
   ChevronUp,
   ClipboardList,
@@ -56,6 +57,7 @@ interface BottomBarHUDProps {
   onOpenStudio: () => void;
   onOpenRewards: () => void;
   onOpenPauseModal: () => void;
+  onToggleCleanView?: () => void;
 }
 
 export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
@@ -81,6 +83,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
   onOpenStudio,
   onOpenRewards,
   onOpenPauseModal,
+  onToggleCleanView,
 }) => {
   const { lang, text } = useLanguage();
   const t = text.bottomBar;
@@ -352,6 +355,18 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
             <Volume2 strokeWidth={2} className="h-3 w-3" />
           )}
         </button>
+
+        {onToggleCleanView && (
+          <button
+            type="button"
+            onClick={onToggleCleanView}
+            className="flex cursor-pointer items-center justify-center rounded p-1 text-[#38bdf8] transition-colors hover:bg-[#e0f2fe]"
+            title={lang === 'es' ? 'Vista Limpia (Ocultar HUD para capturas)' : 'Clean View (Hide HUD for screenshots)'}
+            aria-label={lang === 'es' ? 'Vista Limpia' : 'Clean View'}
+          >
+            <Camera strokeWidth={2} className="h-3 w-3" />
+          </button>
+        )}
 
         <button
           type="button"
