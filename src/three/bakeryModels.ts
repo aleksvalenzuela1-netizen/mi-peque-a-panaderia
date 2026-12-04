@@ -2645,57 +2645,57 @@ export function buildBakeryWorld(
   function buildPatioTerrace(side: 'left' | 'right'): THREE.Group {
     const patio = new THREE.Group();
     const xSign = side === 'left' ? -1 : 1;
-    patio.position.set(xSign * 8.5, 0, 0.4);
+    patio.position.set(xSign * 9.5, 0, 0.4);
 
-    // Piso adoquinado cálido al mismo nivel que el piso interior
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(5.3, 0.06, 8.2), patioDeckMat);
+    // Piso adoquinado cálido alineado exactamente al ras de las 4 celdas de la cuadrícula (-11..-8 o 8..11)
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.06, 7.2), patioDeckMat);
     deck.position.set(0, 0.04, 0);
     deck.receiveShadow = true;
     patio.add(deck);
 
     // Borde decorativo y murete bajo trasero + lateral exterior
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(5.3, 0.78, 0.22), brickMat);
-    backWall.position.set(0, 0.42, -3.99);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.78, 0.22), brickMat);
+    backWall.position.set(0, 0.42, -3.49);
     backWall.receiveShadow = true;
-    const backCap = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.08, 0.28), creamMoldingMat);
-    backCap.position.set(0, 0.84, -3.99);
+    const backCap = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.08, 0.28), creamMoldingMat);
+    backCap.position.set(0, 0.84, -3.49);
 
-    const outerWall = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 8.2), brickMat);
-    outerWall.position.set(xSign * 2.54, 0.39, 0);
+    const outerWall = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 7.2), brickMat);
+    outerWall.position.set(xSign * 1.89, 0.39, 0);
     outerWall.receiveShadow = true;
-    const outerCap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 8.28), creamMoldingMat);
-    outerCap.position.set(xSign * 2.54, 0.78, 0);
+    const outerCap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 7.28), creamMoldingMat);
+    outerCap.position.set(xSign * 1.89, 0.78, 0);
 
-    // Barandal frontal dividido con amplia entrada abierta al centro (x = -1.25 .. +1.25)
-    for (const fx of [-1.95, 1.95]) {
-      const fBase = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.36, 0.16), patioBorderMat);
-      fBase.position.set(fx, 0.22, 4.02);
-      const fRail = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.06, 0.12), ironMat);
-      fRail.position.set(fx, 0.62, 4.02);
+    // Barandal frontal dividido con amplia entrada abierta al centro
+    for (const fx of [-1.1, 1.1]) {
+      const fBase = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.36, 0.16), patioBorderMat);
+      fBase.position.set(fx, 0.22, 3.52);
+      const fRail = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.06, 0.12), ironMat);
+      fRail.position.set(fx, 0.62, 3.52);
       patio.add(fBase, fRail);
     }
 
-    // Pilares de entrada al patio + vigas de pérgola con focos cálidos (sin sombras extra)
-    for (const px of [-2.4, 2.4]) {
-      for (const pz of [-3.7, 3.85]) {
+    // Pilares de entrada al patio + vigas de pérgola alineados al ras del borde de la cuadrícula
+    for (const px of [-1.85, 1.85]) {
+      for (const pz of [-3.3, 3.35]) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.55, 0.16), oakMat);
         post.position.set(px, 1.3, pz);
         patio.add(post);
       }
-      const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 7.8), darkWoodMat);
-      sideBeam.position.set(px, 2.58, 0.08);
+      const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 6.8), darkWoodMat);
+      sideBeam.position.set(px, 2.58, 0.05);
       patio.add(sideBeam);
     }
 
-    for (const bz of [-3.2, -1.0, 1.2, 3.4]) {
-      const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(4.95, 0.11, 0.11), oakMat);
+    for (const bz of [-2.8, -0.9, 1.0, 2.9]) {
+      const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(3.82, 0.11, 0.11), oakMat);
       crossBeam.position.set(0, 2.66, bz);
       patio.add(crossBeam);
     }
 
     for (let b = -1; b <= 1; b++) {
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), marqueeBulbMat);
-      bulb.position.set(b * 1.4, 2.52, 3.4);
+      bulb.position.set(b * 1.1, 2.52, 2.9);
       patio.add(bulb);
     }
 
