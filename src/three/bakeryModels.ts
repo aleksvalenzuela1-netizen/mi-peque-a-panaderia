@@ -3815,14 +3815,13 @@ export function buildBakeryWorld(
     frontRightWing.scale.x = wingScaleX;
     frontRightWing.position.x = wingCenter;
 
-    // Edificios vecinos, patios, estacionamiento, banqueta y mobiliario urbano acompañan la expansión
-    const patioScaleD = (8.2 + safeD) / 8.2;
+    // Edificios vecinos, estacionamiento, banqueta y mobiliario urbano acompañan la expansión interior
     leftNeighborShop.position.x = -8.6 - safeW;
     rightNeighborShop.position.x = 8.6 + safeW;
-    leftPatioGroup.position.set(-8.5 - safeW, 0, 0.4 - safeD * 0.5);
-    leftPatioGroup.scale.set(1, 1, patioScaleD);
-    rightPatioGroup.position.set(8.5 + safeW, 0, 0.4 - safeD * 0.5);
-    rightPatioGroup.scale.set(1, 1, patioScaleD);
+    leftPatioGroup.position.set(-8.5, 0, 0.4);
+    leftPatioGroup.scale.set(1, 1, 1);
+    rightPatioGroup.position.set(8.5, 0, 0.4);
+    rightPatioGroup.scale.set(1, 1, 1);
     parkingLotGroup.position.x = 5.2 + safeW * 0.35;
     backBuildingsGroup.position.z = -safeD * 1.15;
 
