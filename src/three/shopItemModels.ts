@@ -105,38 +105,38 @@ export function createExtraShopItemModels(
     return g;
   };
 
-  // Paleta PBR ligera compartida entre los 45 ítems
-  const terracottaMat = new THREE.MeshStandardMaterial({ color: 0xc96945, roughness: 0.78 });
-  const soilMat = new THREE.MeshStandardMaterial({ color: 0x4b3324, roughness: 0.94 });
-  const oliveLeafMat = new THREE.MeshStandardMaterial({ color: 0x5d8b4b, roughness: 0.72 });
-  const sageLeafMat = new THREE.MeshStandardMaterial({ color: 0x6f9e6b, roughness: 0.76 });
-  const lavenderMat = new THREE.MeshStandardMaterial({ color: 0x8b5cf6, roughness: 0.65 });
-  const roseMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.55 });
-  const fabricTealMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.8 });
-  const fabricCoralMat = new THREE.MeshStandardMaterial({ color: 0xd95f4e, roughness: 0.78 });
-  const fabricCreamMat = new THREE.MeshStandardMaterial({ color: 0xf6ebd9, roughness: 0.82 });
-  const wickerMat = new THREE.MeshStandardMaterial({ color: 0xc89552, roughness: 0.82 });
-  const crustGoldMat = new THREE.MeshStandardMaterial({ color: 0xe6972c, roughness: 0.58 });
-  const chocoMat = new THREE.MeshStandardMaterial({ color: 0x4b2414, roughness: 0.28, metalness: 0.08 });
-  const wheatGoldMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.68 });
-  const ceramicWhiteMat = new THREE.MeshStandardMaterial({ color: 0xfaf5ee, roughness: 0.3 });
-  const ceramicTealMat = new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.32 });
-  const juiceOrangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.2, transparent: true, opacity: 0.86 });
-  const juiceBerryMat = new THREE.MeshStandardMaterial({ color: 0xdb2777, roughness: 0.2, transparent: true, opacity: 0.86 });
-  const iceBodyMat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.3, metalness: 0.25 });
+  // Paleta PBR vibrante estilo tycoon isométrico compartida entre los ítems
+  const terracottaMat = new THREE.MeshStandardMaterial({ color: 0xe26846, roughness: 0.62 });
+  const soilMat = new THREE.MeshStandardMaterial({ color: 0x4d3221, roughness: 0.9 });
+  const oliveLeafMat = new THREE.MeshStandardMaterial({ color: 0x3eb354, roughness: 0.56 });
+  const sageLeafMat = new THREE.MeshStandardMaterial({ color: 0x57c96a, roughness: 0.58 });
+  const lavenderMat = new THREE.MeshStandardMaterial({ color: 0x9b6bff, roughness: 0.52 });
+  const roseMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.46 });
+  const fabricTealMat = new THREE.MeshStandardMaterial({ color: 0x16b8a6, roughness: 0.58 });
+  const fabricCoralMat = new THREE.MeshStandardMaterial({ color: 0xd9383c, roughness: 0.56 });
+  const fabricCreamMat = new THREE.MeshStandardMaterial({ color: 0xfff8eb, roughness: 0.62 });
+  const wickerMat = new THREE.MeshStandardMaterial({ color: 0xdca455, roughness: 0.72 });
+  const crustGoldMat = new THREE.MeshStandardMaterial({ color: 0xf5a628, roughness: 0.44 });
+  const chocoMat = new THREE.MeshStandardMaterial({ color: 0x5a2914, roughness: 0.24, metalness: 0.08 });
+  const wheatGoldMat = new THREE.MeshStandardMaterial({ color: 0xfac12e, roughness: 0.54 });
+  const ceramicWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.22 });
+  const ceramicTealMat = new THREE.MeshStandardMaterial({ color: 0x18c4b0, roughness: 0.26 });
+  const juiceOrangeMat = new THREE.MeshStandardMaterial({ color: 0xff7b1c, roughness: 0.18, transparent: true, opacity: 0.88 });
+  const juiceBerryMat = new THREE.MeshStandardMaterial({ color: 0xec2f7b, roughness: 0.18, transparent: true, opacity: 0.88 });
+  const iceBodyMat = new THREE.MeshStandardMaterial({ color: 0xebf8ff, roughness: 0.26, metalness: 0.18 });
   const neonGlowMat = new THREE.MeshStandardMaterial({
-    color: 0xffd166,
+    color: 0xffd75e,
     emissive: 0xf59e0b,
-    emissiveIntensity: 1.35,
-    roughness: 0.25,
+    emissiveIntensity: 1.4,
+    roughness: 0.22,
   });
   const emberGlowMat = new THREE.MeshStandardMaterial({
-    color: 0xff8c42,
-    emissive: 0xea580c,
-    emissiveIntensity: 1.1,
-    roughness: 0.35,
+    color: 0xff923d,
+    emissive: 0xf95b14,
+    emissiveIntensity: 1.25,
+    roughness: 0.3,
   });
-  const canvasArtMat = new THREE.MeshStandardMaterial({ color: 0xfde8c8, roughness: 0.72 });
+  const canvasArtMat = new THREE.MeshStandardMaterial({ color: 0xfff3dc, roughness: 0.62 });
 
   const part = (
     g: THREE.BufferGeometry,
@@ -202,39 +202,47 @@ export function createExtraShopItemModels(
   const objPaddedChair = registerItem('objPaddedChair', (g) => {
     for (const sx of [-0.18, 0.18]) {
       for (const sz of [-0.18, 0.18]) {
-        g.add(part(cyl(0.025, 0.02, 0.44, 6), mats.oakMat, sx, 0.22, sz));
+        g.add(part(cyl(0.026, 0.022, 0.44, 6), mats.oakMat, sx, 0.22, sz));
       }
     }
     g.add(
       part(box(0.44, 0.06, 0.44), mats.darkWoodMat, 0, 0.45, 0, true),
-      part(box(0.4, 0.07, 0.4), fabricTealMat, 0, 0.51, 0),
-      part(box(0.05, 0.46, 0.05), mats.oakMat, -0.18, 0.72, -0.18),
-      part(box(0.05, 0.46, 0.05), mats.oakMat, 0.18, 0.72, -0.18),
-      part(box(0.42, 0.2, 0.06), fabricTealMat, 0, 0.82, -0.18, true),
+      part(box(0.4, 0.08, 0.4), fabricTealMat, 0, 0.51, 0),
+      part(box(0.055, 0.48, 0.055), mats.oakMat, -0.18, 0.72, -0.18),
+      part(box(0.055, 0.48, 0.055), mats.oakMat, 0.18, 0.72, -0.18),
+      part(box(0.42, 0.24, 0.07), fabricTealMat, 0, 0.82, -0.18, true),
+      part(box(0.44, 0.04, 0.08), fabricCreamMat, 0, 0.95, -0.18),
     );
   });
 
   const objOakBistroTable = registerItem('objOakBistroTable', (g) => {
+    // Mesa bistró estilo tycoon con mantel crema + cubremantel rojo vibrante y sillas acolchadas
     g.add(
-      part(cyl(0.24, 0.28, 0.06, 10), mats.ironMat, 0, 0.03, 0),
-      part(cyl(0.055, 0.07, 0.68, 8), mats.ironMat, 0, 0.38, 0, true),
-      part(box(0.72, 0.07, 0.68), mats.oakMat, 0, 0.74, 0, true),
-      part(box(0.64, 0.05, 0.6), mats.darkWoodMat, 0, 0.69, 0),
-      part(cyl(0.07, 0.05, 0.09, 8), ceramicWhiteMat, 0.14, 0.82, 0.08),
-      part(sph(0.06, 8, 6), crustGoldMat, -0.14, 0.81, -0.05),
+      part(cyl(0.2, 0.26, 0.06, 10), mats.darkWoodMat, 0, 0.03, 0),
+      part(cyl(0.052, 0.065, 0.64, 8), mats.darkWoodMat, 0, 0.36, 0, true),
+      part(box(0.7, 0.42, 0.66), fabricCreamMat, 0, 0.51, 0, true),
+      part(box(0.74, 0.13, 0.7), fabricCoralMat, 0, 0.68, 0, true),
+      part(box(0.68, 0.024, 0.64), fabricCreamMat, 0, 0.745, 0),
+      // Vajilla limpia: plato de porcelana + pastelito dorado + taza blanca + jarrita turquesa
+      part(cyl(0.11, 0.09, 0.02, 10), ceramicWhiteMat, -0.14, 0.768, 0.08),
+      part(sph(0.062, 8, 6), crustGoldMat, -0.14, 0.798, 0.08),
+      part(cyl(0.052, 0.042, 0.078, 8), ceramicWhiteMat, 0.15, 0.796, 0.09),
+      part(cyl(0.038, 0.046, 0.11, 8), ceramicTealMat, 0.03, 0.81, -0.13),
+      part(sph(0.042, 7, 6), roseMat, 0.03, 0.885, -0.13),
     );
-    // Dos sillas laterales integradas para sentarse (x = -0.44 y +0.44)
+    // Dos sillas laterales integradas para sentarse (mantiene exacto x = -0.44 y +0.44)
     for (const side of [-1, 1]) {
       const cx = side * 0.44;
-      const bx = side * 0.56;
+      const bx = side * 0.57;
       g.add(
-        part(box(0.32, 0.05, 0.34), mats.darkWoodMat, cx, 0.43, 0, true),
-        part(box(0.28, 0.05, 0.3), fabricTealMat, cx, 0.47, 0),
-        part(cyl(0.02, 0.02, 0.42, 6), mats.ironMat, cx - 0.12, 0.21, -0.12),
-        part(cyl(0.02, 0.02, 0.42, 6), mats.ironMat, cx + 0.12, 0.21, -0.12),
-        part(cyl(0.02, 0.02, 0.42, 6), mats.ironMat, cx - 0.12, 0.21, 0.12),
-        part(cyl(0.02, 0.02, 0.42, 6), mats.ironMat, cx + 0.12, 0.21, 0.12),
-        part(box(0.05, 0.36, 0.32), mats.oakMat, bx, 0.65, 0, true),
+        part(box(0.32, 0.055, 0.34), mats.darkWoodMat, cx, 0.42, 0, true),
+        part(box(0.3, 0.07, 0.32), fabricCoralMat, cx, 0.475, 0),
+        part(cyl(0.02, 0.02, 0.41, 6), mats.darkWoodMat, cx - 0.12, 0.205, -0.12),
+        part(cyl(0.02, 0.02, 0.41, 6), mats.darkWoodMat, cx + 0.12, 0.205, -0.12),
+        part(cyl(0.02, 0.02, 0.41, 6), mats.darkWoodMat, cx - 0.12, 0.205, 0.12),
+        part(cyl(0.02, 0.02, 0.41, 6), mats.darkWoodMat, cx + 0.12, 0.205, 0.12),
+        part(box(0.06, 0.4, 0.32), fabricCoralMat, bx, 0.67, 0, true),
+        part(box(0.068, 0.045, 0.34), fabricCreamMat, bx, 0.88, 0),
       );
     }
   });
@@ -242,38 +250,43 @@ export function createExtraShopItemModels(
   const objCopperBarStool = registerItem('objCopperBarStool', (g) => {
     for (const sx of [-0.15, 0.15]) {
       for (const sz of [-0.15, 0.15]) {
-        g.add(part(cyl(0.02, 0.024, 0.66, 6), mats.ironMat, sx, 0.33, sz));
+        g.add(part(cyl(0.022, 0.024, 0.66, 6), mats.darkWoodMat, sx, 0.33, sz));
       }
     }
-    const ring = part(torus(0.18, 0.018, 6, 14), mats.copperMat, 0, 0.24, 0);
+    const ring = part(torus(0.18, 0.018, 6, 14), mats.brassMat, 0, 0.24, 0);
     ring.rotation.x = Math.PI / 2;
     g.add(
       ring,
       part(cyl(0.22, 0.22, 0.05, 12), mats.copperMat, 0, 0.68, 0, true),
-      part(cyl(0.2, 0.2, 0.08, 12), fabricCoralMat, 0, 0.74, 0, true),
+      part(cyl(0.2, 0.2, 0.09, 12), fabricCoralMat, 0, 0.745, 0, true),
+      part(cyl(0.205, 0.205, 0.022, 12), fabricCreamMat, 0, 0.705, 0),
     );
   });
 
   const objRoundCafeTable = registerItem('objRoundCafeTable', (g) => {
     g.add(
-      part(cyl(0.18, 0.26, 0.07, 10), mats.brassMat, 0, 0.035, 0),
-      part(cyl(0.048, 0.065, 0.66, 8), mats.darkWoodMat, 0, 0.37, 0, true),
-      part(cyl(0.4, 0.4, 0.05, 14), mats.marbleMat, 0, 0.73, 0, true),
-      part(cyl(0.41, 0.41, 0.025, 14), mats.brassMat, 0, 0.71, 0),
-      part(cyl(0.06, 0.05, 0.11, 8), ceramicTealMat, 0, 0.81, 0),
+      part(cyl(0.19, 0.26, 0.07, 10), mats.brassMat, 0, 0.035, 0),
+      part(cyl(0.05, 0.065, 0.66, 8), mats.darkWoodMat, 0, 0.37, 0, true),
+      part(cyl(0.41, 0.41, 0.055, 14), mats.marbleMat, 0, 0.73, 0, true),
+      part(cyl(0.425, 0.425, 0.028, 14), mats.brassMat, 0, 0.708, 0),
+      part(cyl(0.1, 0.085, 0.02, 10), ceramicWhiteMat, -0.13, 0.768, 0.06),
+      part(sph(0.055, 8, 6), crustGoldMat, -0.13, 0.795, 0.06),
+      part(cyl(0.052, 0.044, 0.11, 8), ceramicTealMat, 0.1, 0.812, -0.06),
+      part(sph(0.045, 7, 6), roseMat, 0.1, 0.89, -0.06),
     );
     // Dos sillas parisinas laterales (x = -0.44 y +0.44)
     for (const side of [-1, 1]) {
       const cx = side * 0.44;
       const bx = side * 0.56;
       g.add(
-        part(cyl(0.16, 0.16, 0.05, 10), mats.brassMat, cx, 0.43, 0, true),
-        part(cyl(0.15, 0.15, 0.05, 10), fabricCoralMat, cx, 0.47, 0),
+        part(cyl(0.17, 0.17, 0.05, 10), mats.brassMat, cx, 0.425, 0, true),
+        part(cyl(0.158, 0.158, 0.068, 10), fabricCoralMat, cx, 0.475, 0),
         part(cyl(0.018, 0.018, 0.42, 6), mats.ironMat, cx - 0.1, 0.21, -0.1),
         part(cyl(0.018, 0.018, 0.42, 6), mats.ironMat, cx + 0.1, 0.21, -0.1),
         part(cyl(0.018, 0.018, 0.42, 6), mats.ironMat, cx - 0.1, 0.21, 0.1),
         part(cyl(0.018, 0.018, 0.42, 6), mats.ironMat, cx + 0.1, 0.21, 0.1),
-        part(box(0.04, 0.34, 0.28), mats.brassMat, bx, 0.64, 0, true),
+        part(box(0.05, 0.36, 0.3), fabricCoralMat, bx, 0.65, 0, true),
+        part(box(0.058, 0.04, 0.32), mats.brassMat, bx, 0.84, 0),
       );
     }
   });
@@ -281,10 +294,11 @@ export function createExtraShopItemModels(
   const objTuftedBench = registerItem('objTuftedBench', (g) => {
     makeStandBase(g, 0.86, 0.46, 0.44, mats.oakMat, mats.darkWoodMat);
     g.add(
-      part(box(0.82, 0.1, 0.4), fabricCoralMat, 0, 0.5, 0, true),
-      part(box(0.82, 0.26, 0.08), fabricCoralMat, 0, 0.66, -0.17, true),
-      part(box(0.06, 0.32, 0.4), mats.oakMat, -0.4, 0.6, 0),
-      part(box(0.06, 0.32, 0.4), mats.oakMat, 0.4, 0.6, 0),
+      part(box(0.82, 0.11, 0.4), fabricCoralMat, 0, 0.505, 0, true),
+      part(box(0.82, 0.28, 0.09), fabricCoralMat, 0, 0.68, -0.17, true),
+      part(box(0.84, 0.045, 0.1), fabricCreamMat, 0, 0.83, -0.17),
+      part(box(0.065, 0.34, 0.42), mats.oakMat, -0.4, 0.61, 0),
+      part(box(0.065, 0.34, 0.42), mats.oakMat, 0.4, 0.61, 0),
     );
   });
 
@@ -381,17 +395,20 @@ export function createExtraShopItemModels(
   const objGlassPastryCase = registerItem('objGlassPastryCase', (g) => {
     makeCabinetBase(g, 0.82, 0.72, 0.56, mats.oakMat, mats.marbleMat);
     g.add(
+      part(box(0.7, 0.42, 0.04), fabricCoralMat, 0, 0.37, 0.285),
+      part(box(0.74, 0.05, 0.045), fabricCreamMat, 0, 0.58, 0.285),
       part(box(0.76, 0.54, 0.48), mats.glassMat, 0, 1.0, 0),
-      part(box(0.8, 0.05, 0.52), mats.darkWoodMat, 0, 1.29, 0, true),
-      part(box(0.76, 0.025, 0.48), mats.brassMat, 0, 1.26, 0),
-      part(box(0.68, 0.03, 0.38), mats.steelMat, 0, 0.98, 0),
-      part(sph(0.07, 8, 6), crustGoldMat, -0.18, 0.82, 0),
-      part(sph(0.07, 8, 6), fabricCoralMat, 0.18, 0.82, 0),
-      part(sph(0.065, 8, 6), chocoMat, 0, 1.05, 0),
+      part(box(0.82, 0.06, 0.54), fabricCreamMat, 0, 1.29, 0, true),
+      part(box(0.78, 0.03, 0.5), mats.brassMat, 0, 1.255, 0),
+      part(box(0.68, 0.035, 0.38), ceramicWhiteMat, 0, 0.98, 0),
+      part(sph(0.078, 8, 6), crustGoldMat, -0.18, 0.82, 0),
+      part(sph(0.078, 8, 6), roseMat, 0.18, 0.82, 0),
+      part(sph(0.072, 8, 6), chocoMat, -0.12, 1.05, 0),
+      part(sph(0.072, 8, 6), wheatGoldMat, 0.14, 1.05, 0),
     );
     for (const sx of [-0.38, 0.38]) {
       for (const sz of [-0.24, 0.24]) {
-        g.add(part(box(0.04, 0.56, 0.04), mats.darkWoodMat, sx, 1.0, sz));
+        g.add(part(box(0.042, 0.56, 0.042), mats.brassMat, sx, 1.0, sz));
       }
     }
   });
@@ -408,12 +425,16 @@ export function createExtraShopItemModels(
   });
 
   const objBoutiqueCheckoutDesk = registerItem('objBoutiqueCheckoutDesk', (g) => {
-    makeCabinetBase(g, 0.88, 0.88, 0.58, mats.darkWoodMat, mats.marbleMat);
+    // Mostrador de recepción boutique en rojo carmesí con molduras crema y pantalla turquesa
+    makeCabinetBase(g, 0.88, 0.88, 0.58, fabricCoralMat, mats.marbleMat);
     g.add(
-      part(box(0.84, 0.06, 0.04), mats.brassMat, 0, 0.52, 0.3),
-      part(box(0.28, 0.18, 0.22), mats.darkSteelMat, 0.16, 0.97, 0, true),
-      part(box(0.22, 0.12, 0.03), mats.greenLedMat, 0.16, 1.08, -0.04),
-      part(cyl(0.055, 0.065, 0.04, 10), mats.brassMat, -0.22, 0.9, 0.12),
+      part(box(0.86, 0.055, 0.04), fabricCreamMat, 0, 0.68, 0.295),
+      part(box(0.86, 0.055, 0.04), fabricCreamMat, 0, 0.24, 0.295),
+      part(box(0.56, 0.24, 0.03), mats.oakMat, 0, 0.46, 0.295),
+      part(box(0.28, 0.14, 0.22), fabricCreamMat, 0.16, 0.95, 0, true),
+      part(box(0.26, 0.2, 0.06), fabricCreamMat, 0.16, 1.1, -0.04, true),
+      part(box(0.21, 0.14, 0.03), ceramicTealMat, 0.16, 1.1, -0.01),
+      part(cyl(0.055, 0.068, 0.042, 10), mats.brassMat, -0.22, 0.905, 0.12),
     );
   });
 
@@ -682,13 +703,15 @@ export function createExtraShopItemModels(
   });
 
   const machStoneDeckOven = registerItem('machStoneDeckOven', (g) => {
-    makeStandBase(g, 0.86, 0.54, 0.72, mats.darkSteelMat, mats.ironMat);
+    makeStandBase(g, 0.86, 0.54, 0.72, mats.darkWoodMat, mats.ironMat);
     g.add(
       part(box(0.84, 0.66, 0.68), terracottaMat, 0, 0.87, 0, true),
-      part(box(0.56, 0.28, 0.06), mats.ironMat, 0, 0.84, 0.34),
-      part(box(0.46, 0.18, 0.04), emberGlowMat, 0, 0.82, 0.36),
+      part(box(0.62, 0.32, 0.06), mats.ironMat, 0, 0.84, 0.34),
+      part(box(0.5, 0.2, 0.04), emberGlowMat, 0, 0.82, 0.36),
+      part(box(0.66, 0.05, 0.12), mats.marbleMat, 0, 0.67, 0.37),
       part(box(0.88, 0.08, 0.72), mats.marbleMat, 0, 1.24, 0, true),
-      part(cyl(0.1, 0.12, 0.56, 8), mats.ironMat, 0, 1.54, -0.14),
+      part(box(0.82, 0.05, 0.66), mats.copperMat, 0, 1.3, 0),
+      part(cyl(0.1, 0.12, 0.56, 8), mats.ironMat, 0, 1.56, -0.14),
     );
   });
 
@@ -834,19 +857,19 @@ export function createExtraShopItemModels(
   const objRusticWoodenTable = registerItem('objRusticWoodenTable', (g) => {
     makeStandBase(g, 0.78, 0.74, 0.66, mats.oakMat, mats.darkWoodMat);
     g.add(
-      part(box(0.74, 0.04, 0.18), mats.darkWoodMat, 0, 0.76, -0.2),
-      part(box(0.74, 0.04, 0.18), mats.darkWoodMat, 0, 0.76, 0.2),
-      part(cyl(0.09, 0.07, 0.05, 8), wickerMat, -0.12, 0.79, 0),
-      part(sph(0.065, 8, 6), crustGoldMat, -0.12, 0.83, 0),
-      part(cyl(0.055, 0.045, 0.09, 8), ceramicWhiteMat, 0.16, 0.8, 0.06),
+      part(box(0.76, 0.028, 0.32), fabricCreamMat, 0, 0.755, 0),
+      part(box(0.72, 0.032, 0.14), fabricCoralMat, 0, 0.762, 0),
+      part(cyl(0.095, 0.075, 0.055, 8), wickerMat, -0.14, 0.795, 0),
+      part(sph(0.068, 8, 6), crustGoldMat, -0.14, 0.84, 0),
+      part(cyl(0.055, 0.045, 0.09, 8), ceramicWhiteMat, 0.16, 0.805, 0.07),
     );
-    // Dos banquetas rústicas laterales (x = -0.44 y +0.44)
+    // Dos banquetas rústicas laterales con cojines crema/turquesa (x = -0.44 y +0.44)
     for (const side of [-1, 1]) {
       const cx = side * 0.44;
       g.add(
-        part(box(0.28, 0.05, 0.44), mats.oakMat, cx, 0.44, 0, true),
-        part(box(0.24, 0.04, 0.38), fabricCreamMat, cx, 0.48, 0),
-        part(box(0.04, 0.42, 0.36), mats.darkWoodMat, cx, 0.21, 0),
+        part(box(0.28, 0.055, 0.46), mats.oakMat, cx, 0.435, 0, true),
+        part(box(0.25, 0.055, 0.42), fabricTealMat, cx, 0.485, 0),
+        part(box(0.045, 0.42, 0.36), mats.darkWoodMat, cx, 0.21, 0),
       );
     }
   });
@@ -854,61 +877,66 @@ export function createExtraShopItemModels(
   const objCornerBench = registerItem('objCornerBench', (g) => {
     makeStandBase(g, 0.88, 0.44, 0.46, mats.darkWoodMat, mats.oakMat);
     g.add(
-      part(box(0.84, 0.09, 0.42), fabricTealMat, 0, 0.49, 0, true),
-      part(box(0.86, 0.34, 0.09), mats.oakMat, 0, 0.68, -0.19, true),
-      part(box(0.8, 0.26, 0.07), fabricCreamMat, 0, 0.68, -0.15),
-      part(box(0.08, 0.3, 0.44), mats.oakMat, -0.41, 0.62, 0, true),
-      part(box(0.08, 0.3, 0.44), mats.oakMat, 0.41, 0.62, 0, true),
+      part(box(0.84, 0.1, 0.42), fabricTealMat, 0, 0.495, 0, true),
+      part(box(0.86, 0.36, 0.09), mats.oakMat, 0, 0.69, -0.19, true),
+      part(box(0.8, 0.28, 0.07), fabricCreamMat, 0, 0.69, -0.15),
+      part(box(0.08, 0.32, 0.44), mats.oakMat, -0.41, 0.62, 0, true),
+      part(box(0.08, 0.32, 0.44), mats.oakMat, 0.41, 0.62, 0, true),
       part(box(0.16, 0.14, 0.08), fabricCoralMat, -0.22, 0.59, -0.1),
-      part(box(0.16, 0.14, 0.08), crustGoldMat, 0.22, 0.59, -0.1),
+      part(box(0.16, 0.14, 0.08), wheatGoldMat, 0.22, 0.59, -0.1),
     );
   });
 
   const objCushionedBooth = registerItem('objCushionedBooth', (g) => {
-    // Mesa central + dos sillones enfrentados en eje X (-0.42 y +0.42)
+    // Mesa central + dos sillones enfrentados estilo diner boutique en eje X (-0.42 y +0.42)
     g.add(
       part(cyl(0.16, 0.22, 0.05, 8), mats.brassMat, 0, 0.025, 0),
-      part(cyl(0.045, 0.05, 0.68, 8), mats.brassMat, 0, 0.36, 0),
-      part(box(0.42, 0.06, 0.68), mats.marbleMat, 0, 0.72, 0, true),
-      part(cyl(0.055, 0.045, 0.09, 8), ceramicTealMat, 0, 0.79, -0.1),
-      part(sph(0.055, 8, 6), crustGoldMat, 0, 0.78, 0.12),
+      part(cyl(0.048, 0.052, 0.68, 8), mats.brassMat, 0, 0.36, 0),
+      part(box(0.44, 0.06, 0.68), mats.marbleMat, 0, 0.72, 0, true),
+      part(box(0.45, 0.025, 0.69), mats.brassMat, 0, 0.70, 0),
+      part(cyl(0.055, 0.045, 0.09, 8), ceramicTealMat, 0, 0.79, -0.11),
+      part(cyl(0.09, 0.075, 0.018, 10), ceramicWhiteMat, 0, 0.76, 0.12),
+      part(sph(0.058, 8, 6), crustGoldMat, 0, 0.795, 0.12),
     );
     for (const side of [-1, 1]) {
       const sx = side * 0.42;
       const bx = side * 0.56;
       g.add(
-        part(box(0.32, 0.42, 0.72), mats.darkWoodMat, sx, 0.21, 0, true),
-        part(box(0.3, 0.08, 0.68), fabricCoralMat, sx, 0.45, 0),
-        part(box(0.09, 0.48, 0.72), mats.darkWoodMat, bx, 0.66, 0, true),
-        part(box(0.07, 0.42, 0.66), fabricCoralMat, side * 0.51, 0.67, 0),
+        part(box(0.32, 0.42, 0.72), mats.oakMat, sx, 0.21, 0, true),
+        part(box(0.31, 0.09, 0.68), fabricCoralMat, sx, 0.455, 0),
+        part(box(0.09, 0.5, 0.72), mats.oakMat, bx, 0.67, 0, true),
+        part(box(0.075, 0.44, 0.66), fabricCoralMat, side * 0.51, 0.68, 0),
+        part(box(0.1, 0.045, 0.74), fabricCreamMat, bx, 0.93, 0),
       );
     }
   });
 
   const objPastryDisplayIsland = registerItem('objPastryDisplayIsland', (g) => {
-    makeCabinetBase(g, 0.88, 0.84, 0.74, mats.creamMoldingMat, mats.marbleMat);
+    makeCabinetBase(g, 0.88, 0.84, 0.74, fabricCreamMat, mats.marbleMat);
     g.add(
+      part(box(0.76, 0.48, 0.04), fabricCoralMat, 0, 0.42, 0.375),
+      part(box(0.76, 0.48, 0.04), fabricCoralMat, 0, 0.42, -0.375),
       part(box(0.78, 0.04, 0.64), mats.brassMat, 0, 0.86, 0),
-      part(cyl(0.04, 0.05, 0.36, 8), mats.brassMat, 0, 1.04, 0),
-      part(cyl(0.3, 0.3, 0.03, 12), mats.marbleMat, 0, 1.02, 0, true),
-      part(cyl(0.22, 0.22, 0.03, 12), mats.marbleMat, 0, 1.22, 0, true),
+      part(cyl(0.042, 0.052, 0.38, 8), mats.brassMat, 0, 1.05, 0),
+      part(cyl(0.3, 0.3, 0.032, 12), ceramicWhiteMat, 0, 1.02, 0, true),
+      part(cyl(0.22, 0.22, 0.032, 12), ceramicWhiteMat, 0, 1.22, 0, true),
       part(box(0.82, 0.38, 0.68), mats.glassMat, 0, 1.05, 0),
-      part(box(0.86, 0.045, 0.72), mats.darkWoodMat, 0, 1.25, 0),
+      part(box(0.86, 0.05, 0.72), fabricCreamMat, 0, 1.255, 0),
     );
     for (const sx of [-0.41, 0.41]) {
       for (const sz of [-0.34, 0.34]) {
-        g.add(part(box(0.038, 0.4, 0.038), mats.darkWoodMat, sx, 1.05, sz));
+        g.add(part(box(0.04, 0.4, 0.04), mats.brassMat, sx, 1.05, sz));
       }
     }
     for (const px of [-0.22, 0, 0.22]) {
       for (const pz of [-0.16, 0.16]) {
-        g.add(part(sph(0.065, 8, 6), crustGoldMat, px, 0.9, pz));
+        g.add(part(sph(0.072, 8, 6), crustGoldMat, px, 0.905, pz));
       }
     }
     g.add(
-      part(sph(0.06, 8, 6), roseMat, -0.1, 1.07, 0),
-      part(sph(0.06, 8, 6), chocoMat, 0.1, 1.07, 0),
-      part(sph(0.065, 8, 6), neonGlowMat, 0, 1.27, 0),
+      part(sph(0.065, 8, 6), roseMat, -0.1, 1.075, 0),
+      part(sph(0.065, 8, 6), chocoMat, 0.1, 1.075, 0),
+      part(sph(0.07, 8, 6), neonGlowMat, 0, 1.275, 0),
     );
   });
 

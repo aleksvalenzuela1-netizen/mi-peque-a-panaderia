@@ -201,7 +201,7 @@ export function createFloorStyleTexture(
   return finalizeColorTexture(canvas, 5, 4, maxAnisotropy);
 }
 
-/** Suelo artesanal de azulejos cálidos crema y terracota miel con incrustaciones geométricas */
+/** Suelo artesanal isométrico limpio: cerámica crema luminosa y arena cálida con acentos turquesa y oro */
 export function createBakeryTileTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const size = 512;
   const canvas = document.createElement('canvas');
@@ -211,8 +211,8 @@ export function createBakeryTileTexture(maxAnisotropy: number): THREE.CanvasText
 
   const half = size / 2;
   const palette = [
-    ['#fcf7ec', '#f3ead7'],
-    ['#d7c19e', '#c9af88'],
+    ['#fffdf8', '#f6efe2'],
+    ['#efe2cc', '#e5d4b8'],
   ];
 
   for (let y = 0; y < 2; y++) {
@@ -230,24 +230,24 @@ export function createBakeryTileTexture(maxAnisotropy: number): THREE.CanvasText
       ctx.fillStyle = grad;
       ctx.fillRect(x * half, y * half, half, half);
 
-      // Brillo interior sutil de cerámica esmaltada
+      // Destello suave satinado estilo simulación isométrica limpia
       ctx.fillStyle = isWarm
-        ? 'rgba(255, 248, 232, 0.16)'
-        : 'rgba(255, 255, 255, 0.28)';
-      ctx.fillRect(x * half + 10, y * half + 10, half - 20, half - 20);
+        ? 'rgba(255, 250, 240, 0.22)'
+        : 'rgba(255, 255, 255, 0.36)';
+      ctx.fillRect(x * half + 8, y * half + 8, half - 16, half - 16);
 
-      // Marco fino interior del azulejo
+      // Bisel interior muy limpio
       ctx.strokeStyle = isWarm
-        ? 'rgba(122, 82, 48, 0.16)'
-        : 'rgba(196, 162, 118, 0.22)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(x * half + 12, y * half + 12, half - 24, half - 24);
+        ? 'rgba(158, 118, 82, 0.16)'
+        : 'rgba(208, 178, 142, 0.2)';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(x * half + 10, y * half + 10, half - 20, half - 20);
     }
   }
 
-  // Juntas de mortero cálido
-  ctx.strokeStyle = 'rgba(104, 72, 46, 0.28)';
-  ctx.lineWidth = 6;
+  // Juntas de mortero limpias y definidas
+  ctx.strokeStyle = 'rgba(136, 106, 78, 0.26)';
+  ctx.lineWidth = 5;
   ctx.strokeRect(0, 0, size, size);
   ctx.beginPath();
   ctx.moveTo(half, 0);
@@ -256,7 +256,7 @@ export function createBakeryTileTexture(maxAnisotropy: number): THREE.CanvasText
   ctx.lineTo(size, half);
   ctx.stroke();
 
-  // Rombos decorativos en intersecciones (acento turquesa y dorado)
+  // Rombos decorativos nítidos en intersecciones (turquesa vibrante y dorado suave)
   const diamondPts = [
     [half, half],
     [0, 0],
@@ -272,18 +272,18 @@ export function createBakeryTileTexture(maxAnisotropy: number): THREE.CanvasText
     ctx.save();
     ctx.translate(dx, dy);
     ctx.rotate(Math.PI / 4);
-    ctx.fillStyle = idx === 0 ? '#18a89a' : '#dfa43a';
-    ctx.fillRect(-11, -11, 22, 22);
-    ctx.strokeStyle = '#fff9eb';
+    ctx.fillStyle = idx === 0 ? '#18b8a4' : '#f2b838';
+    ctx.fillRect(-10, -10, 20, 20);
+    ctx.strokeStyle = '#fffdf7';
     ctx.lineWidth = 2;
-    ctx.strokeRect(-11, -11, 22, 22);
+    ctx.strokeRect(-10, -10, 20, 20);
     ctx.restore();
   });
 
   return finalizeColorTexture(canvas, 5, 4, maxAnisotropy);
 }
 
-/** Madera de roble miel artesanal con vetas cálidas y tablones */
+/** Madera de roble miel satinada con vetas suaves y tablones limpios estilo tycoon isométrico */
 export function createOakWoodTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
@@ -292,53 +292,53 @@ export function createOakWoodTexture(maxAnisotropy: number): THREE.CanvasTexture
   const ctx = canvas.getContext('2d')!;
 
   const baseGrad = ctx.createLinearGradient(0, 0, 0, size);
-  baseGrad.addColorStop(0, '#c98242');
-  baseGrad.addColorStop(0.5, '#ba7336');
-  baseGrad.addColorStop(1, '#c47d3d');
+  baseGrad.addColorStop(0, '#d9934c');
+  baseGrad.addColorStop(0.5, '#cc823d');
+  baseGrad.addColorStop(1, '#d48b45');
   ctx.fillStyle = baseGrad;
   ctx.fillRect(0, 0, size, size);
 
-  // Vetas orgánicas
-  for (let i = 0; i < 48; i++) {
-    const y = (i / 48) * size;
+  // Vetas suaves y limpias sin ruido oscuro excesivo
+  for (let i = 0; i < 36; i++) {
+    const y = (i / 36) * size;
     ctx.strokeStyle =
-      i % 3 === 0 ? 'rgba(92, 44, 14, 0.24)' : 'rgba(255, 206, 142, 0.26)';
-    ctx.lineWidth = 1 + (i % 3);
+      i % 3 === 0 ? 'rgba(112, 54, 18, 0.16)' : 'rgba(255, 224, 174, 0.24)';
+    ctx.lineWidth = 1.2 + (i % 2);
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.bezierCurveTo(
       size * 0.33,
-      y + Math.sin(i * 0.9) * 4.5,
+      y + Math.sin(i * 0.85) * 3.5,
       size * 0.66,
-      y - Math.cos(i * 0.9) * 4.5,
+      y - Math.cos(i * 0.85) * 3.5,
       size,
       y,
     );
     ctx.stroke();
   }
 
-  // Divisiones de tablones con bisel luminoso
+  // Divisiones de tablones nítidas con bisel luminoso
   for (let p = 1; p < 4; p++) {
     const py = (p * size) / 4;
-    ctx.strokeStyle = 'rgba(72, 34, 10, 0.36)';
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(92, 44, 16, 0.28)';
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(0, py);
     ctx.lineTo(size, py);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(255, 224, 174, 0.25)';
+    ctx.strokeStyle = 'rgba(255, 234, 192, 0.3)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(0, py + 2.5);
-    ctx.lineTo(size, py + 2.5);
+    ctx.moveTo(0, py + 2);
+    ctx.lineTo(size, py + 2);
     ctx.stroke();
   }
 
   return finalizeColorTexture(canvas, 2, 2, maxAnisotropy);
 }
 
-/** Textura de ladrillo artesanal cálido para el zócalo de fachada y hornos */
+/** Textura de ladrillo terracota-coral vibrante y limpio para hornos y zócalo artesanal */
 export function createBrickTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const width = 512;
   const height = 256;
@@ -347,15 +347,15 @@ export function createBrickTexture(maxAnisotropy: number): THREE.CanvasTexture {
   canvas.height = height;
   const ctx = canvas.getContext('2d')!;
 
-  // Mortero cálido claro
-  ctx.fillStyle = '#ead9c3';
+  // Mortero crema limpio de alto contraste
+  ctx.fillStyle = '#f5eadb';
   ctx.fillRect(0, 0, width, height);
 
   const rows = 6;
   const cols = 6;
   const bw = width / cols;
   const bh = height / rows;
-  const shades = ['#d66b46', '#c95c3a', '#de7850', '#bf5334', '#d16842'];
+  const shades = ['#e05d44', '#d64f39', '#e86f51', '#cc4935', '#de6147'];
 
   for (let r = 0; r < rows; r++) {
     const offset = (r % 2) * (bw * 0.5);
@@ -368,12 +368,12 @@ export function createBrickTexture(maxAnisotropy: number): THREE.CanvasTexture {
 
       ctx.fillStyle = shade;
       ctx.beginPath();
-      ctx.roundRect(bx, by, rw, rh, 4);
+      ctx.roundRect(bx, by, rw, rh, 5);
       ctx.fill();
 
-      // Sutil luz superior en cada ladrillo
-      ctx.fillStyle = 'rgba(255, 232, 200, 0.16)';
-      ctx.fillRect(bx + 3, by + 2, rw - 6, 5);
+      // Bisel luminoso superior estilo isométrico limpio
+      ctx.fillStyle = 'rgba(255, 240, 218, 0.24)';
+      ctx.fillRect(bx + 3, by + 2, rw - 6, 6);
     }
   }
 

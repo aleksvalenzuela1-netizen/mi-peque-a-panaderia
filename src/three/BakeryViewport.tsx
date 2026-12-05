@@ -629,11 +629,11 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       }
     });
 
-    // 5. Iluminación rica y equilibrada para distinguir claramente muebles, vitrinas y color de pared
-    const hemiLight = new THREE.HemisphereLight(0xe4f3ff, 0xb58860, 0.96);
+    // 5. Iluminación isométrica limpia y equilibrada con sombras suaves para resaltar mobiliario, pan y personajes
+    const hemiLight = new THREE.HemisphereLight(0xf0f8ff, 0xc9a07a, 1.04);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff5e0, 2.0);
+    const keyLight = new THREE.DirectionalLight(0xfff9ee, 2.05);
     keyLight.position.set(11.5, 16.5, 9.5);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.width = 2048;
@@ -645,26 +645,26 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     keyLight.shadow.camera.right = d;
     keyLight.shadow.camera.top = d;
     keyLight.shadow.camera.bottom = -d;
-    keyLight.shadow.radius = 3.5;
-    keyLight.shadow.bias = -0.0004;
-    keyLight.shadow.normalBias = 0.024;
+    keyLight.shadow.radius = 2.8;
+    keyLight.shadow.bias = -0.00035;
+    keyLight.shadow.normalBias = 0.022;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xd4eeff, 0.85);
+    const rimLight = new THREE.DirectionalLight(0xdcf2ff, 0.92);
     rimLight.position.set(-10, 9.5, -10);
     scene.add(rimLight);
 
-    // Luz interior blanco-cálida limpia para que cada mueble y tono de pared conserve su color real
-    const interiorWarmLight = new THREE.PointLight(0xffe9c8, 2.55, 16.5, 1.35);
+    // Luz interior limpia para que cada mueble, vitrina y personaje mantenga colores vivos y saturados
+    const interiorWarmLight = new THREE.PointLight(0xfff2dc, 2.65, 17, 1.32);
     interiorWarmLight.position.set(0, 3.25, -0.25);
     scene.add(interiorWarmLight);
 
     // Luz focal cálida sobre las vitrinas iluminadas de pan
-    const vitrineGlowLight = new THREE.PointLight(0xfff0c8, 1.85, 8.5, 1.8);
+    const vitrineGlowLight = new THREE.PointLight(0xfff4d4, 1.95, 8.8, 1.75);
     vitrineGlowLight.position.set(-0.6, 2.05, 0.9);
     scene.add(vitrineGlowLight);
 
-    const ovenGlowLight = new THREE.PointLight(0xff842b, 1.95, 8.5, 2);
+    const ovenGlowLight = new THREE.PointLight(0xff8a30, 2.0, 8.5, 2);
     ovenGlowLight.position.set(-2.0, 1.65, -2.2);
     scene.add(ovenGlowLight);
 
@@ -949,7 +949,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       const targetShadowSize =
         settings.quality === 'low' ? 512 : settings.quality === 'medium' ? 1024 : 2048;
       const targetShadowRadius =
-        settings.quality === 'low' ? 1 : settings.quality === 'medium' ? 2 : 3.5;
+        settings.quality === 'low' ? 1 : settings.quality === 'medium' ? 2 : 2.8;
 
       const shadowsChanged = renderer.shadowMap.enabled !== wantShadows;
       const shadowSizeChanged =
@@ -994,9 +994,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         rimLight.visible = false;
         vitrineGlowLight.visible = false;
         ovenGlowLight.visible = false;
-        hemiLight.intensity = 1.18;
+        hemiLight.intensity = 1.2;
         scene.fog = null;
-        renderer.toneMappingExposure = 1.14;
+        renderer.toneMappingExposure = 1.15;
         activeWeatherCount = 32;
         maxTitlePedestrians = 2;
         maxFloatingSprites = 6;
@@ -1004,7 +1004,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         rimLight.visible = true;
         vitrineGlowLight.visible = false;
         ovenGlowLight.visible = true;
-        hemiLight.intensity = 0.98;
+        hemiLight.intensity = 1.05;
         scene.fog = baseFog;
         renderer.toneMappingExposure = 1.18;
         activeWeatherCount = 64;
@@ -1014,9 +1014,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         rimLight.visible = true;
         vitrineGlowLight.visible = true;
         ovenGlowLight.visible = true;
-        hemiLight.intensity = 0.96;
+        hemiLight.intensity = 1.04;
         scene.fog = baseFog;
-        renderer.toneMappingExposure = 1.18;
+        renderer.toneMappingExposure = 1.19;
         activeWeatherCount = WEATHER_COUNT;
         maxTitlePedestrians = titlePedestrians.length;
         maxFloatingSprites = 14;
