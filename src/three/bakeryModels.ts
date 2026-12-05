@@ -10,8 +10,10 @@
 import * as THREE from 'three';
 import {
   BAKERY_LAYOUT,
+  BakeryFloorZoneId,
   CoreProductId,
   CustomerTier,
+  FLOOR_ZONES_CATALOG,
   getBaseMovableId,
   MovableObjectId,
   PromoterSkinId,
@@ -40,11 +42,26 @@ import {
 } from './proceduralTextures';
 import { createExtraShopItemModels } from './shopItemModels';
 
+export interface FloorZoneSceneNode {
+  id: BakeryFloorZoneId;
+  plotGroup: THREE.Group;
+  structureGroup: THREE.Group;
+  badgeSprite: THREE.Sprite;
+  badgeCanvas: HTMLCanvasElement;
+  badgeTex: THREE.CanvasTexture;
+  borderMat: THREE.MeshBasicMaterial;
+  lastBadgeKey: string;
+}
+
 export interface BakerySceneRefs {
   ovenEmbers: THREE.MeshStandardMaterial[];
   ovenUpperDecks: THREE.Group[];
   ovenGroups: THREE.Group[];
+  ovenTrayStacks: THREE.Object3D[][];
+  displayGroups: THREE.Group[];
+  counterGroup: THREE.Group;
   displayBreadMeshes: Record<CoreProductId, THREE.Object3D[]>;
+  coldPastryMeshes: THREE.Object3D[];
   flourSackMeshes: THREE.Object3D[];
   openSignMesh: THREE.Mesh;
   openSignMat: THREE.MeshStandardMaterial;
@@ -54,6 +71,7 @@ export interface BakerySceneRefs {
   bakerLeftArm: THREE.Object3D;
   bakerRightArm: THREE.Object3D;
   bakerTrayGroup: THREE.Group;
+  bakerTrayStackMeshes: THREE.Object3D[];
   bakerLeftLeg: THREE.Object3D;
   bakerRightLeg: THREE.Object3D;
   bakerApronMat: THREE.MeshStandardMaterial;
@@ -117,6 +135,14 @@ export interface BakerySceneRefs {
   setFloorStyleMap: (tex: THREE.CanvasTexture) => void;
   floorGrimeSpots: THREE.Object3D[];
   updateBakerySignName: (bakeryName: string, lang?: 'es' | 'en') => void;
+  floorZones: Record<BakeryFloorZoneId, FloorZoneSceneNode>;
+  floorZoneClickTargets: THREE.Object3D[];
+  updateFloorZoneBadge: (
+    zoneId: BakeryFloorZoneId,
+    label: string,
+    costText: string,
+    affordable: boolean,
+  ) => void;
   clickTargets: THREE.Object3D[];
   contactShadowTex: THREE.CanvasTexture;
   plasterMat: THREE.MeshStandardMaterial;
@@ -1229,6 +1255,7 @@ export function buildBakeryWorld(
   const ovenEmbers: THREE.MeshStandardMaterial[] = [];
   const ovenUpperDecks: THREE.Group[] = [];
   const ovenGroups: THREE.Group[] = [];
+  const ovenTrayStacks: THREE.Object3D[][] = [];
 
   BAKERY_LAYOUT.ovens.forEach((pos, ovenIdx) => {
     const oven = new THREE.Group();
@@ -1339,6 +1366,29 @@ export function buildBakeryWorld(
     upperDeck.visible = false;
     ovenUpperDecks.push(upperDeck);
     oven.add(upperDeck);
+
+    // Charola de salida con panes apilados físicamente en el borde frontal del horno
+    const ovenCoolingTray = new THREE.Group();
+    ovenCoolingTray.position.set(0.56, 1.265, 0.5);
+    const coolingBoard = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.032, 0.34), oakMat);
+    const coolingRim = new THREE.Mesh(new THREE.BoxGeometry(0.61, 0.018, 0.37), brassMat);
+    coolingRim.position.y = -0.008;
+    ovenCoolingTray.add(coolingBoard, coolingRim);
+    const trayStackItems: THREE.Object3D[] = [];
+    const ovenStackProducts: CoreProductId[] = ['croissant', 'brioche', 'baguette', 'canela'];
+    for (let s = 0; s < 4; s++) {
+      const tier = Math.floor(s / 2);
+      const side = s % 2 === 0 ? -0.13 : 0.13;
+      const piece = createBreadPiece(ovenStackProducts[(ovenIdx + s) % ovenStackProducts.length]);
+      piece.scale.setScalar(0.68);
+      piece.position.set(side * (tier === 0 ? 1 : 0.6), 0.025 + tier * 0.11, tier === 0 ? 0.02 : -0.01);
+      piece.rotation.y = (s - 1.5) * 0.18;
+      piece.visible = false;
+      ovenCoolingTray.add(piece);
+      trayStackItems.push(piece);
+    }
+    ovenTrayStacks.push(trayStackItems);
+    oven.add(ovenCoolingTray);
 
     tagStation(oven, 'oven', clickTargets);
     if (ovenIdx === 0) {
@@ -1485,21 +1535,36 @@ export function buildBakeryWorld(
     frontGlassSheen.renderOrder = 6;
     vitrine.add(glassHood, frontGlassSheen);
 
-    // Panes 3D detallados y ligeramente más llamativos (visibilidad controlada por stock real)
+    // Panes 3D apilados físicamente en pirámide sobre charolas (crecen y se vacían con el stock real)
     dc.items.forEach((prodId, slotIdx) => {
       const colSlot = slotIdx % 3;
       const shelfTier = Math.floor(slotIdx / 3);
       const sideX = (colSlot - 1) * 0.65;
-      const piecesPerSlot = dc.items.length > 3 ? 2 : 4;
-      for (let b = 0; b < piecesPerSlot; b++) {
-        const col = b % 2;
-        const row = dc.items.length > 3 ? shelfTier : Math.floor(b / 2);
+      const baseShelfY = shelfTier === 0 ? 0.905 : 1.175;
+      const stackOffsets: Array<[number, number, number, number]> =
+        dc.items.length > 3
+          ? [
+              [-0.12, 0.0, 0.14, 0.08],
+              [0.12, 0.0, 0.14, -0.08],
+              [-0.12, 0.0, -0.14, -0.12],
+              [0.12, 0.0, -0.14, 0.12],
+              [-0.04, 0.115, 0.02, 0.16],
+              [0.05, 0.21, -0.02, -0.14],
+            ]
+          : [
+              [-0.12, 0.0, 0.15, 0.1],
+              [0.12, 0.0, 0.15, -0.1],
+              [-0.12, 0.0, -0.14, -0.1],
+              [0.12, 0.0, -0.14, 0.1],
+              [0.0, 0.115, 0.02, 0.06],
+              [0.0, 0.21, -0.02, -0.08],
+            ];
+      for (let b = 0; b < stackOffsets.length; b++) {
+        const [ox, oy, oz, rot] = stackOffsets[b];
         const bread = createBreadPiece(prodId);
-        bread.scale.setScalar(1.08);
-        const yPos = row === 0 ? 0.905 : 1.175;
-        const zPos = col === 0 ? -0.14 : 0.16;
-        bread.position.set(sideX + (col === 0 ? -0.06 : 0.06), yPos, zPos);
-        bread.rotation.y = ((b % 3) - 1) * 0.15;
+        bread.scale.setScalar(b >= 4 ? 0.94 : 1.02);
+        bread.position.set(sideX + ox, baseShelfY + oy, oz);
+        bread.rotation.y = rot;
         vitrine.add(bread);
         if (dispIdx === 0) {
           displayBreadMeshes[prodId].push(bread);
@@ -1908,13 +1973,28 @@ export function buildBakeryWorld(
 
   const bakerTrayGroup = new THREE.Group();
   bakerTrayGroup.position.set(0, 0.72, 0.31);
-  const tray = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.036, 0.3), oakMat);
-  const trayRim = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.02, 0.32), brassMat);
+  const tray = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.036, 0.32), oakMat);
+  const trayRim = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.02, 0.34), brassMat);
   trayRim.position.y = -0.008;
-  const trayLoaf = createBreadPiece('croissant');
-  trayLoaf.scale.setScalar(0.86);
-  trayLoaf.position.set(0, 0.024, 0);
-  bakerTrayGroup.add(tray, trayRim, trayLoaf);
+  bakerTrayGroup.add(tray, trayRim);
+  const bakerTrayStackMeshes: THREE.Object3D[] = [];
+  const bakerStackSpecs: Array<{ prod: CoreProductId; x: number; y: number; z: number }> = [
+    { prod: 'croissant', x: -0.09, y: 0.025, z: 0.02 },
+    { prod: 'brioche', x: 0.09, y: 0.025, z: -0.02 },
+    { prod: 'baguette', x: 0, y: 0.135, z: 0 },
+    { prod: 'canela', x: -0.06, y: 0.235, z: 0.01 },
+    { prod: 'hogaza', x: 0.05, y: 0.33, z: -0.01 },
+  ];
+  for (let i = 0; i < bakerStackSpecs.length; i++) {
+    const sp = bakerStackSpecs[i];
+    const loaf = createBreadPiece(sp.prod);
+    loaf.scale.setScalar(0.76);
+    loaf.position.set(sp.x, sp.y, sp.z);
+    loaf.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.16;
+    loaf.visible = i < 2;
+    bakerTrayGroup.add(loaf);
+    bakerTrayStackMeshes.push(loaf);
+  }
 
   bakerGroup.add(
     bakerShadow,
@@ -4222,6 +4302,395 @@ export function buildBakeryWorld(
     parkingLotGroup.visible = curParking;
   };
 
+  // 10.5 Zonas Desbloqueables en el Piso (Barra Café de Olla/Espresso, 2º Horno, Pasteles Fríos y Mesas VIP)
+  const floorZoneClickTargets: THREE.Object3D[] = [];
+  const coldPastryMeshes: THREE.Object3D[] = [];
+
+  const createPlotFloorTexture = (icon: string, accentHex: number): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, 256, 256);
+    const hexStr = `#${accentHex.toString(16).padStart(6, '0')}`;
+    ctx.fillStyle = `${hexStr}26`;
+    ctx.beginPath();
+    ctx.roundRect(14, 14, 228, 228, 28);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 8;
+    ctx.setLineDash([22, 14]);
+    ctx.beginPath();
+    ctx.roundRect(18, 18, 220, 220, 24);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = 'bold 78px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(icon, 128, 128);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = maxAnisotropy;
+    return tex;
+  };
+
+  const paintFloorZoneBadge = (
+    canvas: HTMLCanvasElement,
+    label: string,
+    costText: string,
+    affordable: boolean,
+  ) => {
+    const ctx = canvas.getContext('2d')!;
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Sombra suave inferior
+    ctx.fillStyle = 'rgba(20, 12, 6, 0.34)';
+    ctx.beginPath();
+    ctx.roundRect(14, 18, w - 28, h - 24, 28);
+    ctx.fill();
+
+    // Fondo vibrante estilo tycoon (verde esmeralda cuando alcanza el dinero, ámbar cálido mientras ahorra)
+    const grad = ctx.createLinearGradient(0, 8, 0, h - 12);
+    if (affordable) {
+      grad.addColorStop(0, '#10b981');
+      grad.addColorStop(1, '#047857');
+    } else {
+      grad.addColorStop(0, '#5a2b14');
+      grad.addColorStop(1, '#3b190b');
+    }
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(10, 10, w - 20, h - 24, 26);
+    ctx.fill();
+
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = affordable ? '#d1fae5' : '#f5b841';
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff9ef';
+    ctx.font = '800 30px system-ui, -apple-system, sans-serif';
+    ctx.fillText(label, w / 2, 46);
+
+    // Pastilla inferior con costo claro
+    ctx.fillStyle = affordable ? '#ecfdf5' : '#fef3c7';
+    ctx.beginPath();
+    ctx.roundRect(w / 2 - 92, 68, 184, 42, 16);
+    ctx.fill();
+
+    ctx.fillStyle = affordable ? '#065f46' : '#92400e';
+    ctx.font = '900 30px system-ui, -apple-system, sans-serif';
+    ctx.fillText(costText, w / 2, 90);
+  };
+
+  const buildCoffeeBarStructure = (): THREE.Group => {
+    const g = new THREE.Group();
+    addFurnitureShadow(g, 2.05, 1.38);
+
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.1, 1.02), darkWoodMat);
+    plinth.position.y = 0.05;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.78, 0.96), oakMat);
+    body.position.y = 0.48;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    const frontAccent = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.44, 0.05), crimsonBakeryMat);
+    frontAccent.position.set(0, 0.47, 0.475);
+    const frontFrame = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.52, 0.04), creamMoldingMat);
+    frontFrame.position.set(0, 0.47, 0.47);
+    const topSlab = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.09, 1.08), marbleMat);
+    topSlab.position.y = 0.91;
+    topSlab.castShadow = true;
+    topSlab.receiveShadow = true;
+    const brassTrim = new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.03, 1.1), brassMat);
+    brassTrim.position.y = 0.86;
+    g.add(plinth, body, frontFrame, frontAccent, brassTrim, topSlab);
+
+    // Máquina de espresso en cobre y cromo (izquierda de la barra)
+    const espBase = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.44, 0.44), copperMat);
+    espBase.position.set(-0.36, 1.17, -0.1);
+    espBase.castShadow = true;
+    const espChrome = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.46), ironMat);
+    espChrome.position.set(-0.36, 1.06, -0.08);
+    const espCap = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.06, 0.46), brassMat);
+    espCap.position.set(-0.36, 1.41, -0.1);
+    const espGauge = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 12), porcelainMat);
+    espGauge.rotation.x = Math.PI / 2;
+    espGauge.position.set(-0.36, 1.28, 0.12);
+    g.add(espBase, espChrome, espCap, espGauge);
+
+    // Olla de barro artesanal para Café de Olla (derecha de la barra)
+    const clayMat = new THREE.MeshStandardMaterial({
+      color: 0xb8522d,
+      roughness: 0.46,
+      metalness: 0.04,
+    });
+    const ollaBody = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 12), clayMat);
+    ollaBody.scale.set(1.06, 0.92, 1.06);
+    ollaBody.position.set(0.38, 1.15, -0.02);
+    ollaBody.castShadow = true;
+    const ollaNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.12, 12), clayMat);
+    ollaNeck.position.set(0.38, 1.35, -0.02);
+    const ollaLid = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.16, 0.04, 12), terracottaTrimMat);
+    ollaLid.position.set(0.38, 1.42, -0.02);
+    const ollaKnob = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), brassMat);
+    ollaKnob.position.set(0.38, 1.46, -0.02);
+    // Tazas de barro/porcelana apiladas al frente
+    for (let m = 0; m < 3; m++) {
+      const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.046, 0.095, 10), porcelainMat);
+      mug.position.set(-0.08 + m * 0.13, 1.005, 0.28);
+      mug.castShadow = true;
+      g.add(mug);
+    }
+    g.add(ollaBody, ollaNeck, ollaLid, ollaKnob);
+    tagStation(g, 'display', clickTargets);
+    return g;
+  };
+
+  const buildColdPastryCaseStructure = (): THREE.Group => {
+    const g = new THREE.Group();
+    addFurnitureShadow(g, 2.05, 1.36);
+
+    const coolTrimMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.38,
+      roughness: 0.25,
+    });
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.1, 0.98), darkWoodMat);
+    plinth.position.y = 0.05;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.66, 0.92), creamMoldingMat);
+    base.position.y = 0.42;
+    base.castShadow = true;
+    base.receiveShadow = true;
+    const mintBand = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.14, 0.94), mintAccentMat);
+    mintBand.position.y = 0.42;
+    const shelfBot = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.07, 0.98), marbleMat);
+    shelfBot.position.y = 0.78;
+    const shelfMid = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.035, 0.56), porcelainMat);
+    shelfMid.position.set(0, 1.12, -0.06);
+    const coolLed = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.03, 0.05), coolTrimMat);
+    coolLed.position.set(0, 1.43, 0.24);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.06, 0.94), creamMoldingMat);
+    canopy.position.y = 1.48;
+    const glassDome = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.64, 0.84), glassMat);
+    glassDome.position.y = 1.14;
+    glassDome.renderOrder = 5;
+    g.add(plinth, base, mintBand, shelfBot, shelfMid, coolLed, canopy, glassDome);
+
+    // Pasteles fríos artesanales en 2 niveles (fresa, chocolate, limón y frutos rojos)
+    const cakeSpecs = [
+      { x: -0.48, y: 0.83, baseCol: 0xfff1f2, icingCol: 0xf43f5e, berryCol: 0xbe123c },
+      { x: 0.0, y: 0.83, baseCol: 0x451a03, icingCol: 0x78350f, berryCol: 0xfbbf24 },
+      { x: 0.48, y: 0.83, baseCol: 0xfef9c3, icingCol: 0xfacc15, berryCol: 0x16a34a },
+      { x: -0.42, y: 1.15, baseCol: 0xfce7f3, icingCol: 0xec4899, berryCol: 0xfff1f2 },
+      { x: 0.0, y: 1.15, baseCol: 0xfef3c7, icingCol: 0xd97706, berryCol: 0x78350f },
+      { x: 0.42, y: 1.15, baseCol: 0xe0f2fe, icingCol: 0x38bdf8, berryCol: 0x1d4ed8 },
+    ];
+    cakeSpecs.forEach((ck) => {
+      const cakeGrp = new THREE.Group();
+      cakeGrp.position.set(ck.x, ck.y, 0.04);
+      const platter = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.16, 0.022, 14), porcelainMat);
+      const layer1 = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.15, 0.155, 0.11, 14),
+        new THREE.MeshStandardMaterial({ color: ck.baseCol, roughness: 0.45 }),
+      );
+      layer1.position.y = 0.066;
+      layer1.castShadow = true;
+      const frosting = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.155, 0.145, 0.04, 14),
+        new THREE.MeshStandardMaterial({ color: ck.icingCol, roughness: 0.25 }),
+      );
+      frosting.position.y = 0.135;
+      const topper = new THREE.Mesh(
+        new THREE.SphereGeometry(0.038, 8, 8),
+        new THREE.MeshStandardMaterial({ color: ck.berryCol, roughness: 0.25 }),
+      );
+      topper.position.y = 0.175;
+      cakeGrp.add(platter, layer1, frosting, topper);
+      g.add(cakeGrp);
+      coldPastryMeshes.push(cakeGrp);
+    });
+
+    tagStation(g, 'display', clickTargets);
+    return g;
+  };
+
+  const buildVipTablesZoneStructure = (): THREE.Group => {
+    const g = new THREE.Group();
+    // Alfombra VIP carmesí con marco dorado sobre el suelo
+    const rugBorder = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.022, 1.66), brassMat);
+    rugBorder.position.y = 0.072;
+    const rugCenter = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.028, 1.54), crimsonBakeryMat);
+    rugCenter.position.y = 0.076;
+    rugCenter.receiveShadow = true;
+    g.add(rugBorder, rugCenter);
+
+    // Mesa VIP redonda con mantel blanco, cubremantel carmesí y torre dorada de postres
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.22, 0.68, 12), brassMat);
+    leg.position.y = 0.36;
+    const cloth = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.54, 0.44, 16), creamClothMat);
+    cloth.position.y = 0.52;
+    cloth.castShadow = true;
+    const redCap = new THREE.Mesh(new THREE.CylinderGeometry(0.49, 0.49, 0.1, 16), crimsonBakeryMat);
+    redCap.position.y = 0.72;
+    const goldRim = new THREE.Mesh(new THREE.TorusGeometry(0.49, 0.022, 8, 20), brassMat);
+    goldRim.rotation.x = Math.PI / 2;
+    goldRim.position.y = 0.77;
+    // Torre de postres dorada
+    const standPole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.035, 0.28, 8), brassMat);
+    standPole.position.y = 0.91;
+    const tierBot = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.02, 14), porcelainMat);
+    tierBot.position.y = 0.84;
+    const tierTop = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.02, 14), porcelainMat);
+    tierTop.position.y = 0.98;
+    const vipPastry = createBreadPiece('tarta');
+    vipPastry.scale.setScalar(0.5);
+    vipPastry.position.y = 1.0;
+    g.add(leg, cloth, redCap, goldRim, standPole, tierBot, tierTop, vipPastry);
+
+    // 2 sillones VIP acolchados enfrentados
+    for (const side of [-1, 1]) {
+      const chair = new THREE.Group();
+      chair.position.set(0, 0, side * 0.62);
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.11, 0.4), crimsonBakeryMat);
+      seat.position.y = 0.44;
+      seat.castShadow = true;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.09), crimsonBakeryMat);
+      back.position.set(0, 0.66, side * 0.18);
+      back.castShadow = true;
+      const goldTrim = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.045, 0.1), brassMat);
+      goldTrim.position.set(0, 0.88, side * 0.18);
+      for (const lx of [-0.15, 0.15]) {
+        for (const lz of [-0.14, 0.14]) {
+          const cLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.018, 0.38, 6), brassMat);
+          cLeg.position.set(lx, 0.21, lz);
+          chair.add(cLeg);
+        }
+      }
+      chair.add(seat, back, goldTrim);
+      g.add(chair);
+    }
+
+    // Postes dorados VIP en el borde derecho hacia el pasillo
+    for (const pz of [-0.52, 0.52]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.032, 0.68, 8), brassMat);
+      post.position.set(0.76, 0.36, pz);
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), brassMat);
+      ball.position.set(0.76, 0.72, pz);
+      g.add(post, ball);
+    }
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.04, 8), crimsonBakeryMat);
+    rope.rotation.x = Math.PI / 2;
+    rope.position.set(0.76, 0.58, 0);
+    g.add(rope);
+
+    tagStation(g, 'seating', clickTargets);
+    return g;
+  };
+
+  const floorZones = {} as Record<BakeryFloorZoneId, FloorZoneSceneNode>;
+
+  FLOOR_ZONES_CATALOG.forEach((cfg) => {
+    const plotGroup = new THREE.Group();
+    plotGroup.position.set(cfg.x, 0, cfg.z);
+
+    const floorTex = createPlotFloorTexture(cfg.icon, cfg.accentHex);
+    const borderMat = new THREE.MeshBasicMaterial({
+      map: floorTex,
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const plotPlane = new THREE.Mesh(new THREE.PlaneGeometry(cfg.width, cfg.depth), borderMat);
+    plotPlane.rotation.x = -Math.PI / 2;
+    plotPlane.position.y = 0.088;
+    plotGroup.add(plotPlane);
+
+    // Hitbox invisible ligeramente elevada para clic/toque súper preciso en móvil y escritorio
+    const hitBox = new THREE.Mesh(
+      new THREE.BoxGeometry(cfg.width, 0.55, cfg.depth),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    hitBox.position.y = 0.3;
+    plotGroup.add(hitBox);
+
+    const badgeCanvas = document.createElement('canvas');
+    badgeCanvas.width = 420;
+    badgeCanvas.height = 132;
+    paintFloorZoneBadge(badgeCanvas, `${cfg.icon} ${cfg.shortNameEs}`, `$${cfg.cost}`, false);
+    const badgeTex = new THREE.CanvasTexture(badgeCanvas);
+    badgeTex.colorSpace = THREE.SRGBColorSpace;
+    const badgeMat = new THREE.SpriteMaterial({
+      map: badgeTex,
+      transparent: true,
+      depthTest: false,
+    });
+    const badgeSprite = new THREE.Sprite(badgeMat);
+    badgeSprite.position.set(0, 1.05, 0);
+    badgeSprite.scale.set(1.75, 0.56, 1);
+    badgeSprite.renderOrder = 18;
+    plotGroup.add(badgeSprite);
+
+    plotGroup.traverse((ch) => {
+      ch.userData.floorZoneId = cfg.id;
+    });
+    floorZoneClickTargets.push(plotGroup);
+    scene.add(plotGroup);
+
+    let structureGroup: THREE.Group;
+    if (cfg.id === 'second_oven') {
+      structureGroup = ovenGroups[1];
+    } else if (cfg.id === 'coffee_bar') {
+      structureGroup = buildCoffeeBarStructure();
+      structureGroup.position.set(cfg.x, 0, cfg.z);
+      structureGroup.visible = false;
+      scene.add(structureGroup);
+    } else if (cfg.id === 'cold_pastry_case') {
+      structureGroup = buildColdPastryCaseStructure();
+      structureGroup.position.set(cfg.x, 0, cfg.z);
+      structureGroup.visible = false;
+      scene.add(structureGroup);
+    } else {
+      structureGroup = buildVipTablesZoneStructure();
+      structureGroup.position.set(cfg.x, 0, cfg.z);
+      structureGroup.visible = false;
+      scene.add(structureGroup);
+    }
+
+    floorZones[cfg.id] = {
+      id: cfg.id,
+      plotGroup,
+      structureGroup,
+      badgeSprite,
+      badgeCanvas,
+      badgeTex,
+      borderMat,
+      lastBadgeKey: '',
+    };
+  });
+
+  const updateFloorZoneBadge = (
+    zoneId: BakeryFloorZoneId,
+    label: string,
+    costText: string,
+    affordable: boolean,
+  ) => {
+    const node = floorZones[zoneId];
+    if (!node) return;
+    const key = `${label}|${costText}|${affordable ? 1 : 0}`;
+    if (node.lastBadgeKey === key) return;
+    node.lastBadgeKey = key;
+    paintFloorZoneBadge(node.badgeCanvas, label, costText, affordable);
+    node.badgeTex.needsUpdate = true;
+  };
+
   // 11. Título 3D reservado (oculto para evitar duplicidad con la placa tipográfica)
   const title3DGroup = new THREE.Group();
   title3DGroup.position.set(0, 4.75, 0.6);
@@ -4240,7 +4709,11 @@ export function buildBakeryWorld(
     ovenEmbers,
     ovenUpperDecks,
     ovenGroups,
+    ovenTrayStacks,
+    displayGroups,
+    counterGroup: counter,
     displayBreadMeshes,
+    coldPastryMeshes,
     flourSackMeshes,
     openSignMesh,
     openSignMat,
@@ -4250,6 +4723,7 @@ export function buildBakeryWorld(
     bakerLeftArm,
     bakerRightArm,
     bakerTrayGroup,
+    bakerTrayStackMeshes,
     bakerLeftLeg,
     bakerRightLeg,
     bakerApronMat,
@@ -4339,6 +4813,9 @@ export function buildBakeryWorld(
         menuTex.needsUpdate = true;
       }
     },
+    floorZones,
+    floorZoneClickTargets,
+    updateFloorZoneBadge,
     clickTargets,
     contactShadowTex,
     plasterMat,

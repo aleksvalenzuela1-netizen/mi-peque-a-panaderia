@@ -19,10 +19,12 @@ import {
 import { formatCompactCurrency } from '../utils/inventorySafe';
 import { getProductText, Language, UI_TEXT } from '../i18n/translations';
 import {
+  BakeryFloorZoneId,
   CORE_MOVABLE_IDS,
   CoreProductId,
   CustomerReaction,
   DEFAULT_MOVABLE_PLACEMENTS,
+  FLOOR_ZONES_CATALOG,
   FloorStyleId,
   GamePhase,
   getBakeryExpansionMetrics,
@@ -102,6 +104,8 @@ interface BakeryViewportProps {
   onSelectPromoter?: () => void;
   onCatchThief?: () => void;
   onClaimPerfectBake?: () => void;
+  onUnlockFloorZone?: (zoneId: BakeryFloorZoneId) => void;
+  onCollectCashPile?: (pileId: string) => void;
   onSelectMovableObject: (id: MovableObjectId) => void;
   onPlacementCellPick: (gx: number, gz: number) => void;
   onPlacementDragCommit: (id: MovableObjectId, gx: number, gz: number, rotSteps: number) => void;
@@ -430,6 +434,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   onSelectPromoter,
   onCatchThief,
   onClaimPerfectBake,
+  onUnlockFloorZone,
+  onCollectCashPile,
   onSelectMovableObject,
   onPlacementCellPick,
   onPlacementDragCommit,
@@ -455,6 +461,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   const onSelectPromoterRef = useRef(onSelectPromoter);
   const onCatchThiefRef = useRef(onCatchThief);
   const onClaimPerfectBakeRef = useRef(onClaimPerfectBake);
+  const onUnlockFloorZoneRef = useRef(onUnlockFloorZone);
+  const onCollectCashPileRef = useRef(onCollectCashPile);
   const onSelectMovableObjectRef = useRef(onSelectMovableObject);
   const onPlacementCellPickRef = useRef(onPlacementCellPick);
   const onPlacementDragCommitRef = useRef(onPlacementDragCommit);
@@ -480,6 +488,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   onSelectPromoterRef.current = onSelectPromoter;
   onCatchThiefRef.current = onCatchThief;
   onClaimPerfectBakeRef.current = onClaimPerfectBake;
+  onUnlockFloorZoneRef.current = onUnlockFloorZone;
+  onCollectCashPileRef.current = onCollectCashPile;
   onSelectMovableObjectRef.current = onSelectMovableObject;
   onPlacementCellPickRef.current = onPlacementCellPick;
   onPlacementDragCommitRef.current = onPlacementDragCommit;
@@ -749,9 +759,256 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       slot.swaySeed = Math.random() * Math.PI * 2;
       slot.sprite.position.set(x, y, z);
       slot.sprite.scale.setScalar(slot.baseScale);
+      slot.mat.color.setHex(0xffffff);
       slot.mat.opacity = 0;
       slot.sprite.visible = true;
     }
+
+    function emitFlourPuff(x: number, y: number, z: number, count = 4) {
+      if (!graphicsSettingsRef.current.particlesEnabled) return;
+      const clamped = graphicsSettingsRef.current.quality === 'low' ? Math.min(2, count) : count;
+      for (let k = 0; k < clamped; k++) {
+        const slot = steamPool[steamCursor];
+        steamCursor = (steamCursor + 1) % STEAM_POOL_SIZE;
+        const angle = (k / Math.max(1, clamped)) * Math.PI * 2 + Math.random() * 0.5;
+        const spd = 0.28 + Math.random() * 0.34;
+        slot.active = true;
+        slot.age = 0;
+        slot.maxAge = 0.72 + Math.random() * 0.32;
+        slot.vy = 0.36 + Math.random() * 0.28;
+        slot.vx = Math.cos(angle) * spd;
+        slot.vz = Math.sin(angle) * spd;
+        slot.baseScale = 0.28 + Math.random() * 0.14;
+        slot.swaySeed = Math.random() * Math.PI * 2;
+        slot.sprite.position.set(x, y, z);
+        slot.sprite.scale.setScalar(slot.baseScale);
+        slot.mat.color.setHex(0xfff6e5);
+        slot.mat.opacity = 0;
+        slot.sprite.visible = true;
+      }
+    }
+
+    // Estela ligera de movimiento rápido (reutilizando textura suave de vapor, 0 draw calls extra en reposo)
+    const TRAIL_POOL_SIZE = 22;
+    interface SpeedTrailParticle {
+      sprite: THREE.Sprite;
+      mat: THREE.SpriteMaterial;
+      active: boolean;
+      age: number;
+      maxAge: number;
+      baseScale: number;
+    }
+    const speedTrailPool: SpeedTrailParticle[] = [];
+    for (let i = 0; i < TRAIL_POOL_SIZE; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: steamTex,
+        color: 0xffe8b5,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.visible = false;
+      sprite.renderOrder = 12;
+      scene.add(sprite);
+      speedTrailPool.push({
+        sprite,
+        mat,
+        active: false,
+        age: 0,
+        maxAge: 0.38,
+        baseScale: 0.26,
+      });
+    }
+    let trailCursor = 0;
+    let trailEmitAccum = 0;
+    const prevStaffPos = {
+      bakerX: 0,
+      bakerZ: 0,
+      cashierX: 0,
+      cashierZ: 0,
+      serverX: 0,
+      serverZ: 0,
+      baristaX: 0,
+      baristaZ: 0,
+      initialized: false,
+    };
+
+    function emitSpeedTrail(x: number, z: number, colorHex = 0xffe8b5) {
+      if (
+        !graphicsSettingsRef.current.particlesEnabled ||
+        graphicsSettingsRef.current.quality === 'low'
+      ) {
+        return;
+      }
+      const tr = speedTrailPool[trailCursor];
+      trailCursor = (trailCursor + 1) % TRAIL_POOL_SIZE;
+      tr.active = true;
+      tr.age = 0;
+      tr.maxAge = 0.36;
+      tr.baseScale = 0.28;
+      tr.mat.color.setHex(colorHex);
+      tr.mat.opacity = 0.42;
+      tr.sprite.position.set(x, 0.16, z);
+      tr.sprite.scale.setScalar(tr.baseScale);
+      tr.sprite.visible = true;
+    }
+
+    // Pilas físicas de billetes y monedas (reutilizables con geometrías compartidas)
+    const billGeo = new THREE.BoxGeometry(0.24, 0.022, 0.13);
+    const billBandGeo = new THREE.BoxGeometry(0.055, 0.025, 0.136);
+    const coinGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.02, 10);
+    const billGreenMat = new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      roughness: 0.35,
+      metalness: 0.05,
+    });
+    const billBandMat = new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      roughness: 0.4,
+      metalness: 0.05,
+    });
+    const coinGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      roughness: 0.24,
+      metalness: 0.65,
+    });
+    const cashHitMat = new THREE.MeshBasicMaterial({ visible: false });
+    const cashHitGeo = new THREE.BoxGeometry(0.68, 0.65, 0.56);
+
+    interface CashPileVisualSlot {
+      group: THREE.Group;
+      bills: THREE.Group[];
+      coins: THREE.Mesh[];
+      pileId: string | null;
+      lastBillCount: number;
+      bounceTimer: number;
+    }
+    const CASH_PILE_POOL_SIZE = 10;
+    const cashPilePool: CashPileVisualSlot[] = [];
+    const cashPileClickTargets: THREE.Object3D[] = [];
+    for (let i = 0; i < CASH_PILE_POOL_SIZE; i++) {
+      const group = new THREE.Group();
+      group.visible = false;
+      const hitBox = new THREE.Mesh(cashHitGeo, cashHitMat);
+      hitBox.position.y = 0.24;
+      group.add(hitBox);
+
+      const bills: THREE.Group[] = [];
+      for (let b = 0; b < 14; b++) {
+        const bg = new THREE.Group();
+        const leaf = new THREE.Mesh(billGeo, billGreenMat);
+        leaf.castShadow = true;
+        const band = new THREE.Mesh(billBandGeo, billBandMat);
+        bg.add(leaf, band);
+        const col = b % 2;
+        const tier = Math.floor(b / 2);
+        bg.position.set(col === 0 ? -0.11 : 0.12, 0.015 + tier * 0.028, col === 0 ? 0.02 : -0.04);
+        bg.rotation.y = (col === 0 ? 0.14 : -0.18) + (tier % 3) * 0.05;
+        bg.visible = false;
+        group.add(bg);
+        bills.push(bg);
+      }
+
+      const coins: THREE.Mesh[] = [];
+      for (let c = 0; c < 4; c++) {
+        const coin = new THREE.Mesh(coinGeo, coinGoldMat);
+        coin.position.set(0.24, 0.012 + c * 0.024, 0.12);
+        coin.visible = false;
+        group.add(coin);
+        coins.push(coin);
+      }
+
+      scene.add(group);
+      cashPileClickTargets.push(group);
+      cashPilePool.push({
+        group,
+        bills,
+        coins,
+        pileId: null,
+        lastBillCount: 0,
+        bounceTimer: 0,
+      });
+    }
+
+    // Pool de billetes voladores animados al recoger una pila de dinero
+    interface FlyingBillParticle {
+      mesh: THREE.Group;
+      active: boolean;
+      age: number;
+      duration: number;
+      sx: number;
+      sy: number;
+      sz: number;
+      tx: number;
+      ty: number;
+      tz: number;
+      arcHeight: number;
+      spinY: number;
+    }
+    const FLYING_BILL_POOL_SIZE = 24;
+    const flyingBillPool: FlyingBillParticle[] = [];
+    for (let i = 0; i < FLYING_BILL_POOL_SIZE; i++) {
+      const m = new THREE.Group();
+      const leaf = new THREE.Mesh(billGeo, billGreenMat);
+      const band = new THREE.Mesh(billBandGeo, billBandMat);
+      m.add(leaf, band);
+      m.visible = false;
+      scene.add(m);
+      flyingBillPool.push({
+        mesh: m,
+        active: false,
+        age: 0,
+        duration: 0.48,
+        sx: 0,
+        sy: 0,
+        sz: 0,
+        tx: 0,
+        ty: 0,
+        tz: 0,
+        arcHeight: 0.9,
+        spinY: 8,
+      });
+    }
+    let flyingBillCursor = 0;
+
+    function launchFlyingBills(
+      sx: number,
+      sy: number,
+      sz: number,
+      tx: number,
+      tz: number,
+      count = 4,
+    ) {
+      const n = Math.max(2, Math.min(7, count));
+      for (let k = 0; k < n; k++) {
+        const fb = flyingBillPool[flyingBillCursor];
+        flyingBillCursor = (flyingBillCursor + 1) % FLYING_BILL_POOL_SIZE;
+        fb.active = true;
+        fb.age = -k * 0.045;
+        fb.duration = 0.42 + Math.random() * 0.14;
+        fb.sx = sx + (Math.random() - 0.5) * 0.25;
+        fb.sy = sy + k * 0.04;
+        fb.sz = sz + (Math.random() - 0.5) * 0.25;
+        fb.tx = tx;
+        fb.ty = 1.15;
+        fb.tz = tz;
+        fb.arcHeight = 0.72 + Math.random() * 0.45;
+        fb.spinY = (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 6);
+        fb.mesh.position.set(fb.sx, fb.sy, fb.sz);
+        fb.mesh.scale.setScalar(1.05);
+        fb.mesh.visible = false;
+      }
+    }
+
+    // Temporizadores ligeros de rebote de impacto (vitrinas, caja, empleados y zonas desbloqueadas)
+    let displayBounceTimer = 0;
+    let counterBounceTimer = 0;
+    let bakerBounceTimer = 0;
+    let cashierBounceTimer = 0;
+    let serverBounceTimer = 0;
+    const floorZoneUnlockBounce: Partial<Record<BakeryFloorZoneId, number>> = {};
+    const prevUnlockedFloorZones = new Set<BakeryFloorZoneId>();
 
     const sparkTex = createSparkTexture();
     const SPARK_POOL_SIZE = 28;
@@ -1451,6 +1708,43 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
               onServeTableCustomerRef.current?.(matchedId);
               return;
             }
+          }
+        }
+      }
+
+      // 1a0) Comprobar si el jugador tocó una pila física de billetes/monedas para recogerla al instante
+      const visibleCashSlots = cashPilePool.filter((s) => s.group.visible && s.pileId);
+      if (visibleCashSlots.length > 0) {
+        const cashHits = raycaster.intersectObjects(
+          visibleCashSlots.map((s) => s.group),
+          true,
+        );
+        if (cashHits.length > 0) {
+          let hitNode: THREE.Object3D | null = cashHits[0].object;
+          let matchedPileId: string | null = null;
+          while (hitNode) {
+            if (typeof hitNode.userData?.cashPileId === 'string') {
+              matchedPileId = hitNode.userData.cashPileId;
+              break;
+            }
+            hitNode = hitNode.parent;
+          }
+          if (matchedPileId) {
+            onCollectCashPileRef.current?.(matchedPileId);
+            return;
+          }
+        }
+      }
+
+      // 1a1) Comprobar si el jugador tocó una parcela desbloqueable del piso (café, 2º horno, pasteles fríos, mesas VIP)
+      const visibleFloorPlots = world.floorZoneClickTargets.filter((p) => p.visible);
+      if (visibleFloorPlots.length > 0) {
+        const plotHits = raycaster.intersectObjects(visibleFloorPlots, true);
+        if (plotHits.length > 0) {
+          const zId = plotHits[0].object.userData.floorZoneId as BakeryFloorZoneId | undefined;
+          if (zId) {
+            onUnlockFloorZoneRef.current?.(zId);
+            return;
           }
         }
       }
@@ -2590,7 +2884,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         }
       }
 
-      // B) Panes visibles en vitrinas según stock real
+      // B) Panes apilados físicamente en vitrinas, charolas de horno y vitrina fría según stock real
       (Object.keys(world.displayBreadMeshes) as CoreProductId[]).forEach((pid) => {
         const meshes = world.displayBreadMeshes[pid];
         const stock = sim.products[pid].unlocked ? sim.products[pid].stock : 0;
@@ -2600,6 +2894,139 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           m.visible = idx < visibleCount;
         });
       });
+
+      // Charolas físicas de salida en cada horno según actividad y stock recién horneado
+      const totalStockNow = sim.getTotalOrderableStock();
+      for (let oi = 0; oi < world.ovenTrayStacks.length; oi++) {
+        const trayItems = world.ovenTrayStacks[oi];
+        const ovenBusy = sim.activeBatches.some((b) => b.ovenIndex === oi);
+        const visibleTrayCount =
+          totalStockNow <= 0 ? 0 : Math.min(trayItems.length, ovenBusy ? 3 : Math.ceil(totalStockNow / 5));
+        for (let k = 0; k < trayItems.length; k++) {
+          trayItems[k].visible = k < visibleTrayCount;
+        }
+      }
+
+      // Pasteles fríos visibles dentro de la Vitrina de Pasteles Fríos
+      const coldStock =
+        (sim.products.tarta?.stock ?? 0) +
+        (sim.products.brioche?.stock ?? 0) +
+        (sim.products.canela?.stock ?? 0);
+      const coldVisibleCount =
+        coldStock <= 0
+          ? 2
+          : Math.min(world.coldPastryMeshes.length, Math.max(2, Math.ceil(coldStock / 3)));
+      for (let i = 0; i < world.coldPastryMeshes.length; i++) {
+        world.coldPastryMeshes[i].visible = i < coldVisibleCount;
+      }
+
+      // Rebotes suaves de vitrina y mostrador al colocar pan o cobrar
+      if (displayBounceTimer > 0) {
+        displayBounceTimer = Math.max(0, displayBounceTimer - rawDt);
+        const dp = Math.sin((displayBounceTimer / 0.34) * Math.PI) * 0.065;
+        for (let di = 0; di < world.displayGroups.length; di++) {
+          world.displayGroups[di].scale.set(1 - dp * 0.4, 1 + dp, 1 - dp * 0.4);
+        }
+      } else {
+        for (let di = 0; di < world.displayGroups.length; di++) {
+          world.displayGroups[di].scale.set(1, 1, 1);
+        }
+      }
+      if (counterBounceTimer > 0) {
+        counterBounceTimer = Math.max(0, counterBounceTimer - rawDt);
+        const cp = Math.sin((counterBounceTimer / 0.28) * Math.PI) * 0.05;
+        world.counterGroup.scale.set(1 - cp * 0.35, 1 + cp, 1 - cp * 0.35);
+      } else {
+        world.counterGroup.scale.set(1, 1, 1);
+      }
+
+      // B2) Zonas desbloqueables en el piso con costo flotante y aparición con rebote al desbloquear
+      const curLangZones = langRef.current;
+      for (let zi = 0; zi < FLOOR_ZONES_CATALOG.length; zi++) {
+        const cfg = FLOOR_ZONES_CATALOG[zi];
+        const node = world.floorZones[cfg.id];
+        if (!node) continue;
+        const unlocked = sim.isFloorZoneUnlocked(cfg.id);
+        if (unlocked && !prevUnlockedFloorZones.has(cfg.id)) {
+          prevUnlockedFloorZones.add(cfg.id);
+          floorZoneUnlockBounce[cfg.id] = 0.52;
+        } else if (!unlocked && prevUnlockedFloorZones.has(cfg.id)) {
+          prevUnlockedFloorZones.delete(cfg.id);
+        }
+
+        const showPlot = !unlocked && curPhase === 'playing';
+        node.plotGroup.visible = showPlot;
+        if (showPlot) {
+          const affordable = sim.money >= cfg.cost;
+          const label = `${cfg.icon} ${curLangZones === 'en' ? cfg.shortNameEn : cfg.shortNameEs}`;
+          const costText = affordable
+            ? `${curLangZones === 'en' ? 'UNLOCK' : 'ABRIR'} $${cfg.cost}`
+            : `$${cfg.cost}`;
+          world.updateFloorZoneBadge(cfg.id, label, costText, affordable);
+          node.badgeSprite.visible = !editModeRef.current && !hasModalOpenRef.current;
+          node.badgeSprite.position.y = 1.08 + Math.sin(nowSec * 2.8 + zi * 1.1) * 0.065;
+          node.borderMat.opacity = affordable
+            ? 0.85 + Math.sin(nowSec * 4.5 + zi) * 0.14
+            : 0.65;
+        }
+
+        if (cfg.id === 'second_oven') {
+          if (unlocked) {
+            node.structureGroup.visible = true;
+          }
+        } else {
+          node.structureGroup.visible = unlocked;
+        }
+
+        const zBounce = floorZoneUnlockBounce[cfg.id] ?? 0;
+        if (zBounce > 0) {
+          floorZoneUnlockBounce[cfg.id] = Math.max(0, zBounce - rawDt);
+          const tNorm = 1 - zBounce / 0.52;
+          const overshoot = 1 + Math.sin(tNorm * Math.PI) * 0.16;
+          const s = THREE.MathUtils.lerp(0.35, 1, Math.min(1, tNorm * 1.35)) * overshoot;
+          node.structureGroup.scale.set(s, s, s);
+        } else if (cfg.id !== 'second_oven') {
+          node.structureGroup.scale.set(1, 1, 1);
+        }
+      }
+
+      // B3) Pilas físicas de billetes y monedas sobre mostrador y mesas
+      for (let i = 0; i < cashPilePool.length; i++) {
+        const slot = cashPilePool[i];
+        const pile = sim.cashPiles[i];
+        if (!pile) {
+          slot.group.visible = false;
+          slot.pileId = null;
+          slot.lastBillCount = 0;
+          continue;
+        }
+        slot.group.visible = true;
+        slot.group.position.set(pile.x, pile.y, pile.z);
+        if (slot.pileId !== pile.id || slot.lastBillCount !== pile.billCount) {
+          slot.pileId = pile.id;
+          slot.lastBillCount = pile.billCount;
+          slot.bounceTimer = 0.28;
+          slot.group.traverse((ch) => {
+            ch.userData.cashPileId = pile.id;
+          });
+        }
+        const visibleBills = Math.max(1, Math.min(slot.bills.length, pile.billCount));
+        for (let b = 0; b < slot.bills.length; b++) {
+          slot.bills[b].visible = b < visibleBills;
+        }
+        const visibleCoins = Math.min(slot.coins.length, Math.max(1, Math.ceil(pile.billCount / 3)));
+        for (let c = 0; c < slot.coins.length; c++) {
+          slot.coins[c].visible = c < visibleCoins;
+        }
+        if (slot.bounceTimer > 0) {
+          slot.bounceTimer = Math.max(0, slot.bounceTimer - rawDt);
+          const bp = Math.sin((slot.bounceTimer / 0.28) * Math.PI) * 0.22;
+          slot.group.scale.set(1 - bp * 0.3, 1 + bp, 1 - bp * 0.3);
+        } else {
+          const gentlePulse = 1 + Math.sin(nowSec * 3.8 + i) * 0.025;
+          slot.group.scale.set(gentlePulse, gentlePulse, gentlePulse);
+        }
+      }
 
       // C) Sacos de harina visibles según harinaKg
       const sackRatio = sim.flourKg / Math.max(1, sim.maxFlourKg);
@@ -2810,6 +3237,26 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         const isBakingNow = bakerTask === 'baking';
         const isRestockingNow = bakerTask === 'restocking';
         world.bakerTrayGroup.visible = isRestockingNow;
+        if (isRestockingNow) {
+          const carryLv = Math.max(
+            sim.principalBakers.master_baker.carryLevel,
+            sim.hiredStaff.find((s) => s.role === 'baker')?.capacityLevel ?? 1,
+          );
+          const visibleStack = Math.max(
+            2,
+            Math.min(world.bakerTrayStackMeshes.length, 1 + Math.ceil(carryLv / 2)),
+          );
+          for (let bs = 0; bs < world.bakerTrayStackMeshes.length; bs++) {
+            world.bakerTrayStackMeshes[bs].visible = bs < visibleStack;
+          }
+        }
+        if (bakerBounceTimer > 0) {
+          bakerBounceTimer = Math.max(0, bakerBounceTimer - rawDt);
+          const bp = Math.sin((bakerBounceTimer / 0.28) * Math.PI) * 0.09;
+          world.bakerGroup.scale.set(1 - bp * 0.4, 1 + bp, 1 - bp * 0.4);
+        } else {
+          world.bakerGroup.scale.set(1, 1, 1);
+        }
         const targetBakerHeadX = isBakingNow
           ? 0.12 + Math.sin(nowSec * 6.5) * 0.08
           : isRestockingNow
@@ -3018,6 +3465,65 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           12,
           rawDt,
         );
+      }
+
+      // Rebotes de impacto en cajero y mesero + estela ligera de velocidad al desplazarse rápido
+      if (cashierBounceTimer > 0) {
+        cashierBounceTimer = Math.max(0, cashierBounceTimer - rawDt);
+        const cp = Math.sin((cashierBounceTimer / 0.26) * Math.PI) * 0.09;
+        world.panBotGroup.scale.set(1 - cp * 0.4, 1 + cp, 1 - cp * 0.4);
+      } else {
+        world.panBotGroup.scale.set(1, 1, 1);
+      }
+      if (serverBounceTimer > 0) {
+        serverBounceTimer = Math.max(0, serverBounceTimer - rawDt);
+        const sp = Math.sin((serverBounceTimer / 0.26) * Math.PI) * 0.09;
+        world.serverGroup.scale.set(1 - sp * 0.4, 1 + sp, 1 - sp * 0.4);
+      } else {
+        world.serverGroup.scale.set(1, 1, 1);
+      }
+
+      if (curPhase === 'playing' && sim.speed > 0) {
+        trailEmitAccum += rawDt;
+        if (!prevStaffPos.initialized) {
+          prevStaffPos.bakerX = sim.staff.bakerX;
+          prevStaffPos.bakerZ = sim.staff.bakerZ;
+          prevStaffPos.cashierX = sim.staff.cashierX;
+          prevStaffPos.cashierZ = sim.staff.cashierZ;
+          prevStaffPos.serverX = sim.staff.serverX;
+          prevStaffPos.serverZ = sim.staff.serverZ;
+          prevStaffPos.baristaX = sim.staff.baristaX;
+          prevStaffPos.baristaZ = sim.staff.baristaZ;
+          prevStaffPos.initialized = true;
+        } else if (trailEmitAccum >= 0.14) {
+          const dtTrail = Math.max(0.05, trailEmitAccum);
+          trailEmitAccum = 0;
+          const speedThreshold = 1.65;
+          if (sim.staff.bakerActive) {
+            const v = Math.hypot(sim.staff.bakerX - prevStaffPos.bakerX, sim.staff.bakerZ - prevStaffPos.bakerZ) / dtTrail;
+            if (v >= speedThreshold) emitSpeedTrail(sim.staff.bakerX, sim.staff.bakerZ, 0xfff3d6);
+          }
+          if (sim.staff.cashierActive) {
+            const v = Math.hypot(sim.staff.cashierX - prevStaffPos.cashierX, sim.staff.cashierZ - prevStaffPos.cashierZ) / dtTrail;
+            if (v >= speedThreshold) emitSpeedTrail(sim.staff.cashierX, sim.staff.cashierZ, 0xd1fae5);
+          }
+          if (sim.staff.serverActive) {
+            const v = Math.hypot(sim.staff.serverX - prevStaffPos.serverX, sim.staff.serverZ - prevStaffPos.serverZ) / dtTrail;
+            if (v >= speedThreshold) emitSpeedTrail(sim.staff.serverX, sim.staff.serverZ, 0xe0f2fe);
+          }
+          if (sim.staff.baristaActive) {
+            const v = Math.hypot(sim.staff.baristaX - prevStaffPos.baristaX, sim.staff.baristaZ - prevStaffPos.baristaZ) / dtTrail;
+            if (v >= speedThreshold) emitSpeedTrail(sim.staff.baristaX, sim.staff.baristaZ, 0xfef3c7);
+          }
+          prevStaffPos.bakerX = sim.staff.bakerX;
+          prevStaffPos.bakerZ = sim.staff.bakerZ;
+          prevStaffPos.cashierX = sim.staff.cashierX;
+          prevStaffPos.cashierZ = sim.staff.cashierZ;
+          prevStaffPos.serverX = sim.staff.serverX;
+          prevStaffPos.serverZ = sim.staff.serverZ;
+          prevStaffPos.baristaX = sim.staff.baristaX;
+          prevStaffPos.baristaZ = sim.staff.baristaZ;
+        }
       }
 
       // Promotor Exterior con Botarga (anima en banqueta exterior + skin equipada)
@@ -3404,7 +3910,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           const count = Number(evt.eventParams?.count ?? evt.amount ?? 0);
           const ovenIdx = Math.max(0, Math.min(3, Number(evt.eventParams?.ovenIndex ?? 0)));
           ovenBounceTimers[ovenIdx] = 0.42;
+          bakerBounceTimer = 0.28;
           emitSparkBurst(evt.x, evt.y - 0.15, evt.z, 0xfb923c, 6);
+          emitFlourPuff(evt.x, evt.y - 0.1, evt.z + 0.35, 4);
           if (isPlayingNow) soundEngine.playOvenDing();
           if (count > 0) {
             const bakeLabel =
@@ -3415,6 +3923,51 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
               spawnFloatingBadge(bakeLabel, '#eb6e24', '#fffcf5', evt.x, evt.y, evt.z, false);
             }
           }
+        } else if (evt.type === 'bread_place') {
+          displayBounceTimer = 0.34;
+          bakerBounceTimer = 0.28;
+          emitFlourPuff(evt.x, evt.y, evt.z, 3);
+        } else if (evt.type === 'cash_pickup') {
+          const tx = Number(evt.eventParams?.targetX ?? evt.x);
+          const tz = Number(evt.eventParams?.targetZ ?? evt.z);
+          const bills = Number(evt.eventParams?.billCount ?? 4);
+          launchFlyingBills(evt.x, evt.y, evt.z, tx, tz, Math.min(6, Math.max(2, bills)));
+          counterBounceTimer = 0.28;
+          cashierBounceTimer = 0.26;
+          serverBounceTimer = 0.26;
+          emitSparkBurst(evt.x, evt.y + 0.15, evt.z, 0x34d399, 5);
+          if (isPlayingNow) soundEngine.playCashRegister();
+          if (typeof evt.amount === 'number' && evt.amount > 0) {
+            spawnFloatingBadge(
+              `+${formatCompactCurrency(evt.amount)}`,
+              '#059669',
+              '#ecfdf5',
+              evt.x,
+              evt.y + 0.35,
+              evt.z,
+              false,
+            );
+            if (onMoneyEventRef.current && canvasRect) {
+              _projVec.set(evt.x, evt.y + 0.2, evt.z).project(camera);
+              const sx = canvasRect.left + (_projVec.x * 0.5 + 0.5) * canvasRect.width;
+              const sy = canvasRect.top + (-_projVec.y * 0.5 + 0.5) * canvasRect.height;
+              onMoneyEventRef.current({
+                amount: evt.amount,
+                screenX: sx,
+                screenY: sy,
+                kind: 'sale',
+              });
+            }
+          }
+        } else if (evt.type === 'floor_zone_unlock') {
+          const zId = evt.eventParams?.zoneId as BakeryFloorZoneId | undefined;
+          if (zId) floorZoneUnlockBounce[zId] = 0.52;
+          emitSparkBurst(evt.x, evt.y, evt.z, 0x34d399, 10);
+          emitFlourPuff(evt.x, 0.9, evt.z, 5);
+          if (evt.label) {
+            spawnFloatingBadge(evt.label, '#047857', '#ecfdf5', evt.x, evt.y + 0.2, evt.z);
+          }
+          if (isPlayingNow) soundEngine.playUpgrade();
         } else if (evt.type === 'angry') {
           const angryLabel =
             evt.eventKey === 'no_stock'
@@ -3559,6 +4112,47 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         sk.mat.opacity = 1 - p;
       }
 
+      // Actualizar estela ligera de movimiento rápido
+      for (let i = 0; i < speedTrailPool.length; i++) {
+        const tr = speedTrailPool[i];
+        if (!tr.active) continue;
+        tr.age += rawDt;
+        const p = tr.age / tr.maxAge;
+        if (p >= 1) {
+          tr.active = false;
+          tr.sprite.visible = false;
+          tr.mat.opacity = 0;
+          continue;
+        }
+        tr.sprite.position.y += 0.22 * rawDt;
+        tr.sprite.scale.setScalar(tr.baseScale * (1 + p * 0.55));
+        tr.mat.opacity = 0.36 * (1 - p);
+      }
+
+      // Actualizar billetes 3D volando en arco fluido hacia quien recoge el dinero
+      for (let i = 0; i < flyingBillPool.length; i++) {
+        const fb = flyingBillPool[i];
+        if (!fb.active) continue;
+        fb.age += rawDt;
+        if (fb.age < 0) continue;
+        const p = fb.age / fb.duration;
+        if (p >= 1) {
+          fb.active = false;
+          fb.mesh.visible = false;
+          continue;
+        }
+        fb.mesh.visible = true;
+        const ease = 1 - Math.pow(1 - p, 2);
+        const x = THREE.MathUtils.lerp(fb.sx, fb.tx, ease);
+        const z = THREE.MathUtils.lerp(fb.sz, fb.tz, ease);
+        const y = THREE.MathUtils.lerp(fb.sy, fb.ty, ease) + Math.sin(p * Math.PI) * fb.arcHeight;
+        fb.mesh.position.set(x, y, z);
+        fb.mesh.rotation.y += fb.spinY * rawDt;
+        fb.mesh.rotation.x = Math.sin(p * Math.PI * 2) * 0.55;
+        const sc = p > 0.78 ? THREE.MathUtils.lerp(1.05, 0.25, (p - 0.78) / 0.22) : 1.05;
+        fb.mesh.scale.setScalar(sc);
+      }
+
       // Sincronizar HUD de React a ~10Hz para mantener UI fresca sin re-renderizar a 60fps
       hudSyncAccum += rawDt;
       if (hudSyncAccum >= 0.1) {
@@ -3637,6 +4231,15 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       selectionRingMat.dispose();
       steamPool.forEach((sp) => sp.mat.dispose());
       steamTex.dispose();
+      speedTrailPool.forEach((tr) => tr.mat.dispose());
+      billGeo.dispose();
+      billBandGeo.dispose();
+      coinGeo.dispose();
+      cashHitGeo.dispose();
+      billGreenMat.dispose();
+      billBandMat.dispose();
+      coinGoldMat.dispose();
+      cashHitMat.dispose();
       sparkPool.forEach((sk) => sk.mat.dispose());
       sparkTex.dispose();
       weatherGeo.dispose();

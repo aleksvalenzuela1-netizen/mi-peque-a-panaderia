@@ -2846,6 +2846,23 @@ function AppContent() {
         onPlacementCellPick={handlePlacementCellPick}
         onPlacementDragCommit={handlePlacementDragCommit}
         onMoneyEvent={handleMoneyEvent}
+        onUnlockFloorZone={(zoneId) => {
+          if (simRef.current.unlockFloorZone(zoneId)) {
+            soundEngine.playUpgrade();
+            persistNow();
+            syncHud();
+          } else {
+            syncHud();
+          }
+        }}
+        onCollectCashPile={(pileId) => {
+          const collected = simRef.current.collectCashPile(pileId);
+          if (collected > 0) {
+            soundEngine.playCash();
+            persistNow();
+            syncHud();
+          }
+        }}
         onReady={handleViewportReady}
         cameraRef={cameraRef}
       />
@@ -3124,6 +3141,28 @@ function AppContent() {
                 persistNow();
               }
               syncHud();
+            }}
+            onUpgradeStaffSkill={(staffId, skill) => {
+              if (simRef.current.upgradeStaffSkill(staffId, skill)) {
+                soundEngine.playUpgrade();
+                persistNow();
+              }
+              syncHud();
+            }}
+            onUnlockFloorZone={(zoneId) => {
+              if (simRef.current.unlockFloorZone(zoneId)) {
+                soundEngine.playUpgrade();
+                persistNow();
+              }
+              syncHud();
+            }}
+            onCollectAllCashPiles={() => {
+              const collected = simRef.current.collectAllCashPiles();
+              if (collected > 0) {
+                soundEngine.playCash();
+                persistNow();
+                syncHud();
+              }
             }}
             onFireStaff={(staffId) => {
               if (simRef.current.fireStaff(staffId)) {

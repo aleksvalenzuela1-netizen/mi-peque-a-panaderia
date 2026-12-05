@@ -76,16 +76,20 @@ import {
 } from '../i18n/translations';
 import {
   AdRewardType,
+  BakeryFloorZoneId,
   BakerySnapshot,
   CORE_PRODUCT_IDS,
   COUNTRY_RECIPE_IDS,
   DockTab,
+  FLOOR_ZONES_CATALOG,
   FLOUR_PACK_COST,
   FLOUR_PACK_KG,
+  getHelperSkillUpgradeCost,
   getMovableItemStatPoints,
   getPricingTierFromRatio,
   hasOwnedShopBaseItem,
   isProductEligibleForOrders,
+  MAX_HELPER_SKILL_LEVEL,
   MAX_MOVABLE_ITEM_LEVEL,
   MovableObjectId,
   PricingTier,
@@ -128,6 +132,9 @@ interface ManagementDockProps {
   operatingCostPerCycle: number;
   onHireStaff: (role: StaffRole) => void;
   onTrainStaff: (staffId: string) => void;
+  onUpgradeStaffSkill?: (staffId: string, skill: 'speed' | 'capacity') => void;
+  onUnlockFloorZone?: (zoneId: BakeryFloorZoneId) => void;
+  onCollectAllCashPiles?: () => void;
   onFireStaff: (staffId: string) => void;
   onBuySecurityUpgrade: (upgradeId: SecurityUpgradeId) => void;
   onResearchRecipe: (productId: ProductId) => void;
@@ -167,6 +174,9 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
   operatingCostPerCycle,
   onHireStaff,
   onTrainStaff,
+  onUpgradeStaffSkill,
+  onUnlockFloorZone,
+  onCollectAllCashPiles,
   onFireStaff,
   onBuySecurityUpgrade,
   onResearchRecipe,
@@ -1916,11 +1926,47 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         </div>
                         <p className="mt-0.5 text-[9.5px] leading-snug text-[#784625]">
                           {lang === 'es'
-                            ? 'Atiende mesas y sirve pedidos sentados (+3 pts Propinas/Carisma por nivel).'
-                            : 'Delivers orders to seated guests (+3 pts Tips/Charisma per level).'}
+                            ? 'Atiende mesas, recoge billetes y sirve pedidos (+3 pts Propinas por nivel).'
+                            : 'Delivers table orders & collects cash piles (+3 pts Tips per level).'}
                         </p>
                       </div>
                     </div>
+                    {serverMember && onUpgradeStaffSkill && (() => {
+                      const spdLv = serverMember.speedLevel ?? serverMember.level ?? 1;
+                      const capLv = serverMember.capacityLevel ?? serverMember.level ?? 1;
+                      const spdCost = getHelperSkillUpgradeCost(spdLv, STAFF_HIRE_COSTS.server);
+                      const capCost = getHelperSkillUpgradeCost(capLv, STAFF_HIRE_COSTS.server);
+                      return (
+                        <div className="mt-1 grid grid-cols-2 gap-1">
+                          <button
+                            type="button"
+                            disabled={spdCost === null || spdLv >= MAX_HELPER_SKILL_LEVEL || snapshot.money < (spdCost ?? 0)}
+                            onClick={() => onUpgradeStaffSkill(serverMember.id, 'speed')}
+                            className="flex cursor-pointer flex-col items-center rounded border border-[#e4b674] bg-[#fff4dd] px-1 py-0.5 text-center hover:bg-[#ffe8bd] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <span className="text-[8.5px] font-extrabold text-[#5a2813]">
+                              {lang === 'es' ? `Velocidad (Nv.${spdLv})` : `Speed (Lv.${spdLv})`}
+                            </span>
+                            <span className="font-mono-tabular text-[8.5px] font-black text-[#047857]">
+                              {spdCost === null ? (lang === 'es' ? 'MÁX' : 'MAX') : `$${spdCost} (+15% vel.)`}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={capCost === null || capLv >= MAX_HELPER_SKILL_LEVEL || snapshot.money < (capCost ?? 0)}
+                            onClick={() => onUpgradeStaffSkill(serverMember.id, 'capacity')}
+                            className="flex cursor-pointer flex-col items-center rounded border border-[#e4b674] bg-[#fff4dd] px-1 py-0.5 text-center hover:bg-[#ffe8bd] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <span className="text-[8.5px] font-extrabold text-[#5a2813]">
+                              {lang === 'es' ? `Capacidad (Nv.${capLv})` : `Capacity (Lv.${capLv})`}
+                            </span>
+                            <span className="font-mono-tabular text-[8.5px] font-black text-[#047857]">
+                              {capCost === null ? (lang === 'es' ? 'MÁX' : 'MAX') : `$${capCost} (+1 bandeja)`}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })()}
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1">
                       {serverMember ? (
                         <>
@@ -2017,6 +2063,42 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         </p>
                       </div>
                     </div>
+                    {cleanerMember && onUpgradeStaffSkill && (() => {
+                      const spdLv = cleanerMember.speedLevel ?? cleanerMember.level ?? 1;
+                      const capLv = cleanerMember.capacityLevel ?? cleanerMember.level ?? 1;
+                      const spdCost = getHelperSkillUpgradeCost(spdLv, STAFF_HIRE_COSTS.cleaner);
+                      const capCost = getHelperSkillUpgradeCost(capLv, STAFF_HIRE_COSTS.cleaner);
+                      return (
+                        <div className="mt-1 grid grid-cols-2 gap-1">
+                          <button
+                            type="button"
+                            disabled={spdCost === null || spdLv >= MAX_HELPER_SKILL_LEVEL || snapshot.money < (spdCost ?? 0)}
+                            onClick={() => onUpgradeStaffSkill(cleanerMember.id, 'speed')}
+                            className="flex cursor-pointer flex-col items-center rounded border border-[#e4b674] bg-[#fff4dd] px-1 py-0.5 text-center hover:bg-[#ffe8bd] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <span className="text-[8.5px] font-extrabold text-[#5a2813]">
+                              {lang === 'es' ? `Velocidad (Nv.${spdLv})` : `Speed (Lv.${spdLv})`}
+                            </span>
+                            <span className="font-mono-tabular text-[8.5px] font-black text-[#047857]">
+                              {spdCost === null ? (lang === 'es' ? 'MÁX' : 'MAX') : `$${spdCost} (+15% vel.)`}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={capCost === null || capLv >= MAX_HELPER_SKILL_LEVEL || snapshot.money < (capCost ?? 0)}
+                            onClick={() => onUpgradeStaffSkill(cleanerMember.id, 'capacity')}
+                            className="flex cursor-pointer flex-col items-center rounded border border-[#e4b674] bg-[#fff4dd] px-1 py-0.5 text-center hover:bg-[#ffe8bd] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <span className="text-[8.5px] font-extrabold text-[#5a2813]">
+                              {lang === 'es' ? `Capacidad (Nv.${capLv})` : `Capacity (Lv.${capLv})`}
+                            </span>
+                            <span className="font-mono-tabular text-[8.5px] font-black text-[#047857]">
+                              {capCost === null ? (lang === 'es' ? 'MÁX' : 'MAX') : `$${capCost} (+Alcance)`}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })()}
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1">
                       {cleanerMember ? (
                         <>
@@ -2119,6 +2201,42 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         </p>
                       </div>
                     </div>
+                    {promoterMember && onUpgradeStaffSkill && (() => {
+                      const spdLv = promoterMember.speedLevel ?? promoterMember.level ?? 1;
+                      const capLv = promoterMember.capacityLevel ?? promoterMember.level ?? 1;
+                      const spdCost = getHelperSkillUpgradeCost(spdLv, STAFF_HIRE_COSTS.promoter);
+                      const capCost = getHelperSkillUpgradeCost(capLv, STAFF_HIRE_COSTS.promoter);
+                      return (
+                        <div className="mt-1 grid grid-cols-2 gap-1">
+                          <button
+                            type="button"
+                            disabled={spdCost === null || spdLv >= MAX_HELPER_SKILL_LEVEL || snapshot.money < (spdCost ?? 0)}
+                            onClick={() => onUpgradeStaffSkill(promoterMember.id, 'speed')}
+                            className="flex cursor-pointer flex-col items-center rounded border border-[#e4b674] bg-[#fff4dd] px-1 py-0.5 text-center hover:bg-[#ffe8bd] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <span className="text-[8.5px] font-extrabold text-[#5a2813]">
+                              {lang === 'es' ? `Velocidad (Nv.${spdLv})` : `Speed (Lv.${spdLv})`}
+                            </span>
+                            <span className="font-mono-tabular text-[8.5px] font-black text-[#047857]">
+                              {spdCost === null ? (lang === 'es' ? 'MÁX' : 'MAX') : `$${spdCost} (+Ritmo)`}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={capCost === null || capLv >= MAX_HELPER_SKILL_LEVEL || snapshot.money < (capCost ?? 0)}
+                            onClick={() => onUpgradeStaffSkill(promoterMember.id, 'capacity')}
+                            className="flex cursor-pointer flex-col items-center rounded border border-[#e4b674] bg-[#fff4dd] px-1 py-0.5 text-center hover:bg-[#ffe8bd] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <span className="text-[8.5px] font-extrabold text-[#5a2813]">
+                              {lang === 'es' ? `Capacidad (Nv.${capLv})` : `Capacity (Lv.${capLv})`}
+                            </span>
+                            <span className="font-mono-tabular text-[8.5px] font-black text-[#047857]">
+                              {capCost === null ? (lang === 'es' ? 'MÁX' : 'MAX') : `$${capCost} (+Clientes)`}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })()}
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1">
                       {promoterMember ? (
                         <>
@@ -2167,6 +2285,74 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         </>
                       )}
                     </div>
+                  </div>
+                </div>
+
+                {/* PARCELAS DESBLOQUEABLES EN EL PISO (Barra Café, 2do Horno, Vitrina Fría, Mesas VIP) + PILAS DE BILLETES */}
+                <div className="mt-1.5 rounded-md border border-[#10b981]/50 bg-[#f0fdf4] p-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="text-[10px] font-extrabold text-[#065f46]">
+                      {lang === 'es'
+                        ? 'Parcelas Marcadas en el Piso (Tócalas en 3D o desbloquea aquí)'
+                        : 'Marked Floor Plots (Tap in 3D or unlock here)'}
+                    </span>
+                    {snapshot.pendingCashPilesCount > 0 && onCollectAllCashPiles && (
+                      <button
+                        type="button"
+                        onClick={onCollectAllCashPiles}
+                        className="cursor-pointer rounded bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-0.5 text-[9px] font-extrabold text-white shadow-2xs hover:from-[#1ad18c] hover:to-[#058c65]"
+                      >
+                        {lang === 'es'
+                          ? `💵 Recoger ${snapshot.pendingCashPilesCount} pilas ($${snapshot.pendingCashTotal.toFixed(0)})`
+                          : `💵 Collect ${snapshot.pendingCashPilesCount} stacks ($${snapshot.pendingCashTotal.toFixed(0)})`}
+                      </button>
+                    )}
+                  </div>
+                  <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-4">
+                    {FLOOR_ZONES_CATALOG.map((fz) => {
+                      const isUnlocked = snapshot.unlockedFloorZones.includes(fz.id);
+                      const canAffordZone = !isUnlocked && snapshot.money >= fz.cost;
+                      return (
+                        <div
+                          key={fz.id}
+                          className={`flex flex-col justify-between rounded border p-1 text-[9.5px] ${
+                            isUnlocked
+                              ? 'border-[#10b981]/60 bg-[#ecfdf5]'
+                              : 'border-[#f59e0b]/60 bg-[#fffcf5]'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-1 font-extrabold text-[#361c10]">
+                              <span className="truncate">
+                                {fz.icon} {lang === 'es' ? fz.nameEs : fz.nameEn}
+                              </span>
+                              {isUnlocked ? (
+                                <span className="shrink-0 rounded bg-[#dcfce7] px-1 py-0.1 text-[8px] font-extrabold text-[#15803d]">
+                                  {lang === 'es' ? 'ACTIVA' : 'ACTIVE'}
+                                </span>
+                              ) : (
+                                <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1 py-0.1 text-[8.5px] font-extrabold text-[#92400e]">
+                                  ${fz.cost}
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-[8.5px] leading-tight text-[#6b391a]">
+                              {lang === 'es' ? fz.descEs : fz.descEn}
+                            </p>
+                          </div>
+                          {!isUnlocked && onUnlockFloorZone && (
+                            <button
+                              type="button"
+                              disabled={!canAffordZone}
+                              onClick={() => onUnlockFloorZone(fz.id)}
+                              className="mt-1 w-full cursor-pointer rounded bg-gradient-to-b from-[#10b981] to-[#047857] px-1.5 py-0.5 text-[9px] font-extrabold text-white shadow-2xs hover:from-[#059669] hover:to-[#065f46] disabled:cursor-not-allowed disabled:opacity-45"
+                            >
+                              {lang === 'es' ? `Desbloquear ($${fz.cost})` : `Unlock ($${fz.cost})`}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
 

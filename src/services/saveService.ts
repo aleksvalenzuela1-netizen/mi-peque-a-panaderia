@@ -358,6 +358,50 @@ function normalizeSaveData(rawObj: unknown): BakerySaveData | null {
       parsed.lastSeenChangelogVersion.trim().length > 0
         ? parsed.lastSeenChangelogVersion.trim()
         : undefined,
+    unlockedFloorZones: Array.isArray(parsed.unlockedFloorZones)
+      ? Array.from(
+          new Set(
+            parsed.unlockedFloorZones.filter(
+              (z): z is 'coffee_bar' | 'second_oven' | 'cold_pastry_case' | 'vip_tables_zone' =>
+                z === 'coffee_bar' ||
+                z === 'second_oven' ||
+                z === 'cold_pastry_case' ||
+                z === 'vip_tables_zone',
+            ),
+          ),
+        )
+      : [],
+    pendingCashPiles: Array.isArray(parsed.pendingCashPiles)
+      ? parsed.pendingCashPiles
+          .filter(
+            (p) =>
+              p &&
+              typeof p === 'object' &&
+              typeof p.amount === 'number' &&
+              Number.isFinite(p.amount) &&
+              p.amount > 0,
+          )
+          .map((p) => ({
+            id: typeof p.id === 'string' && p.id ? p.id : `cash_${Date.now()}`,
+            source: p.source === 'table' ? ('table' as const) : ('register' as const),
+            x: safeNumber(p.x, 2.75),
+            y: safeNumber(p.y, 0.96),
+            z: safeNumber(p.z, 0.75),
+            amount: Math.round(Math.max(0.01, p.amount) * 100) / 100,
+            billCount: Math.max(1, Math.min(24, Math.floor(safeNumber(p.billCount, 2)))),
+            createdAt: safeNumber(p.createdAt, Date.now()),
+          }))
+      : [],
+    hiredStaff: Array.isArray(parsed.hiredStaff)
+      ? parsed.hiredStaff.map((mem) => ({
+          ...mem,
+          speedLevel: Math.max(1, Math.min(10, Math.floor(safeNumber(mem.speedLevel, mem.level || 1)))),
+          capacityLevel: Math.max(
+            1,
+            Math.min(10, Math.floor(safeNumber(mem.capacityLevel, mem.level || 1))),
+          ),
+        }))
+      : [],
   };
 }
 

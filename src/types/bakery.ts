@@ -1993,6 +1993,10 @@ export interface BakerySaveData {
   dayExtendedShiftCost?: number;
   hudScale?: number;
   lastSeenChangelogVersion?: string;
+  /** Zonas del piso desbloqueadas directamente en el local 3D */
+  unlockedFloorZones?: BakeryFloorZoneId[];
+  /** Pilas físicas de efectivo pendientes sobre mostrador o mesas */
+  pendingCashPiles?: CashPileEntity[];
 }
 
 export type StaffMoraleMood = 'optimal' | 'steady' | 'tired';
@@ -2059,7 +2063,10 @@ export interface SimEvent {
     | 'recipe_unlock'
     | 'achievement'
     | 'clean_sparkle'
-    | 'review_bubble';
+    | 'review_bubble'
+    | 'cash_pickup'
+    | 'floor_zone_unlock'
+    | 'bread_place';
   x: number;
   y: number;
   z: number;
@@ -2269,6 +2276,10 @@ export interface BakerySnapshot {
   extendedShiftEnabled: boolean;
   extendedShiftActiveNow: boolean;
   extendedShiftDailyCost: number;
+  /** Zonas desbloqueables en el piso y efectivo físico pendiente de recoger */
+  unlockedFloorZones: BakeryFloorZoneId[];
+  pendingCashTotal: number;
+  pendingCashPilesCount: number;
 }
 
 export interface StaffWageBreakdownItem {
@@ -2330,6 +2341,124 @@ export interface HiredStaffMember {
   upkeepCost: number;
   traitName: string;
   bonusPercent: number;
+  /** Mejoras individuales de velocidad (1..10) y capacidad (1..10) */
+  speedLevel?: number;
+  capacityLevel?: number;
+}
+
+export const MAX_HELPER_SKILL_LEVEL = 10;
+
+export function getHelperSkillUpgradeCost(currentLevel: number, baseHireCost = 120): number | null {
+  const lv = Math.max(1, Math.floor(currentLevel));
+  if (lv >= MAX_HELPER_SKILL_LEVEL) return null;
+  const base = Math.max(55, Math.round(baseHireCost * 0.48));
+  return Math.round(base * Math.pow(1.42, lv - 1));
+}
+
+export type BakeryFloorZoneId =
+  | 'coffee_bar'
+  | 'second_oven'
+  | 'cold_pastry_case'
+  | 'vip_tables_zone';
+
+export interface FloorZoneConfig {
+  id: BakeryFloorZoneId;
+  order: number;
+  cost: number;
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  accentHex: number;
+  icon: string;
+  nameEs: string;
+  nameEn: string;
+  shortNameEs: string;
+  shortNameEn: string;
+  descEs: string;
+  descEn: string;
+}
+
+export const FLOOR_ZONES_CATALOG: ReadonlyArray<FloorZoneConfig> = [
+  {
+    id: 'coffee_bar',
+    order: 1,
+    cost: 240,
+    x: 1.65,
+    z: -3.05,
+    width: 1.85,
+    depth: 1.25,
+    accentHex: 0xd97706,
+    icon: '☕',
+    nameEs: 'Barra de Café de Olla y Espresso',
+    nameEn: 'Café de Olla & Espresso Bar',
+    shortNameEs: 'Barra de Café',
+    shortNameEn: 'Coffee Bar',
+    descEs: 'Desbloquea café recién hecho, +22% en bebidas y estación para tu barista.',
+    descEn: 'Unlocks fresh coffee service, +22% drink revenue, and a barista station.',
+  },
+  {
+    id: 'second_oven',
+    order: 2,
+    cost: 320,
+    x: -0.7,
+    z: -3.15,
+    width: 2.0,
+    depth: 1.38,
+    accentHex: 0xea580c,
+    icon: '🔥',
+    nameEs: 'Segundo Horno Artesanal',
+    nameEn: 'Second Artisan Oven',
+    shortNameEs: '2º Horno',
+    shortNameEn: '2nd Oven',
+    descEs: 'Activa un segundo horno simultáneo (+1 ranura y +12% velocidad de horneo).',
+    descEn: 'Unlocks a second simultaneous oven (+1 slot and +12% baking speed).',
+  },
+  {
+    id: 'cold_pastry_case',
+    order: 3,
+    cost: 380,
+    x: 3.95,
+    z: -2.95,
+    width: 1.85,
+    depth: 1.25,
+    accentHex: 0x0ea5e9,
+    icon: '🍰',
+    nameEs: 'Vitrina de Pasteles Fríos',
+    nameEn: 'Cold Pastry Display',
+    shortNameEs: 'Pasteles Fríos',
+    shortNameEn: 'Cold Pastries',
+    descEs: '+6 capacidad máxima por pan y +15% valor en tartas, brioche y postres.',
+    descEn: '+6 max stock per pastry and +15% value on tarts, brioche, and desserts.',
+  },
+  {
+    id: 'vip_tables_zone',
+    order: 4,
+    cost: 480,
+    x: -4.05,
+    z: 1.45,
+    width: 1.75,
+    depth: 1.75,
+    accentHex: 0xc026d3,
+    icon: '⭐',
+    nameEs: 'Zona de Mesas VIP',
+    nameEn: 'VIP Lounge Tables',
+    shortNameEs: 'Mesas VIP',
+    shortNameEn: 'VIP Tables',
+    descEs: 'Aumenta clientes VIP, añade asientos exclusivos y +25% en propinas de mesa.',
+    descEn: 'Boosts VIP guests, adds lounge seating, and grants +25% table tips.',
+  },
+];
+
+export interface CashPileEntity {
+  id: string;
+  source: 'register' | 'table';
+  x: number;
+  y: number;
+  z: number;
+  amount: number;
+  billCount: number;
+  createdAt: number;
 }
 
 export type SecurityUpgradeId = 'alarm' | 'cameras' | 'reinforced_locks' | 'guard';
