@@ -1705,8 +1705,8 @@ export class BakerySimulation {
         const chance = Math.max(0.14, baseChance - securityShield);
         if (Math.random() < chance && this.money > 20) {
           const stealDuration = Math.max(
-            6.5,
-            13 - conqueredTier * 1.25 - (isNightShift && conqueredTier > 0 ? 0.6 : 0),
+            14.0,
+            26 - conqueredTier * 1.5 - (isNightShift && conqueredTier > 0 ? 0.6 : 0),
           );
           const regSpot = this.getCashierStandSpot();
           const startX = Math.random() < 0.5 ? -3.6 : 3.6;
