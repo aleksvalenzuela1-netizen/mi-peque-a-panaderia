@@ -237,6 +237,11 @@ export type CustomerState =
 export type CustomerMood = 'neutral' | 'happy' | 'impatient' | 'angry';
 export type CustomerTier = 'regular' | 'frequent' | 'critic';
 export type CustomerReaction = 'order' | 'impatient' | 'celebrate' | 'angry' | 'returning';
+export type CustomerPersonality =
+  | 'sweet_craving'
+  | 'birthday'
+  | 'generous_foodie'
+  | 'coffee_lover';
 
 export interface CustomerEntity {
   id: string;
@@ -281,6 +286,7 @@ export interface CustomerEntity {
   seatedTableId?: MovableObjectId | null;
   hasSalonCombo?: boolean;
   salonDrinkId?: ProductId | null;
+  personality?: CustomerPersonality | null;
 }
 
 export type PatioSide = 'left' | 'right';
@@ -1781,7 +1787,9 @@ export type AdRewardType =
   | 'offline_double'
   | 'session_mission_double'
   | 'bonus_flour'
-  | 'duel_retry';
+  | 'duel_retry'
+  | 'end_of_day_double'
+  | 'rush_speed_boost';
 
 export type SessionMissionKind =
   | 'serve_orders'
@@ -1887,9 +1895,50 @@ export interface FurnitureLayoutPreset {
  * Estado completo de distribución y niveles por usuario y por ciudad
  * persistido en `migamia_state_<userId>_<cityId>`.
  */
+export interface CityBranchSummary {
+  level: number;
+  money: number;
+  mastered: boolean;
+  hasSavedProgress: boolean;
+}
+
 export interface CityPlacementSaveState {
   cityCode: string;
   savedAt: number;
+  /** Indica que esta ciudad cuenta con progreso completo e independiente de sucursal */
+  hasBranchProgress?: boolean;
+  // Progreso independiente de la sucursal
+  level?: number;
+  xp?: number;
+  cityMastered?: boolean;
+  money?: number;
+  flourKg?: number;
+  maxFlourKg?: number;
+  popularity?: number;
+  bakeryRating?: number;
+  cleanliness?: number;
+  isOpen?: boolean;
+  upgrades?: Record<UpgradeId, number>;
+  hiredStaff?: HiredStaffMember[];
+  securityUpgrades?: Partial<Record<SecurityUpgradeId, number>>;
+  products?: Partial<Record<ProductId, ProductState>>;
+  dayNumber?: number;
+  clockSeconds?: number;
+  dailyFeaturedProductId?: ProductId;
+  dailyMissions?: MissionItem[];
+  sideMissions?: MissionItem[];
+  activeTakeawayOrder?: TakeawayComboOrder | null;
+  cateringOrder?: CateringOrder | null;
+  staffEnergy?: number;
+  staffLastDayInRed?: boolean;
+  extendedShiftEnabled?: boolean;
+  dayExtendedShiftPaid?: boolean;
+  dayExtendedShiftCost?: number;
+  serviceStreak?: number;
+  perfectFreshCharges?: number;
+  perfectFreshProductId?: ProductId | null;
+  pendingCashPiles?: CashPileEntity[];
+  // Distribución, mobiliario y mejoras físicas del local
   placedObjects: Partial<Record<MovableObjectId, PlacedItemTransform>>;
   placedItems?: Partial<Record<ShopItemId, PlacedItemTransform>>;
   storedShopItems: ShopItemId[];
@@ -1904,6 +1953,7 @@ export interface CityPlacementSaveState {
   patioLeftUnlocked?: boolean;
   patioRightUnlocked?: boolean;
   parkingUnlocked?: boolean;
+  unlockedFloorZones?: BakeryFloorZoneId[];
   layoutPresets: Partial<Record<LayoutPresetSlotId, FurnitureLayoutPreset>>;
   activeLayoutPreset: LayoutPresetSlotId | null;
 }
@@ -2019,7 +2069,11 @@ export type CustomerReviewReason =
   | 'tasty'
   | 'slow_wait'
   | 'no_stock'
-  | 'messy';
+  | 'messy'
+  | 'sweet_craving'
+  | 'birthday'
+  | 'generous_tip'
+  | 'coffee_lover';
 
 export interface CustomerReviewPayload {
   nonce: number;
@@ -2156,6 +2210,8 @@ export interface BakerySnapshot {
   conqueredCountries: string[];
   unlockedCountries: string[];
   unseenUnlockedCountries: string[];
+  highestCityLevel?: number;
+  cityProgressSummary?: Record<string, CityBranchSummary>;
   prestigeBonusPct: number;
   canRelocateCity: boolean;
   cityMastered: boolean;
@@ -2250,6 +2306,8 @@ export interface BakerySnapshot {
   activeExportOrder: GlobalExportOrder | null;
   serviceStreak: number;
   serviceStreakTipMult: number;
+  festiveStreakRemaining: number;
+  festiveStreakNonce: number;
   perfectFreshCharges: number;
   perfectFreshProductId: ProductId | null;
   thievesFoiled: number;
@@ -2351,8 +2409,8 @@ export const MAX_HELPER_SKILL_LEVEL = 10;
 export function getHelperSkillUpgradeCost(currentLevel: number, baseHireCost = 120): number | null {
   const lv = Math.max(1, Math.floor(currentLevel));
   if (lv >= MAX_HELPER_SKILL_LEVEL) return null;
-  const base = Math.max(55, Math.round(baseHireCost * 0.48));
-  return Math.round(base * Math.pow(1.42, lv - 1));
+  const base = Math.max(45, Math.round(baseHireCost * 0.38));
+  return Math.round((base * Math.pow(1.38, lv - 1)) / 5) * 5;
 }
 
 export type BakeryFloorZoneId =
@@ -2383,7 +2441,7 @@ export const FLOOR_ZONES_CATALOG: ReadonlyArray<FloorZoneConfig> = [
   {
     id: 'coffee_bar',
     order: 1,
-    cost: 240,
+    cost: 180,
     x: 1.65,
     z: -3.05,
     width: 1.85,
@@ -2394,13 +2452,13 @@ export const FLOOR_ZONES_CATALOG: ReadonlyArray<FloorZoneConfig> = [
     nameEn: 'Café de Olla & Espresso Bar',
     shortNameEs: 'Barra de Café',
     shortNameEn: 'Coffee Bar',
-    descEs: 'Desbloquea café recién hecho, +22% en bebidas y estación para tu barista.',
-    descEn: 'Unlocks fresh coffee service, +22% drink revenue, and a barista station.',
+    descEs: 'Sirve café recién hecho, +25% en bebidas y barista +22% más ágil.',
+    descEn: 'Serves fresh coffee, +25% drink earnings, and +22% faster barista.',
   },
   {
     id: 'second_oven',
     order: 2,
-    cost: 320,
+    cost: 280,
     x: -0.7,
     z: -3.15,
     width: 2.0,
@@ -2411,13 +2469,13 @@ export const FLOOR_ZONES_CATALOG: ReadonlyArray<FloorZoneConfig> = [
     nameEn: 'Second Artisan Oven',
     shortNameEs: '2º Horno',
     shortNameEn: '2nd Oven',
-    descEs: 'Activa un segundo horno simultáneo (+1 ranura y +12% velocidad de horneo).',
-    descEn: 'Unlocks a second simultaneous oven (+1 slot and +12% baking speed).',
+    descEs: 'Suma un segundo horno (+1 tanda a la vez y +15% más rápido al hornear).',
+    descEn: 'Adds a second oven (+1 simultaneous batch and +15% faster baking).',
   },
   {
     id: 'cold_pastry_case',
     order: 3,
-    cost: 380,
+    cost: 390,
     x: 3.95,
     z: -2.95,
     width: 1.85,
@@ -2428,13 +2486,13 @@ export const FLOOR_ZONES_CATALOG: ReadonlyArray<FloorZoneConfig> = [
     nameEn: 'Cold Pastry Display',
     shortNameEs: 'Pasteles Fríos',
     shortNameEn: 'Cold Pastries',
-    descEs: '+6 capacidad máxima por pan y +15% valor en tartas, brioche y postres.',
-    descEn: '+6 max stock per pastry and +15% value on tarts, brioche, and desserts.',
+    descEs: '+8 piezas extra en vitrina, +20% ganancia en postres y horneo más ágil.',
+    descEn: '+8 extra display stock per item, +20% dessert value, and faster pastry baking.',
   },
   {
     id: 'vip_tables_zone',
     order: 4,
-    cost: 480,
+    cost: 520,
     x: -4.05,
     z: 1.45,
     width: 1.75,
@@ -2445,8 +2503,8 @@ export const FLOOR_ZONES_CATALOG: ReadonlyArray<FloorZoneConfig> = [
     nameEn: 'VIP Lounge Tables',
     shortNameEs: 'Mesas VIP',
     shortNameEn: 'VIP Tables',
-    descEs: 'Aumenta clientes VIP, añade asientos exclusivos y +25% en propinas de mesa.',
-    descEn: 'Boosts VIP guests, adds lounge seating, and grants +25% table tips.',
+    descEs: '+22% clientes VIP, mesas preferentes y mejores propinas (+45% en zona VIP).',
+    descEn: '+22% VIP guests, prime lounge seating, and richer tips (+45% at VIP tables).',
   },
 ];
 

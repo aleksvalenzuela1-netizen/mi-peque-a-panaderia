@@ -5,6 +5,10 @@
     --font-display: 'Fraunces', Georgia, serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
+    --sat: env(safe-area-inset-top, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
   }
 
   html,
@@ -17,6 +21,12 @@
     padding: 0;
     overflow: hidden;
     font-family: var(--font-sans);
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button {
+    touch-action: manipulation;
   }
 }
 
@@ -332,6 +342,29 @@
   animation: bakery-duel-trophy-celebrate 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes bakery-confirm-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.92);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.03);
+  }
+  32% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.bakery-confirm-pop {
+  animation: bakery-confirm-pop 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bakery-emblem-float,
   .bakery-warm-glow,
@@ -349,7 +382,8 @@
   .bakery-duel-feedback-pop,
   .bakery-duel-shake,
   .bakery-duel-urgent,
-  .bakery-duel-trophy-celebrate {
+  .bakery-duel-trophy-celebrate,
+  .bakery-confirm-pop {
     animation: none;
     will-change: auto;
   }

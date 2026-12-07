@@ -67,6 +67,8 @@ export const CityRelocationModal: React.FC<CityRelocationModalProps> = ({
 
   const selectedCity: WorldCityEntry =
     candidates.find((c) => c.code === selectedCode) ?? candidates[0] ?? currentCity;
+  const selectedSavedProgress = snapshot.cityProgressSummary?.[selectedCity.code];
+  const hasSavedDestination = Boolean(selectedSavedProgress?.hasSavedProgress);
 
   const nextThiefTier = snapshot.conqueredCountries.length + 1;
   const cityName = isEn ? selectedCity.cityEn : selectedCity.cityEs;
@@ -128,6 +130,7 @@ export const CityRelocationModal: React.FC<CityRelocationModalProps> = ({
               {candidates.slice(0, 10).map((city) => {
                 const isSelected = city.code === selectedCity.code;
                 const isConquered = conqueredSet.has(city.code);
+                const savedBranch = snapshot.cityProgressSummary?.[city.code];
                 return (
                   <button
                     key={city.code}
@@ -153,7 +156,13 @@ export const CityRelocationModal: React.FC<CityRelocationModalProps> = ({
                         )}
                       </div>
                       <div className="text-[9.5px] font-semibold text-[#7a4b2a]">
-                        {isEn ? city.countryEn : city.countryEs}
+                        {savedBranch?.hasSavedProgress
+                          ? isEn
+                            ? `Lv.${savedBranch.level} saved`
+                            : `Nv.${savedBranch.level} guardada`
+                          : isEn
+                            ? city.countryEn
+                            : city.countryEs}
                       </div>
                     </div>
                   </button>
@@ -236,29 +245,66 @@ export const CityRelocationModal: React.FC<CityRelocationModalProps> = ({
             <div className="rounded-xl border border-[#e3be8a] bg-[#fffaf1] p-2">
               <div className="flex items-center gap-1 text-[11px] font-extrabold text-[#7a4b2a]">
                 <RefreshCw className="h-3.5 w-3.5" />
-                <span>{isEn ? 'Fresh Branch Start' : 'Inicio Limpio de Sucursal'}</span>
+                <span>
+                  {hasSavedDestination
+                    ? isEn
+                      ? 'Saved Branch Progress'
+                      : 'Progreso Guardado de Sucursal'
+                    : isEn
+                      ? 'Fresh Branch Start'
+                      : 'Inicio Limpio de Sucursal'}
+                </span>
               </div>
               <ul className="mt-1 space-y-0.5 text-[10.5px] font-semibold text-[#6b4228]">
-                <li className="flex items-center gap-1">
-                  <Coins className="h-3 w-3 shrink-0 text-[#059669]" />
-                  <span>
-                    {isEn ? 'Starter capital: $250 · Level 1' : 'Capital inicial: $250 · Nivel 1'}
-                  </span>
-                </li>
-                <li className="flex items-center gap-1">
-                  <Award className="h-3 w-3 shrink-0 text-[#d97706]" />
-                  <span>
-                    {isEn
-                      ? 'Empty floor layout, fresh upgrades & new staff'
-                      : 'Piso limpio, mejoras desde cero y nuevo personal'}
-                  </span>
-                </li>
-                <li>
-                  •{' '}
-                  {isEn
-                    ? 'You can stay in your current city as long as you want!'
-                    : '¡Puedes quedarte en tu ciudad actual todo el tiempo que quieras!'}
-                </li>
+                {hasSavedDestination && selectedSavedProgress ? (
+                  <>
+                    <li className="flex items-center gap-1">
+                      <Coins className="h-3 w-3 shrink-0 text-[#059669]" />
+                      <span>
+                        {isEn
+                          ? `Resumes Level ${selectedSavedProgress.level} · $${Math.floor(selectedSavedProgress.money).toLocaleString()}`
+                          : `Retoma Nivel ${selectedSavedProgress.level} · $${Math.floor(selectedSavedProgress.money).toLocaleString()}`}
+                      </span>
+                    </li>
+                    <li className="flex items-center gap-1">
+                      <Award className="h-3 w-3 shrink-0 text-[#d97706]" />
+                      <span>
+                        {isEn
+                          ? 'Keeps its own upgrades, staff & floor layout'
+                          : 'Conserva sus mejoras, empleados y distribución'}
+                      </span>
+                    </li>
+                    <li>
+                      •{' '}
+                      {isEn
+                        ? `${currentCity.cityEn} stays saved right where you left it!`
+                        : `¡${currentCity.cityEs} queda guardada exactamente como la dejaste!`}
+                    </li>
+                  </>
+                ) : (
+                  <>
+                    <li className="flex items-center gap-1">
+                      <Coins className="h-3 w-3 shrink-0 text-[#059669]" />
+                      <span>
+                        {isEn ? 'Starter capital: $250 · Level 1' : 'Capital inicial: $250 · Nivel 1'}
+                      </span>
+                    </li>
+                    <li className="flex items-center gap-1">
+                      <Award className="h-3 w-3 shrink-0 text-[#d97706]" />
+                      <span>
+                        {isEn
+                          ? 'Fresh layout, upgrades & staff for this new city'
+                          : 'Piso limpio, mejoras y personal propios de esta ciudad'}
+                      </span>
+                    </li>
+                    <li>
+                      •{' '}
+                      {isEn
+                        ? `${currentCity.cityEn} stays saved so you can return anytime!`
+                        : `¡${currentCity.cityEs} conserva su progreso para volver cuando quieras!`}
+                    </li>
+                  </>
+                )}
               </ul>
             </div>
           </div>

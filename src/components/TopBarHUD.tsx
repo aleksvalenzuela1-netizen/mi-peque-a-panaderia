@@ -126,24 +126,31 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   const isNight = timeOfDay === 'night' || timeOfDay === 'madrugada';
   const isSunset = timeOfDay === 'afternoon';
 
-  const scaleStyle: React.CSSProperties | undefined =
+  const scaleStyle: React.CSSProperties =
     hudScale !== 1
       ? {
+          top: 'max(2px, var(--sat))',
+          paddingLeft: 'max(4px, var(--sal))',
+          paddingRight: 'max(4px, var(--sar))',
           transform: `scale(${hudScale})`,
           transformOrigin: 'top center',
           width: `${(100 / hudScale).toFixed(2)}%`,
           left: `${((1 - 1 / hudScale) * 50).toFixed(2)}%`,
           right: 'auto',
         }
-      : undefined;
+      : {
+          top: 'max(2px, var(--sat))',
+          paddingLeft: 'max(4px, var(--sal))',
+          paddingRight: 'max(4px, var(--sar))',
+        };
 
   return (
     <header
       style={scaleStyle}
-      className="pointer-events-none fixed top-0.5 right-1 left-1 z-10 flex flex-col items-center gap-0.5 px-0.5 sm:px-0"
+      className="pointer-events-none fixed right-0 left-0 z-10 flex flex-col items-center gap-0.5"
     >
       {/* FILA 1 (CORE): Nivel/XP, Dinero ($), Boletos/Migas de Oro, Reputación (⭐), Reloj 24h y Clima */}
-      <div className="bakery-scroll pointer-events-auto flex w-full max-w-fit items-center gap-0.5 overflow-x-auto rounded-lg border border-[#eca646]/50 bg-[#fffcf5]/95 px-1 py-[1px] text-[9.5px] text-[#361c10] shadow-[0_2px_6px_rgba(62,28,12,0.12)] sm:gap-1.5 sm:px-2 sm:text-[10px]">
+      <div className="bakery-scroll pointer-events-auto flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-[#eca646]/50 bg-[#fffcf5]/95 px-1 py-[1px] text-[9.5px] text-[#361c10] shadow-[0_2px_6px_rgba(62,28,12,0.12)] sm:gap-1.5 sm:px-2 sm:text-[10px]">
         {/* Nivel + Barra XP compacta (+ Duelo / Nueva Ciudad) */}
         <div
           className="flex min-h-[26px] shrink-0 items-center gap-1 whitespace-nowrap"
@@ -466,23 +473,43 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           </>
         )}
 
-        {/* Medidor de Racha de Servicio + Cargas x3 Horneo Perfecto */}
-        {(snapshot.serviceStreak >= 2 || snapshot.perfectFreshCharges > 0) && (
+        {/* Medidor de Racha de Servicio + Momento Festivo + Cargas x3 Horneo Perfecto */}
+        {(snapshot.serviceStreak >= 2 ||
+          snapshot.festiveStreakRemaining > 0 ||
+          snapshot.perfectFreshCharges > 0) && (
           <>
             <span className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
             <div className="flex min-h-[24px] shrink-0 items-center gap-1 whitespace-nowrap">
-              {snapshot.serviceStreak >= 2 && (
+              {snapshot.festiveStreakRemaining > 0 ? (
                 <span
-                  className="inline-flex items-center gap-0.5 rounded-md border border-[#f59e0b]/60 bg-gradient-to-r from-[#fef3c7] to-[#fde68a] px-1 py-[1px] font-mono-tabular text-[9px] font-black text-[#92400e]"
+                  className="inline-flex items-center gap-0.5 rounded-md border border-[#f472b6]/80 bg-gradient-to-r from-[#ec4899] via-[#f59e0b] to-[#d97706] px-1.5 py-[1px] font-mono-tabular text-[9px] font-black text-white shadow-2xs"
                   title={
                     lang === 'en'
-                      ? `Service Streak: ${snapshot.serviceStreak} sales without empty showcase (×${snapshot.serviceStreakTipMult.toFixed(1)} tips)`
-                      : `Racha de Servicio: ${snapshot.serviceStreak} ventas sin vitrina vacía (×${snapshot.serviceStreakTipMult.toFixed(1)} propinas)`
+                      ? `Happy Rhythm (${snapshot.serviceStreak} streak): +25% tips & faster ovens for ${snapshot.festiveStreakRemaining}s`
+                      : `¡Buen ritmo! (racha ${snapshot.serviceStreak}): +25% propinas y hornos ágiles por ${snapshot.festiveStreakRemaining}s`
                   }
                 >
-                  <ServiceStreakIcon className="h-3 w-3 shrink-0 text-[#ea580c]" />
-                  <span>×{snapshot.serviceStreakTipMult.toFixed(1)}</span>
+                  <ServiceStreakIcon className="h-3 w-3 shrink-0 text-[#fef08a]" />
+                  <span>
+                    {lang === 'en' ? 'Rhythm' : 'Ritmo'} +25% · {snapshot.festiveStreakRemaining}s
+                  </span>
                 </span>
+              ) : (
+                snapshot.serviceStreak >= 2 && (
+                  <span
+                    className="inline-flex items-center gap-0.5 rounded-md border border-[#f59e0b]/60 bg-gradient-to-r from-[#fef3c7] to-[#fde68a] px-1 py-[1px] font-mono-tabular text-[9px] font-black text-[#92400e]"
+                    title={
+                      lang === 'en'
+                        ? `Service Streak: ${snapshot.serviceStreak} happy customers (×${snapshot.serviceStreakTipMult.toFixed(1)} tips — reach 5 for Happy Rhythm!)`
+                        : `Racha de atención: ${snapshot.serviceStreak} clientes felices (×${snapshot.serviceStreakTipMult.toFixed(1)} propinas — ¡llega a 5 para activar Buen Ritmo!)`
+                    }
+                  >
+                    <ServiceStreakIcon className="h-3 w-3 shrink-0 text-[#ea580c]" />
+                    <span>
+                      {snapshot.serviceStreak} · ×{snapshot.serviceStreakTipMult.toFixed(1)}
+                    </span>
+                  </span>
+                )
               )}
               {snapshot.perfectFreshCharges > 0 && (
                 <span

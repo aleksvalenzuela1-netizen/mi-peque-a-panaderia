@@ -34,6 +34,7 @@ import {
   Tv,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   ArtisanOvenIcon,
@@ -272,22 +273,28 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
   const safePage = Math.min(page, totalPages - 1);
   const pageStart = safePage * ITEMS_PER_PAGE;
 
-  const dockScaleStyle: React.CSSProperties | undefined =
+  const dockScaleStyle: React.CSSProperties =
     hudScale !== 1
       ? {
           transform: `scale(${hudScale})`,
           transformOrigin: 'bottom center',
-          bottom: `${Math.round(32 * hudScale)}px`,
+          bottom: `calc(${Math.round(32 * hudScale)}px + var(--sab))`,
+          paddingLeft: 'max(4px, var(--sal))',
+          paddingRight: 'max(4px, var(--sar))',
           width: `${(100 / hudScale).toFixed(2)}%`,
           left: `${((1 - 1 / hudScale) * 50).toFixed(2)}%`,
           right: 'auto',
         }
-      : undefined;
+      : {
+          bottom: 'calc(2rem + var(--sab))',
+          paddingLeft: 'max(4px, var(--sal))',
+          paddingRight: 'max(4px, var(--sar))',
+        };
 
   return (
     <div
       style={dockScaleStyle}
-      className="pointer-events-none fixed right-0 bottom-8 left-0 z-20 flex justify-center px-1 sm:px-1.5"
+      className="pointer-events-none fixed right-0 left-0 z-20 flex justify-center"
     >
       {/* Contenedor principal compacto (~25% más reducido) con scroll interno limpio */}
       <section className="pointer-events-auto flex max-h-[58dvh] w-full max-w-[92vw] flex-col overflow-hidden rounded-lg border border-[#e69f42]/60 bg-[#fffcf5]/97 text-[#361c10] shadow-lg sm:max-h-[62dvh] sm:max-w-[710px]">
@@ -438,6 +445,27 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
             >
               <Clapperboard strokeWidth={2} className="h-2.5 w-2.5 shrink-0" />
               <span>{t.adBoostBtn}</span>
+            </button>
+
+            {/* Gancho modular opcional: Impulso Turbo + Clientes ×2 */}
+            <button
+              type="button"
+              onClick={() => onWatchAd('rush_speed_boost')}
+              className="flex cursor-pointer items-center gap-0.5 rounded bg-gradient-to-b from-[#f97316] to-[#c2410c] px-1.5 py-[2px] text-[9.5px] font-bold text-white shadow-2xs transition-colors hover:from-[#fb923c] hover:to-[#ea580c] whitespace-nowrap"
+              title={
+                lang === 'en'
+                  ? 'Watch optional ad: 2× Oven Speed & Customer Rush (90s)'
+                  : 'Ver anuncio opcional: Hornos 2× y Oleada de clientes (90s)'
+              }
+            >
+              <Zap strokeWidth={2.2} className="h-2.5 w-2.5 shrink-0 text-[#fef08a]" />
+              <span>
+                {snapshot.activeBoosts.turboOven > 0 && snapshot.rushHourRemaining > 0
+                  ? `${Math.ceil(snapshot.activeBoosts.turboOven)}s`
+                  : lang === 'en'
+                    ? '2× Rush'
+                    : 'Impulso ×2'}
+              </span>
             </button>
 
             {/* Compra rápida de harina (dorado miel brillante) */}
@@ -2293,8 +2321,8 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-1">
                     <span className="text-[10px] font-extrabold text-[#065f46]">
                       {lang === 'es'
-                        ? 'Parcelas Marcadas en el Piso (Tócalas en 3D o desbloquea aquí)'
-                        : 'Marked Floor Plots (Tap in 3D or unlock here)'}
+                        ? 'Espacios del local (tócalos en el piso o ábrelos aquí)'
+                        : 'Floor Areas (tap on the floor or unlock here)'}
                     </span>
                     {snapshot.pendingCashPilesCount > 0 && onCollectAllCashPiles && (
                       <button
@@ -2303,8 +2331,8 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         className="cursor-pointer rounded bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-0.5 text-[9px] font-extrabold text-white shadow-2xs hover:from-[#1ad18c] hover:to-[#058c65]"
                       >
                         {lang === 'es'
-                          ? `💵 Recoger ${snapshot.pendingCashPilesCount} pilas ($${snapshot.pendingCashTotal.toFixed(0)})`
-                          : `💵 Collect ${snapshot.pendingCashPilesCount} stacks ($${snapshot.pendingCashTotal.toFixed(0)})`}
+                          ? `💵 Recoger billetes ($${snapshot.pendingCashTotal.toFixed(0)})`
+                          : `💵 Collect cash ($${snapshot.pendingCashTotal.toFixed(0)})`}
                       </button>
                     )}
                   </div>
@@ -2361,8 +2389,8 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-1">
                     <span className="text-[10px] font-extrabold text-[#4e2612]">
                       {lang === 'es'
-                        ? 'Botargas y Uniformes 3D del Promotor'
-                        : 'Promoter 3D Mascots & Uniforms'}
+                        ? 'Botargas y uniformes del promotor'
+                        : 'Promoter Mascots & Uniforms'}
                     </span>
                     <span className="text-[9px] font-semibold text-[#92400e]">
                       {promoterMember

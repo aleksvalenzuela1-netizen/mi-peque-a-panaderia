@@ -10,6 +10,7 @@ import {
   AdRewardType,
   CityDuelConfig,
   CoreMovableId,
+  FLOOR_ZONES_CATALOG,
   getBaseMovableId,
   getFloorStyleConfig,
   getMovableInstanceNumber,
@@ -1158,6 +1159,18 @@ export const AD_PLACEMENTS_TRANSLATIONS: Record<
       sponsorTagline: 'Vuelve al duelo culinario con energía renovada y tickets extra.',
       rewardSummary: 'Reintento inmediato del duelo + 3 a 5 Tickets',
     },
+    end_of_day_double: {
+      title: 'Duplicar Ganancia del Día (×2)',
+      sponsorName: 'Caja Dorada Artesanal',
+      sponsorTagline: 'Lleva el cierre de caja de tu jornada al doble al instante.',
+      rewardSummary: 'Duplica (×2) tu ganancia de hoy + 3 a 5 Tickets',
+    },
+    rush_speed_boost: {
+      title: 'Impulso Turbo y Clientes ×2',
+      sponsorName: 'Aroma de Barrio Express',
+      sponsorTagline: 'Hornos al doble de ritmo y fila llena de clientes con ganas de pan.',
+      rewardSummary: 'Hornos 2× + Hora Pico de clientes (90s) + 3 a 5 Tickets',
+    },
   },
   en: {
     double_revenue: {
@@ -1195,6 +1208,18 @@ export const AD_PLACEMENTS_TRANSLATIONS: Record<
       sponsorName: 'Master Baker Cup',
       sponsorTagline: 'Jump straight back into the culinary duel with bonus tickets.',
       rewardSummary: 'Immediate duel retry + 3 to 5 Tickets',
+    },
+    end_of_day_double: {
+      title: "Double Today's Profit (2×)",
+      sponsorName: 'Golden Register Guild',
+      sponsorTagline: 'Multiply your daily register close in a single tap.',
+      rewardSummary: "Doubles (2×) today's profit + 3 to 5 Tickets",
+    },
+    rush_speed_boost: {
+      title: '2× Speed & Customer Rush',
+      sponsorName: 'Neighborhood Aroma Express',
+      sponsorTagline: 'Double-speed ovens and a lively crowd craving fresh bread.',
+      rewardSummary: '2× Oven Speed + Customer Rush (90s) + 3 to 5 Tickets',
     },
   },
 };
@@ -1468,23 +1493,23 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
         return `Perdiste el duelo en ${city.cityEs}. Tu XP bajó al 50%; junta XP para retar de nuevo a ${p.rivalName}.`;
       }
       case 'bakery_open':
-        return 'Panadería abierta al público.';
+        return '¡Ya abrimos! Ya están llegando clientes y pedidos.';
       case 'bakery_closed':
-        return 'Puerta cerrada. Terminando de atender clientes dentro.';
+        return 'Puerta cerrada. Terminando de atender a quienes siguen adentro.';
       case 'flour_no_money':
-        return 'Saldo insuficiente para comprar harina.';
+        return 'No te alcanza el dinero para comprar harina.';
       case 'flour_full':
-        return 'Almacén de harina completo.';
+        return 'El almacén de harina ya está lleno.';
       case 'flour_bought':
         return `Compraste ${p.kg} kg de harina fresca.`;
       case 'ovens_busy':
-        return 'Todos los hornos están ocupados.';
+        return 'Todos los hornos están ocupados ahorita.';
       case 'display_full':
-        return `Vitrina de ${getProductText((p.productId as ProductId) || 'baguette', 'es').shortName} llena.`;
+        return `La vitrina de ${getProductText((p.productId as ProductId) || 'baguette', 'es').shortName} ya está llena.`;
       case 'need_flour':
-        return 'Falta harina. Compra un saco en el almacén.';
+        return 'Se acabó la harina. Compra un costal en el almacén.';
       case 'baking_started':
-        return `Horneando lote de ${getProductText((p.productId as ProductId) || 'baguette', 'es').shortName}...`;
+        return `Horneando charola de ${getProductText((p.productId as ProductId) || 'baguette', 'es').shortName}...`;
       case 'upgrade_locked':
         return `Requiere Nivel ${p.level} para desbloquear ${getUpgradeText((p.upgradeId as UpgradeId) || 'ovenSpeed', 'es').name}.`;
       case 'upgrade_no_money':
@@ -1593,43 +1618,73 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
       case 'expansion_no_money':
         return 'Saldo insuficiente para ampliar el local.';
       case 'thief_alert':
-        return '¡Alerta de seguridad! ¡Un ladrón ha entrado a la panadería! ¡Haz clic para espantarlo!';
+        return '¡Aguas! Entró un ladrón a la panadería. ¡Tócalo para correrlo!';
+      case 'thief_alert_expert':
+        return '¡Aguas! Entró un ladrón nocturno. ¡Tócalo rápido antes de que escape!';
       case 'thief_caught':
-        return `¡Ladrón atrapado! Recuperaste $${p.amount} y espantaste al intruso.`;
+        return `¡Atrapaste al ladrón! Recibiste +$${p.amount} de recompensa vecinal.`;
+      case 'thief_caught_guard':
+        return `¡Tu velador detuvo al ladrón! Recompensa: +$${p.amount}.`;
       case 'thief_escaped':
-        return `¡El ladrón escapó con ${p.itemsLost} producto(s)! Instala mejoras de seguridad.`;
+        return `El ladrón se llevó ${p.itemsLost} pieza(s). Mejora la seguridad del local.`;
+      case 'thief_escaped_cash':
+        return `El ladrón escapó con $${p.amount} de la caja. Refuerza tu seguridad.`;
+      case 'security_upgraded': {
+        const secNames: Record<string, string> = {
+          alarm: 'Alarma',
+          cameras: 'Cámaras',
+          reinforced_locks: 'Chapas reforzadas',
+          guard: 'Velador nocturno',
+        };
+        const label = secNames[String(p.upgradeId ?? '')] ?? 'Seguridad';
+        return `¡${label} mejorado a nivel ${p.level ?? 1}!`;
+      }
       case 'staff_hired':
-        return `¡Contratado con éxito: ${p.name}!`;
+        return `¡Nuevo integrante en el equipo: ${p.name}!`;
+      case 'staff_trained':
+        return `¡${p.name} subió a nivel ${p.level} y animó a todo el equipo!`;
+      case 'staff_skill_no_money':
+        return `Te faltan $${p.cost} para mejorar ${p.skill === 'speed' ? 'la rapidez' : 'la capacidad'}.`;
+      case 'staff_skill_upgraded':
+        return `¡${p.name} mejoró ${p.skill === 'speed' ? 'Rapidez' : 'Capacidad'} a nivel ${p.level}!`;
+      case 'floor_zone_no_money': {
+        const zone = FLOOR_ZONES_CATALOG.find((z) => z.id === p.zoneId);
+        return `Necesitas $${p.cost} para abrir ${zone?.shortNameEs ?? 'esta área'}.`;
+      }
+      case 'floor_zone_unlocked': {
+        const zone = FLOOR_ZONES_CATALOG.find((z) => z.id === p.zoneId);
+        return `¡Listo! Ya abriste ${zone?.nameEs ?? 'una nueva área'}.`;
+      }
       case 'wall_color_bought':
         return `Pintura aplicada: ${getWallColorConfig(String(p.colorId ?? '')).nameEs}.`;
       case 'wall_color_applied':
         return `Color de pared cambiado a ${getWallColorConfig(String(p.colorId ?? '')).nameEs}.`;
       case 'wall_color_no_money':
-        return 'Saldo insuficiente para este color de pared.';
+        return 'No te alcanza para este color de pared.';
       case 'patio_bought':
         return p.side === 'left'
-          ? '¡Patio izquierdo desbloqueado! Ya puedes colocar sillas y mesas afuera.'
-          : '¡Patio derecho desbloqueado! Ya puedes colocar sillas y mesas afuera.';
+          ? '¡Terraza izquierda abierta! Ya puedes poner mesas y sillas afuera.'
+          : '¡Terraza derecha abierta! Ya puedes poner mesas y sillas afuera.';
       case 'patio_no_money':
-        return 'Saldo insuficiente para comprar el patio contiguo.';
+        return 'No te alcanza para abrir la terraza.';
       case 'parking_bought':
-        return '¡Estacionamiento desbloqueado! Llegan repartidores a recoger pedidos.';
+        return '¡Zona de reparto lista! Ya llegan repartidores por pedidos.';
       case 'parking_no_money':
-        return 'Saldo insuficiente para desbloquear el estacionamiento.';
+        return 'No te alcanza para habilitar la zona de reparto.';
       case 'takeaway_completed':
-        return `¡Caja Para Llevar entregada (${p.count} panes)! Cobraste +$${p.money} con bono especial.`;
+        return `¡Caja para llevar entregada (${p.count} piezas)! Cobraste +$${p.money} con bono.`;
       case 'layout_preset_saved':
-        return `Distribución de muebles guardada en Diseño ${p.slot}.`;
+        return `Acomodo guardado en Diseño ${p.slot}.`;
       case 'layout_preset_applied':
-        return `Diseño ${p.slot} aplicado al local y patio.`;
+        return `Diseño ${p.slot} aplicado al local y terraza.`;
       case 'floor_style_bought':
-        return `Nuevo suelo instalado: ${getFloorStyleConfig(String(p.styleId ?? '')).nameEs}.`;
+        return `Nuevo piso instalado: ${getFloorStyleConfig(String(p.styleId ?? '')).nameEs}.`;
       case 'floor_style_applied':
-        return `Suelo cambiado a ${getFloorStyleConfig(String(p.styleId ?? '')).nameEs}.`;
+        return `Piso cambiado a ${getFloorStyleConfig(String(p.styleId ?? '')).nameEs}.`;
       case 'floor_style_no_money':
-        return `Necesitas $${p.cost ?? 0} para comprar el suelo ${getFloorStyleConfig(String(p.styleId ?? '')).nameEs}.`;
+        return `Necesitas $${p.cost ?? 0} para instalar el piso ${getFloorStyleConfig(String(p.styleId ?? '')).nameEs}.`;
       case 'bakery_cleaned':
-        return `¡Local limpio al 100%! (+${p.xp ?? 2} XP · mejores propinas y reseñas).`;
+        return `¡Local impecable al 100%! (+${p.xp ?? 2} XP · mejores propinas y reseñas).`;
       default:
         return null;
     }
@@ -1795,13 +1850,43 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
     case 'expansion_no_money':
       return 'Not enough funds to expand the bakery.';
     case 'thief_alert':
-      return 'Security alert! A thief has entered the bakery! Click to chase them away!';
+      return 'Heads up! A thief snuck into the bakery — tap to stop them!';
+    case 'thief_alert_expert':
+      return 'Heads up! A night burglar snuck in — tap quickly before they escape!';
     case 'thief_caught':
-      return `Thief caught! Recovered $${p.amount} and chased away the intruder.`;
+      return `Thief caught! Earned a +$${p.amount} neighborhood reward.`;
+    case 'thief_caught_guard':
+      return `Your Night Guard stopped the thief! Reward: +$${p.amount}.`;
     case 'thief_escaped':
-      return `Thief escaped with ${p.itemsLost} item(s)! Install security upgrades.`;
+      return `The thief ran off with ${p.itemsLost} item(s). Upgrade your security!`;
+    case 'thief_escaped_cash':
+      return `The thief escaped with $${p.amount} from the register. Upgrade your security!`;
+    case 'security_upgraded': {
+      const secNames: Record<string, string> = {
+        alarm: 'Alarm system',
+        cameras: 'Security cameras',
+        reinforced_locks: 'Reinforced locks',
+        guard: 'Night Guard',
+      };
+      const label = secNames[String(p.upgradeId ?? '')] ?? 'Security';
+      return `${label} upgraded to Level ${p.level ?? 1}!`;
+    }
     case 'staff_hired':
-      return `Successfully hired: ${p.name}!`;
+      return `Welcome to the team, ${p.name}!`;
+    case 'staff_trained':
+      return `${p.name} reached Level ${p.level} and boosted team morale!`;
+    case 'staff_skill_no_money':
+      return `You need $${p.cost} to upgrade ${p.skill === 'speed' ? 'speed' : 'capacity'}.`;
+    case 'staff_skill_upgraded':
+      return `${p.name}'s ${p.skill === 'speed' ? 'Speed' : 'Capacity'} reached Level ${p.level}!`;
+    case 'floor_zone_no_money': {
+      const zone = FLOOR_ZONES_CATALOG.find((z) => z.id === p.zoneId);
+      return `You need $${p.cost} to unlock ${zone?.shortNameEn ?? 'this area'}.`;
+    }
+    case 'floor_zone_unlocked': {
+      const zone = FLOOR_ZONES_CATALOG.find((z) => z.id === p.zoneId);
+      return `New area open: ${zone?.nameEn ?? 'Bakery expansion'}!`;
+    }
     case 'wall_color_bought':
       return `Wall paint applied: ${getWallColorConfig(String(p.colorId ?? '')).nameEn}.`;
     case 'wall_color_applied':
@@ -2613,11 +2698,11 @@ export const UI_TEXT = {
       saveShort: 'Guardar',
     },
     viewport: {
-      contextLostTitle: 'Contexto 3D suspendido',
-      contextLostBody: 'Restaurando la vista de la panadería...',
+      contextLostTitle: 'Vista pausada',
+      contextLostBody: 'Recuperando la panadería...',
       tip: 'Propina',
-      fastTip: '¡Rápido! +Propina',
-      noStock: 'Sin stock',
+      fastTip: '¡Buen ritmo! +Propina',
+      noStock: '¡Se acabó el pan!',
       tooExpensive: 'Muy caro',
       longWait: 'Mucha espera',
     },
@@ -2701,6 +2786,10 @@ export const UI_TEXT = {
         slow_wait: '«{bread}» rico, aunque tardó un poco en fila.',
         no_stock: 'Faltaba «{bread}» en vitrina cuando llegué.',
         messy: 'El «{bread}» está bien, pero falta limpiar el salón.',
+        sweet_craving: '¡Justo el antojo de «{bread}» recién salidito que traía!',
+        birthday: '¡Qué detallazo para mi cumple! El «{bread}» nos encantó.',
+        generous_tip: '¡Excelente trato y riquísimo el «{bread}»! Ahí les dejo propina.',
+        coffee_lover: '¡Ese cafecito calientito con «{bread}» me alegró el día!',
       },
     },
     takeawayBox: {
@@ -3491,11 +3580,11 @@ export const UI_TEXT = {
       saveShort: 'Save',
     },
     viewport: {
-      contextLostTitle: '3D view paused',
+      contextLostTitle: 'View paused',
       contextLostBody: 'Restoring the bakery scene...',
       tip: 'Tip',
-      fastTip: 'Fast! +Tip',
-      noStock: 'Out of stock',
+      fastTip: 'Quick service! +Tip',
+      noStock: 'Sold out!',
       tooExpensive: 'Too pricey',
       longWait: 'Long wait',
     },
@@ -3579,6 +3668,10 @@ export const UI_TEXT = {
         slow_wait: 'Good "{bread}", though the queue felt slow.',
         no_stock: '"{bread}" was out of stock when I arrived.',
         messy: 'Nice "{bread}", but the shop needs a quick clean.',
+        sweet_craving: 'Just the warm "{bread}" I was craving!',
+        birthday: 'The sweetest birthday treat! Everyone loved the "{bread}".',
+        generous_tip: 'Warm hospitality and amazing "{bread}" — enjoy the extra tip!',
+        coffee_lover: 'Fresh coffee paired with "{bread}" totally made my day!',
       },
     },
     takeawayBox: {

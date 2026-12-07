@@ -51,64 +51,88 @@ class BakerySoundEngine {
     return true;
   }
 
+  private suspendAudioForBackground() {
+    if (this.isBackgrounded) return;
+    this.isBackgrounded = true;
+    this.stopScheduler();
+    if (this.crossfadeTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.crossfadeTimer);
+      this.crossfadeTimer = null;
+      this.activeTheme = getCityMusicTheme(this.currentCountryCode);
+    }
+    if (this.ctx && this.masterGain) {
+      try {
+        this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+        this.masterGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02);
+      } catch {
+        // Ignorar si el contexto ya cerró
+      }
+      if (this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
+      }
+    }
+  }
+
+  private resumeAudioFromBackground() {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (!this.isBackgrounded && (!this.ctx || this.ctx.state === 'running')) return;
+    this.isBackgrounded = false;
+    if (!this.ctx) return;
+
+    const finishResume = () => {
+      if (this.isBackgrounded || !this.ctx || !this.masterGain) return;
+      const now = this.ctx.currentTime;
+      // Entrada suave al volver desde segundo plano para evitar chasquidos en bocinas móviles
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setValueAtTime(0.0001, now);
+      if (this.musicFadeGain) {
+        this.musicFadeGain.gain.cancelScheduledValues(now);
+        this.musicFadeGain.gain.setValueAtTime(1, now);
+      }
+      this.applyGainsSmooth();
+
+      if (this.shouldPlayMusic()) {
+        this.nextStepTime = now + 0.08;
+        this.startScheduler();
+      }
+    };
+
+    if (!this.muted) {
+      this.ctx.resume().then(finishResume).catch(() => {});
+    }
+  }
+
+  /**
+   * Pausa/silencia de forma segura todo el audio cuando la pestaña o app móvil
+   * pasa a segundo plano o pierde foco, y lo reanuda limpiamente al regresar.
+   */
+  public setAppSuspended(suspended: boolean) {
+    if (suspended) {
+      this.suspendAudioForBackground();
+    } else {
+      this.resumeAudioFromBackground();
+    }
+  }
+
   private bindLifecycleListeners() {
     if (this.lifecycleBound || typeof document === 'undefined' || typeof window === 'undefined') {
       return;
     }
     this.lifecycleBound = true;
 
-    const handleHidden = () => {
-      this.isBackgrounded = true;
-      this.stopScheduler();
-      if (this.crossfadeTimer !== null) {
-        window.clearTimeout(this.crossfadeTimer);
-        this.crossfadeTimer = null;
-        this.activeTheme = getCityMusicTheme(this.currentCountryCode);
-      }
-      if (this.ctx && this.masterGain) {
-        try {
-          this.masterGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.025);
-        } catch {
-          // Ignorar si el contexto ya cerró
-        }
-        if (this.ctx.state === 'running') {
-          this.ctx.suspend().catch(() => {});
-        }
-      }
-    };
-
-    const handleVisible = () => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      this.isBackgrounded = false;
-      if (!this.ctx) return;
-
-      const finishResume = () => {
-        if (this.isBackgrounded || !this.ctx || !this.masterGain) return;
-        const now = this.ctx.currentTime;
-        // Entrada suave al volver desde segundo plano para evitar chasquidos en bocinas móviles
-        this.masterGain.gain.cancelScheduledValues(now);
-        this.masterGain.gain.setValueAtTime(0.0001, now);
-        if (this.musicFadeGain) {
-          this.musicFadeGain.gain.cancelScheduledValues(now);
-          this.musicFadeGain.gain.setValueAtTime(1, now);
-        }
-        this.applyGainsSmooth();
-
-        if (!this.muted && !this.musicMuted && this.musicStarted && this.musicVolume > 0.001) {
-          this.nextStepTime = now + 0.08;
-          this.startScheduler();
-        }
-      };
-
-      if (!this.muted) {
-        this.ctx.resume().then(finishResume).catch(() => {});
-      }
-    };
+    const handleHidden = () => this.suspendAudioForBackground();
+    const handleVisible = () => this.resumeAudioFromBackground();
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         handleHidden();
       } else {
+        handleVisible();
+      }
+    });
+    window.addEventListener('blur', handleHidden);
+    window.addEventListener('focus', () => {
+      if (!document.hidden) {
         handleVisible();
       }
     });
@@ -125,6 +149,7 @@ class BakerySoundEngine {
       this.musicStarted &&
       !this.muted &&
       !this.musicMuted &&
+      !this.externalMediaActive &&
       !this.isBackgrounded &&
       this.musicVolume > 0.001
     );
@@ -363,6 +388,9 @@ class BakerySoundEngine {
   public setGameplayTempo(speed: SimSpeed, isPausedOverlay: boolean) {
     this.simSpeed = speed;
     this.pausedDuck = isPausedOverlay || speed === 0;
+    if (this.ctx && this.nextStepTime < this.ctx.currentTime - 0.15) {
+      this.nextStepTime = this.ctx.currentTime + 0.06;
+    }
     this.applyGainsSmooth();
   }
 
@@ -371,6 +399,12 @@ class BakerySoundEngine {
     if (this.externalMediaActive === active) return;
     this.externalMediaActive = active;
     this.applyGainsSmooth();
+    if (active) {
+      this.stopScheduler();
+    } else if (this.shouldPlayMusic() && this.ctx) {
+      this.nextStepTime = this.ctx.currentTime + 0.08;
+      this.startScheduler();
+    }
   }
 
   /**
@@ -563,8 +597,28 @@ class BakerySoundEngine {
     return { ctx, dest: this.sfxGain };
   }
 
+  private bindAutoDisconnect(osc: OscillatorNode, ...nodes: AudioNode[]) {
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        for (let i = 0; i < nodes.length; i++) {
+          nodes[i].disconnect();
+        }
+      } catch {
+        // Ignorar si ya desconectado
+      }
+    };
+  }
+
+  private getSpeedScaledGap(baseMs: number): number {
+    if (this.simSpeed >= 3) return Math.round(baseMs * 1.65);
+    if (this.simSpeed === 2) return Math.round(baseMs * 1.3);
+    return baseMs;
+  }
+
   /** Micro-sonido sutil de toque cálido al cambiar pestaña, idioma o abrir Ajustes */
   public playUiTap() {
+    if (!this.canPlayThrottled('uiTap', 45)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -582,12 +636,14 @@ class BakerySoundEngine {
 
     osc.connect(gain);
     gain.connect(dest);
+    this.bindAutoDisconnect(osc, gain);
     osc.start(now);
     osc.stop(now + 0.065);
   }
 
   /** Acorde corto y acogedor al entrar a la panadería desde la portada */
   public playUiStart() {
+    if (!this.canPlayThrottled('uiStart', 220)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -606,6 +662,7 @@ class BakerySoundEngine {
 
       osc.connect(gain);
       gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + 0.2);
     });
@@ -613,7 +670,7 @@ class BakerySoundEngine {
 
   /** Timbre metálico suave cuando sale un lote del horno */
   public playOvenDing() {
-    if (!this.canPlayThrottled('ovenDing', 120)) return;
+    if (!this.canPlayThrottled('ovenDing', this.getSpeedScaledGap(160))) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -631,13 +688,14 @@ class BakerySoundEngine {
 
     osc.connect(gain);
     gain.connect(dest);
+    this.bindAutoDisconnect(osc, gain);
     osc.start(now);
     osc.stop(now + 0.62);
   }
 
   /** Sonido de caja registradora / moneda al completar una venta */
   public playCashRegister() {
-    if (!this.canPlayThrottled('cashRegister', 110)) return;
+    if (!this.canPlayThrottled('cashRegister', this.getSpeedScaledGap(140))) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -657,6 +715,7 @@ class BakerySoundEngine {
 
       osc.connect(gain);
       gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + 0.3);
     });
@@ -722,6 +781,7 @@ class BakerySoundEngine {
 
   /** Sonido suave al iniciar horneado o comprar harina */
   public playBakeStart() {
+    if (!this.canPlayThrottled('bakeStart', 95)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -739,12 +799,14 @@ class BakerySoundEngine {
 
     osc.connect(gain);
     gain.connect(dest);
+    this.bindAutoDisconnect(osc, gain);
     osc.start(now);
     osc.stop(now + 0.15);
   }
 
   /** Acorde ascendente al comprar una mejora */
   public playUpgrade() {
+    if (!this.canPlayThrottled('upgrade', 130)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -763,6 +825,7 @@ class BakerySoundEngine {
 
       osc.connect(gain);
       gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + 0.27);
     });
@@ -770,7 +833,7 @@ class BakerySoundEngine {
 
   /** Tono grave breve si un cliente se va molesto */
   public playCustomerUnhappy() {
-    if (!this.canPlayThrottled('unhappy', 150)) return;
+    if (!this.canPlayThrottled('unhappy', this.getSpeedScaledGap(240))) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -788,13 +851,14 @@ class BakerySoundEngine {
 
     osc.connect(gain);
     gain.connect(dest);
+    this.bindAutoDisconnect(osc, gain);
     osc.start(now);
     osc.stop(now + 0.22);
   }
 
   /** Destello dorado al acertar un Horneo Perfecto */
   public playPerfectBake() {
-    if (!this.canPlayThrottled('perfectBake', 140)) return;
+    if (!this.canPlayThrottled('perfectBake', 180)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -813,6 +877,7 @@ class BakerySoundEngine {
 
       osc.connect(gain);
       gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + 0.34);
     });
@@ -820,7 +885,7 @@ class BakerySoundEngine {
 
   /** Acorde culinario cálido al desbloquear una receta nueva */
   public playRecipeUnlock() {
-    if (!this.canPlayThrottled('recipeUnlock', 160)) return;
+    if (!this.canPlayThrottled('recipeUnlock', 220)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -839,6 +904,7 @@ class BakerySoundEngine {
 
       osc.connect(gain);
       gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + 0.4);
     });
@@ -846,7 +912,7 @@ class BakerySoundEngine {
 
   /** Fanfarria alegre al reclamar un logro o meta diaria */
   public playAchievementClaim() {
-    if (!this.canPlayThrottled('achievement', 160)) return;
+    if (!this.canPlayThrottled('achievement', 220)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -865,6 +931,7 @@ class BakerySoundEngine {
 
       osc.connect(gain);
       gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + 0.36);
     });
@@ -872,7 +939,7 @@ class BakerySoundEngine {
 
   /** Doble pulso nítido de alerta nocturna ante ladrón */
   public playThiefAlert() {
-    if (!this.canPlayThrottled('thiefAlert', 400)) return;
+    if (!this.canPlayThrottled('thiefAlert', 480)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -891,6 +958,7 @@ class BakerySoundEngine {
 
       osc.connect(gain);
       gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + 0.16);
     });
@@ -898,7 +966,7 @@ class BakerySoundEngine {
 
   /** Campanilla protectora con destello de moneda al frustrar robo o superar la noche */
   public playSecurityReward() {
-    if (!this.canPlayThrottled('securityReward', 180)) return;
+    if (!this.canPlayThrottled('securityReward', 240)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -917,6 +985,7 @@ class BakerySoundEngine {
 
       osc.connect(gain);
       gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + 0.37);
     });
@@ -924,6 +993,7 @@ class BakerySoundEngine {
 
   /** Destello dorado al recibir Billetes Dorados de un cliente VIP */
   public playGoldenTicket() {
+    if (!this.canPlayThrottled('goldenTicket', 180)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -942,6 +1012,7 @@ class BakerySoundEngine {
 
       osc.connect(gain);
       gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + 0.32);
     });
@@ -949,6 +1020,7 @@ class BakerySoundEngine {
 
   /** Fanfarria cálida al subir de nivel la panadería */
   public playLevelUp() {
+    if (!this.canPlayThrottled('levelUp', 350)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -967,6 +1039,7 @@ class BakerySoundEngine {
 
       osc.connect(gain);
       gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + 0.38);
     });
@@ -974,6 +1047,7 @@ class BakerySoundEngine {
 
   /** Destello breve ascendente al subir de nivel el multiplicador de combo */
   public playComboUp(multiplier: number) {
+    if (!this.canPlayThrottled('comboUp', 180)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -993,6 +1067,7 @@ class BakerySoundEngine {
 
       osc.connect(gain);
       gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + 0.22);
     });
@@ -1000,6 +1075,7 @@ class BakerySoundEngine {
 
   /** Campanilla cálida, amigable y nada estridente al iniciar la Hora Pico */
   public playRushHourStart() {
+    if (!this.canPlayThrottled('rushHour', 450)) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -1091,6 +1167,7 @@ class BakerySoundEngine {
     osc.connect(filter);
     filter.connect(env);
     env.connect(dest);
+    this.bindAutoDisconnect(osc, filter, env);
 
     osc.start(now);
     osc.stop(now + dur + 0.012);
@@ -1111,6 +1188,7 @@ class BakerySoundEngine {
 
       harmOsc.connect(harmEnv);
       harmEnv.connect(dest);
+      this.bindAutoDisconnect(harmOsc, harmEnv);
       harmOsc.start(now);
       harmOsc.stop(now + dur + 0.01);
     }

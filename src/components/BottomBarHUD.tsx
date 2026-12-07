@@ -16,6 +16,7 @@ import {
   Compass,
   DoorClosed,
   DoorOpen,
+  Eye,
   Medal,
   Move,
   Music,
@@ -42,8 +43,10 @@ interface BottomBarHUDProps {
   musicMuted: boolean;
   dockCollapsed: boolean;
   editMode: boolean;
+  firstPersonMode?: boolean;
   onToggleDock: () => void;
   onToggleEditMode: () => void;
+  onToggleFirstPerson?: () => void;
   onToggleOpen: () => void;
   onSetSpeed: (speed: SimSpeed) => void;
   onToggleMute: () => void;
@@ -69,8 +72,10 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
   musicMuted,
   dockCollapsed,
   editMode,
+  firstPersonMode = false,
   onToggleDock,
   onToggleEditMode,
+  onToggleFirstPerson,
   onToggleOpen,
   onSetSpeed,
   onToggleMute,
@@ -100,21 +105,28 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
     ]),
   ).filter((id) => !snapshot.placedObjects[id]).length;
 
-  const scaleStyle: React.CSSProperties | undefined =
+  const scaleStyle: React.CSSProperties =
     hudScale !== 1
       ? {
+          bottom: 'max(4px, var(--sab))',
+          paddingLeft: 'max(4px, var(--sal))',
+          paddingRight: 'max(4px, var(--sar))',
           transform: `scale(${hudScale})`,
           transformOrigin: 'bottom center',
           width: `${(100 / hudScale).toFixed(2)}%`,
           left: `${((1 - 1 / hudScale) * 50).toFixed(2)}%`,
           right: 'auto',
         }
-      : undefined;
+      : {
+          bottom: 'max(4px, var(--sab))',
+          paddingLeft: 'max(4px, var(--sal))',
+          paddingRight: 'max(4px, var(--sar))',
+        };
 
   return (
     <div
       style={scaleStyle}
-      className="pointer-events-none fixed right-1 bottom-1 left-1 z-10 flex flex-wrap-reverse items-end justify-between gap-0.5 px-0.5 sm:px-0"
+      className="pointer-events-none fixed right-0 left-0 z-10 flex flex-wrap-reverse items-end justify-between gap-1"
     >
       {/* Esquina inferior izquierda: Velocidad (Pausa, 1x, 2x, 3x) + controles rápidos de cámara */}
       <div className="pointer-events-auto flex items-center gap-1">
@@ -202,7 +214,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
       </div>
 
       {/* Barra inferior delgada (~25% más compacta): Iconos de acción + Gestionar panadería */}
-      <div className="pointer-events-auto flex items-center gap-[1px] rounded-md border border-[#eca646]/45 bg-[#fffcf5]/92 p-[1.5px] text-[#3a1d10] shadow-[0_2px_7px_rgba(62,28,12,0.12)]">
+      <div className="bakery-scroll pointer-events-auto flex max-w-full items-center gap-[1px] overflow-x-auto rounded-md border border-[#eca646]/45 bg-[#fffcf5]/92 p-[1.5px] text-[#3a1d10] shadow-[0_2px_7px_rgba(62,28,12,0.12)]">
         <button
           type="button"
           onClick={onOpenMissions}
@@ -315,6 +327,60 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
             {editMode ? text.placement.editModeActiveBtn : text.placement.editModeBtn}
           </span>
         </button>
+
+        {onToggleFirstPerson && (() => {
+          const isSpeed1x = snapshot.speed === 1;
+          const canToggleFp = firstPersonMode || isSpeed1x;
+          return (
+            <button
+              type="button"
+              onClick={onToggleFirstPerson}
+              disabled={!canToggleFp}
+              className={`flex items-center gap-0.5 rounded px-1.5 py-[2px] text-[9px] font-extrabold transition-colors whitespace-nowrap ${
+                firstPersonMode
+                  ? 'cursor-pointer bg-gradient-to-b from-[#f59e0b] to-[#d97706] text-white shadow-2xs hover:from-[#fbbf24] hover:to-[#b45309]'
+                  : isSpeed1x
+                    ? 'cursor-pointer bg-[#fef3c7]/90 text-[#92400e] ring-1 ring-[#f59e0b]/45 hover:bg-[#fde68a]'
+                    : 'cursor-not-allowed bg-[#f1f5f9]/70 text-[#94a3b8] opacity-55'
+              }`}
+              title={
+                firstPersonMode
+                  ? lang === 'en'
+                    ? 'Exit First Person and return to isometric view'
+                    : 'Salir de Primera Persona y volver a vista isométrica'
+                  : isSpeed1x
+                    ? lang === 'en'
+                      ? 'Walk inside your bakery in First Person (1x speed)'
+                      : 'Recorrer la panadería por dentro en Primera Persona (velocidad 1x)'
+                    : lang === 'en'
+                      ? 'First Person is only available at 1x speed'
+                      : 'Primera Persona disponible solo en velocidad 1x'
+              }
+              aria-label={lang === 'en' ? 'First Person View' : 'Primera persona'}
+              aria-pressed={firstPersonMode}
+            >
+              <Eye strokeWidth={2.2} className="h-3 w-3 shrink-0" />
+              <span className="sm:hidden">
+                {firstPersonMode
+                  ? lang === 'en'
+                    ? 'Exit 1P'
+                    : 'Salir 1P'
+                  : lang === 'en'
+                    ? '1st P.'
+                    : '1ª Pers.'}
+              </span>
+              <span className="hidden sm:inline">
+                {firstPersonMode
+                  ? lang === 'en'
+                    ? 'Exit 1st Person'
+                    : 'Salir 1ª Pers.'
+                  : lang === 'en'
+                    ? 'First Person'
+                    : 'Primera persona'}
+              </span>
+            </button>
+          );
+        })()}
 
         <button
           type="button"

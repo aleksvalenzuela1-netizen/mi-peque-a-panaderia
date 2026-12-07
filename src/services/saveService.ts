@@ -6,6 +6,7 @@
  */
 
 import {
+  BakeryFloorZoneId,
   BakerySaveData,
   CityPlacementSaveState,
   DAILY_STREAK_REWARDS,
@@ -393,14 +394,20 @@ function normalizeSaveData(rawObj: unknown): BakerySaveData | null {
           }))
       : [],
     hiredStaff: Array.isArray(parsed.hiredStaff)
-      ? parsed.hiredStaff.map((mem) => ({
-          ...mem,
-          speedLevel: Math.max(1, Math.min(10, Math.floor(safeNumber(mem.speedLevel, mem.level || 1)))),
-          capacityLevel: Math.max(
-            1,
-            Math.min(10, Math.floor(safeNumber(mem.capacityLevel, mem.level || 1))),
-          ),
-        }))
+      ? parsed.hiredStaff
+          .filter((mem) => mem && typeof mem === 'object')
+          .map((mem) => {
+            const safeLv = Math.max(1, Math.min(10, Math.floor(safeNumber(mem.level, 1))));
+            return {
+              ...mem,
+              level: safeLv,
+              speedLevel: Math.max(1, Math.min(10, Math.floor(safeNumber(mem.speedLevel, safeLv)))),
+              capacityLevel: Math.max(
+                1,
+                Math.min(10, Math.floor(safeNumber(mem.capacityLevel, safeLv))),
+              ),
+            };
+          })
       : [],
   };
 }
@@ -473,12 +480,144 @@ function writeCloudSaveForAccount(accountId: string, data: BakerySaveData): void
   }
 }
 
+function hasSavedCityBranchProgress(cityState?: CityPlacementSaveState | null): boolean {
+  return Boolean(
+    cityState &&
+      (cityState.hasBranchProgress === true ||
+        (typeof cityState.level === 'number' && Number.isFinite(cityState.level))),
+  );
+}
+
+function getCityBranchProgressScore(cityState?: CityPlacementSaveState | null): number {
+  if (!cityState || !hasSavedCityBranchProgress(cityState)) return 0;
+  const lv = Math.max(1, Math.floor(safeNumber(cityState.level, 1)));
+  const xp = Math.max(0, Math.floor(safeNumber(cityState.xp, 0)));
+  const zones = Array.isArray(cityState.unlockedFloorZones) ? cityState.unlockedFloorZones.length * 80 : 0;
+  const owned = Array.isArray(cityState.ownedShopItems) ? cityState.ownedShopItems.length * 20 : 0;
+  const staff = Array.isArray(cityState.hiredStaff)
+    ? cityState.hiredStaff.reduce((acc, s) => {
+        if (!s) return acc;
+        const spd = Math.max(1, Number(s.speedLevel ?? s.level ?? 1) || 1);
+        const cap = Math.max(1, Number(s.capacityLevel ?? s.level ?? 1) || 1);
+        return acc + 40 + (spd - 1) * 25 + (cap - 1) * 25;
+      }, 0)
+    : 0;
+  const masteredBonus = cityState.cityMastered ? 50000 : 0;
+  return lv * 100000 + xp * 10 + zones + owned + staff + masteredBonus;
+}
+
+function getEmpireMaxLevel(data: BakerySaveData): number {
+  let maxLv = Math.max(1, Math.floor(safeNumber(data.level, 1)));
+  if (data.cityLayouts && typeof data.cityLayouts === 'object') {
+    for (const entry of Object.values(data.cityLayouts)) {
+      if (entry && typeof entry.level === 'number' && Number.isFinite(entry.level)) {
+        maxLv = Math.max(maxLv, Math.floor(entry.level));
+      }
+    }
+  }
+  if (Array.isArray(data.conqueredCountries) && data.conqueredCountries.length > 0) {
+    maxLv = Math.max(maxLv, 6);
+  }
+  return maxLv;
+}
+
+function mergeCityLayoutsSafely(
+  base?: Record<string, CityPlacementSaveState>,
+  incoming?: Record<string, CityPlacementSaveState>,
+  activeCityCode?: string,
+): Record<string, CityPlacementSaveState> {
+  const merged: Record<string, CityPlacementSaveState> = {};
+  const activeKey = (activeCityCode || '').toLowerCase();
+
+  if (base && typeof base === 'object') {
+    for (const [rawCode, entry] of Object.entries(base)) {
+      if (!rawCode || !entry) continue;
+      const code = rawCode.toLowerCase();
+      merged[code] = JSON.parse(JSON.stringify({ ...entry, cityCode: code }));
+    }
+  }
+
+  if (incoming && typeof incoming === 'object') {
+    for (const [rawCode, entry] of Object.entries(incoming)) {
+      if (!rawCode || !entry) continue;
+      const code = rawCode.toLowerCase();
+      const cloned = JSON.parse(JSON.stringify({ ...entry, cityCode: code })) as CityPlacementSaveState;
+      const prev = merged[code];
+      if (!prev || code === activeKey) {
+        merged[code] = cloned;
+        continue;
+      }
+      const prevHasBranch = hasSavedCityBranchProgress(prev);
+      const nextHasBranch = hasSavedCityBranchProgress(cloned);
+      if (nextHasBranch && !prevHasBranch) {
+        merged[code] = cloned;
+      } else if (!nextHasBranch && prevHasBranch) {
+        // Nunca degradar una ciudad con progreso completo por una entrada solo de distribución
+        continue;
+      } else if (
+        (cloned.savedAt ?? 0) > (prev.savedAt ?? 0) ||
+        ((cloned.savedAt ?? 0) === (prev.savedAt ?? 0) &&
+          getCityBranchProgressScore(cloned) >= getCityBranchProgressScore(prev))
+      ) {
+        merged[code] = cloned;
+      }
+    }
+  }
+
+  return merged;
+}
+
 export function getSaveProgressScore(data: BakerySaveData): number {
-  return (
+  const activeCity = (data.currentCountryCode || 'mx').toLowerCase();
+  const floorZonesScore = (data.unlockedFloorZones?.length ?? 0) * 80;
+  const staffScore = Array.isArray(data.hiredStaff)
+    ? data.hiredStaff.reduce((acc, s) => {
+        if (!s) return acc;
+        const spd = Math.max(1, Number(s.speedLevel ?? s.level ?? 1) || 1);
+        const cap = Math.max(1, Number(s.capacityLevel ?? s.level ?? 1) || 1);
+        return acc + 40 + (spd - 1) * 25 + (cap - 1) * 25;
+      }, 0)
+    : 0;
+  const principalScore = data.principalBakers
+    ? Object.values(data.principalBakers).reduce((acc, b) => {
+        if (!b) return acc;
+        const extra =
+          Math.max(0, (b.speedLevel ?? 1) - 1) +
+          Math.max(0, (b.carryLevel ?? 1) - 1) +
+          Math.max(0, (b.charismaLevel ?? 1) - 1);
+        return acc + extra * 25;
+      }, 0)
+    : 0;
+  const activeBranchScore =
     (data.level ?? 1) * 100000 +
     (data.xp ?? 0) * 10 +
+    (data.ownedShopItems?.length ?? 0) * 20 +
+    floorZonesScore +
+    staffScore +
+    (data.cityMastered ? 50000 : 0);
+
+  // Sumar también el progreso independiente guardado en las demás ciudades
+  let otherCitiesScore = 0;
+  if (data.cityLayouts && typeof data.cityLayouts === 'object') {
+    for (const [rawCode, entry] of Object.entries(data.cityLayouts)) {
+      if (!rawCode || !entry) continue;
+      if (rawCode.toLowerCase() === activeCity) continue;
+      otherCitiesScore += getCityBranchProgressScore(entry);
+    }
+  }
+
+  const conqueredScore = (data.conqueredCountries?.length ?? 0) * 600000;
+  const visitedScore = Math.max(0, (data.visitedCountries?.length ?? 1) - 1) * 5000;
+  const prestigeScore = (data.prestigeResetCount ?? 0) * 200000;
+
+  return (
+    activeBranchScore +
+    otherCitiesScore +
+    conqueredScore +
+    visitedScore +
+    prestigeScore +
     (data.economy?.customersServed ?? 0) * 5 +
-    (data.ownedShopItems?.length ?? 0) * 20
+    principalScore
   );
 }
 
@@ -486,7 +625,9 @@ function pickBetterSaveOrder(a: BakerySaveData, b: BakerySaveData): number {
   const aFresh = isFreshUninitializedSave(a);
   const bFresh = isFreshUninitializedSave(b);
   if (aFresh !== bFresh) return aFresh ? -1 : 1;
-  if ((a.level ?? 1) !== (b.level ?? 1)) return (a.level ?? 1) - (b.level ?? 1);
+  const aMaxLv = getEmpireMaxLevel(a);
+  const bMaxLv = getEmpireMaxLevel(b);
+  if (aMaxLv !== bMaxLv) return aMaxLv - bMaxLv;
   const scoreDiff = getSaveProgressScore(a) - getSaveProgressScore(b);
   if (scoreDiff !== 0) return scoreDiff;
   return (a.lastSavedAt ?? 0) - (b.lastSavedAt ?? 0);
@@ -495,17 +636,26 @@ function pickBetterSaveOrder(a: BakerySaveData, b: BakerySaveData): number {
 export function isSaveStrictlyHigher(candidate: BakerySaveData, baseline: BakerySaveData): boolean {
   if (isFreshUninitializedSave(candidate)) return false;
   if (isFreshUninitializedSave(baseline)) return true;
-  if ((candidate.level ?? 1) > (baseline.level ?? 1)) return true;
-  if ((candidate.level ?? 1) < (baseline.level ?? 1)) return false;
+  const candMaxLv = getEmpireMaxLevel(candidate);
+  const baseMaxLv = getEmpireMaxLevel(baseline);
+  if (candMaxLv > baseMaxLv) return true;
+  if (candMaxLv < baseMaxLv) return false;
   return getSaveProgressScore(candidate) > getSaveProgressScore(baseline);
 }
 
 function isFreshUninitializedSave(data: BakerySaveData): boolean {
+  if ((data.conqueredCountries?.length ?? 0) > 0) return false;
+  if ((data.visitedCountries?.length ?? 0) > 1) return false;
+  if ((data.prestigeResetCount ?? 0) > 0) return false;
+  if (getEmpireMaxLevel(data) > 1) return false;
+
   const name = (data.bakeryName ?? '').trim().toLowerCase();
   const isDefaultName = !name || name === 'miga mia' || name === 'miga mía';
   const customers = data.economy?.customersServed ?? 0;
   const batches = data.economy?.batchesBaked ?? 0;
   const ownedCount = data.ownedShopItems?.length ?? 0;
+  const floorZonesCount = data.unlockedFloorZones?.length ?? 0;
+  const hiredCount = data.hiredStaff?.length ?? 0;
   const level = data.level ?? 1;
   const xp = data.xp ?? 0;
   const placedCount = data.placedObjects ? Object.keys(data.placedObjects).length : 0;
@@ -516,6 +666,8 @@ function isFreshUninitializedSave(data: BakerySaveData): boolean {
     customers <= 0 &&
     batches <= 0 &&
     ownedCount <= 2 &&
+    floorZonesCount === 0 &&
+    hiredCount === 0 &&
     placedCount <= 6 &&
     isDefaultName
   );
@@ -638,9 +790,7 @@ export const saveService = {
       } else if (
         parsed &&
         backup &&
-        (isFreshUninitializedSave(parsed) ||
-          (backup.level ?? 1) > (parsed.level ?? 1) ||
-          getSaveProgressScore(backup) > getSaveProgressScore(parsed))
+        (isFreshUninitializedSave(parsed) || isSaveStrictlyHigher(backup, parsed))
       ) {
         parsed = backup;
       }
@@ -666,34 +816,66 @@ export const saveService = {
 
       if (!parsed) return null;
 
-      const cityLayouts: Record<string, CityPlacementSaveState> = parsed.cityLayouts
-        ? (JSON.parse(JSON.stringify(parsed.cityLayouts)) as Record<string, CityPlacementSaveState>)
-        : {};
+      const cityLayouts: Record<string, CityPlacementSaveState> = mergeCityLayoutsSafely(
+        undefined,
+        parsed.cityLayouts,
+      );
       const prefix = `${CITY_STATE_KEY_PREFIX}${accountId}_`;
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
         if (k && k.startsWith(prefix)) {
-          const cityCode = k.slice(prefix.length);
+          const cityCode = k.slice(prefix.length).toLowerCase();
           const loadedCity = this.loadCityState(accountId, cityCode);
           if (loadedCity) {
-            cityLayouts[cityCode] = loadedCity;
+            const existingCityLayout = cityLayouts[cityCode];
+            const loadedHasBranch = hasSavedCityBranchProgress(loadedCity);
+            const existingHasBranch = hasSavedCityBranchProgress(existingCityLayout);
+            if (
+              !existingCityLayout ||
+              (loadedHasBranch && !existingHasBranch) ||
+              (loadedHasBranch === existingHasBranch &&
+                (loadedCity.savedAt ?? 0) > (existingCityLayout.savedAt ?? 0))
+            ) {
+              cityLayouts[cityCode] = { ...loadedCity, cityCode };
+            }
           }
         }
       }
       const activeCity = (parsed.currentCountryCode || 'mx').toLowerCase();
-      const activeCityState = this.loadCityState(accountId, activeCity) ?? cityLayouts[activeCity];
+      parsed.currentCountryCode = activeCity;
+      const localActiveCity = this.loadCityState(accountId, activeCity);
+      const layoutActiveCity = cityLayouts[activeCity];
+      const activeCityState =
+        localActiveCity && layoutActiveCity
+          ? hasSavedCityBranchProgress(localActiveCity) && !hasSavedCityBranchProgress(layoutActiveCity)
+            ? localActiveCity
+            : !hasSavedCityBranchProgress(localActiveCity) && hasSavedCityBranchProgress(layoutActiveCity)
+              ? layoutActiveCity
+              : (localActiveCity.savedAt ?? 0) > (layoutActiveCity.savedAt ?? 0)
+                ? localActiveCity
+                : layoutActiveCity
+          : localActiveCity ?? layoutActiveCity;
       if (activeCityState) {
-        cityLayouts[activeCity] = activeCityState;
-        if (activeCityState.placedObjects && Object.keys(activeCityState.placedObjects).length > 0) {
+        cityLayouts[activeCity] = { ...activeCityState, cityCode: activeCity };
+        const parsedHasPlaced =
+          Boolean(parsed.placedObjects) && Object.keys(parsed.placedObjects ?? {}).length > 0;
+        const cityIsNewerOrEqual =
+          (activeCityState.savedAt ?? 0) >= (parsed.lastSavedAt ?? 0) - 2000;
+        if (
+          activeCityState.placedObjects &&
+          Object.keys(activeCityState.placedObjects).length > 0 &&
+          (!parsedHasPlaced || cityIsNewerOrEqual)
+        ) {
           parsed.placedObjects = JSON.parse(JSON.stringify(activeCityState.placedObjects));
         }
-        // Preservar siempre ítems del almacén: nunca borrarlos con un arreglo vacío
+        const placedKeys = new Set(Object.keys(parsed.placedObjects ?? {}));
+        // Preservar ítems del almacén excluyendo cualquier objeto ya colocado en el piso
         const mergedStoredShop = Array.from(
           new Set([
             ...(parsed.storedShopItems ?? []),
             ...(activeCityState.storedShopItems ?? []),
           ]),
-        );
+        ).filter((id) => !placedKeys.has(id));
         parsed.storedShopItems = mergedStoredShop;
 
         const mergedStoredMovable = Array.from(
@@ -701,7 +883,7 @@ export const saveService = {
             ...(parsed.storedMovableObjects ?? []),
             ...(activeCityState.storedMovableObjects ?? []),
           ]),
-        );
+        ).filter((id) => !placedKeys.has(id));
         parsed.storedMovableObjects = mergedStoredMovable;
 
         if (activeCityState.ownedShopItems && activeCityState.ownedShopItems.length > 0) {
@@ -744,6 +926,21 @@ export const saveService = {
         if (typeof activeCityState.parkingUnlocked === 'boolean') {
           parsed.parkingUnlocked = Boolean(parsed.parkingUnlocked || activeCityState.parkingUnlocked);
         }
+        if (
+          Array.isArray(activeCityState.unlockedFloorZones) &&
+          activeCityState.unlockedFloorZones.length > 0
+        ) {
+          const validZones = activeCityState.unlockedFloorZones.filter(
+            (z): z is BakeryFloorZoneId =>
+              z === 'coffee_bar' ||
+              z === 'second_oven' ||
+              z === 'cold_pastry_case' ||
+              z === 'vip_tables_zone',
+          );
+          parsed.unlockedFloorZones = Array.from(
+            new Set<BakeryFloorZoneId>([...(parsed.unlockedFloorZones ?? []), ...validZones]),
+          );
+        }
         parsed.layoutPresets = JSON.parse(JSON.stringify(activeCityState.layoutPresets ?? parsed.layoutPresets ?? {}));
         parsed.activeLayoutPreset = activeCityState.activeLayoutPreset ?? parsed.activeLayoutPreset ?? null;
         if (!parsed.cityItemLevels) parsed.cityItemLevels = {};
@@ -782,6 +979,7 @@ export const saveService = {
         readNormalizedKey(backupKey) ??
         readCloudSaveForAccount(accountId);
 
+      let cityChanged = false;
       if (existing) {
         const existingIsReal = !isFreshUninitializedSave(existing);
         const incomingIsFresh = isFreshUninitializedSave(normalized);
@@ -790,40 +988,79 @@ export const saveService = {
         const existingScore = getSaveProgressScore(existing);
         const incomingScore = getSaveProgressScore(normalized);
 
+        const existingCity = (existing.currentCountryCode || 'mx').toLowerCase();
+        const incomingCity = (normalized.currentCountryCode || 'mx').toLowerCase();
+        cityChanged = incomingCity !== existingCity;
+        const isIntentionalPrestigeOrRelocation =
+          (normalized.prestigeResetCount ?? 0) > (existing.prestigeResetCount ?? 0) ||
+          (normalized.conqueredCountries?.length ?? 0) > (existing.conqueredCountries?.length ?? 0) ||
+          cityChanged;
+        const isLiveSameSessionUpdate =
+          incomingCity === existingCity &&
+          incomingLevel === existingLevel &&
+          (normalized.xp ?? 0) >= (existing.xp ?? 0) &&
+          (normalized.economy?.customersServed ?? 0) >= (existing.economy?.customersServed ?? 0);
+
         // 1. Protección contra regresión: nunca sobrescribir progreso real con un estado inicial o de menor avance
-        if (existingIsReal) {
-          if (incomingIsFresh || incomingLevel < existingLevel || incomingScore < existingScore) {
+        if (existingIsReal && !isIntentionalPrestigeOrRelocation) {
+          if (
+            incomingIsFresh ||
+            incomingLevel < existingLevel ||
+            (!isLiveSameSessionUpdate && incomingScore < existingScore)
+          ) {
             return;
           }
         }
 
+        // Conservar el progreso independiente de otras ciudades guardadas previamente
+        normalized.cityLayouts = mergeCityLayoutsSafely(
+          existing.cityLayouts,
+          normalized.cityLayouts,
+          incomingCity,
+        );
+
         // 2. Proteger colocaciones si la lectura entrante viene accidentalmente vacía
         const existingPlacedCount = existing.placedObjects ? Object.keys(existing.placedObjects).length : 0;
         const incomingPlacedCount = normalized.placedObjects ? Object.keys(normalized.placedObjects).length : 0;
-        if (existingPlacedCount > 0 && incomingPlacedCount === 0) {
+        if (existingPlacedCount > 0 && incomingPlacedCount === 0 && existingCity === incomingCity) {
           normalized.placedObjects = JSON.parse(JSON.stringify(existing.placedObjects));
         }
 
-        // 3. Proteger y fusionar almacén para no perder ítems guardados
-        if (existing.storedShopItems && existing.storedShopItems.length > 0) {
+        const normalizedPlacedKeys = new Set(Object.keys(normalized.placedObjects ?? {}));
+
+        // 3. Proteger almacén y equipamiento únicamente dentro de la MISMA ciudad (nunca mezclar entre sucursales)
+        if (existingCity === incomingCity && existing.storedShopItems && existing.storedShopItems.length > 0) {
           const mergedStored = Array.from(
             new Set([...(normalized.storedShopItems ?? []), ...existing.storedShopItems]),
-          );
+          ).filter((id) => !normalizedPlacedKeys.has(id));
           normalized.storedShopItems = mergedStored;
         }
 
-        if (existing.storedMovableObjects && existing.storedMovableObjects.length > 0) {
+        if (existingCity === incomingCity && existing.storedMovableObjects && existing.storedMovableObjects.length > 0) {
           const mergedMovable = Array.from(
             new Set([...(normalized.storedMovableObjects ?? []), ...existing.storedMovableObjects]),
-          );
+          ).filter((id) => !normalizedPlacedKeys.has(id));
           normalized.storedMovableObjects = mergedMovable;
         }
 
-        if (existing.ownedShopItems && existing.ownedShopItems.length > 0) {
+        if (existingCity === incomingCity && existing.ownedShopItems && existing.ownedShopItems.length > 0) {
           const mergedOwned = Array.from(
             new Set([...(normalized.ownedShopItems ?? []), ...existing.ownedShopItems]),
           );
           normalized.ownedShopItems = mergedOwned;
+        }
+
+        if (
+          existingCity === incomingCity &&
+          existing.unlockedFloorZones &&
+          existing.unlockedFloorZones.length > 0
+        ) {
+          normalized.unlockedFloorZones = Array.from(
+            new Set<BakeryFloorZoneId>([
+              ...(normalized.unlockedFloorZones ?? []),
+              ...existing.unlockedFloorZones,
+            ]),
+          );
         }
       }
 
@@ -835,7 +1072,7 @@ export const saveService = {
         localStorage.setItem(backupKey, serialized);
         writeCloudSaveForAccount(accountId, normalized);
         if (cloudSyncService.isActiveFirebaseAccount(accountId)) {
-          cloudSyncService.scheduleCloudSave(accountId, normalized);
+          cloudSyncService.scheduleCloudSave(accountId, normalized, cityChanged);
         }
       }
 

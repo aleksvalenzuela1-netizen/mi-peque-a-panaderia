@@ -155,6 +155,24 @@ export const AD_PLACEMENTS: Record<AdRewardType, AdPlacementConfig> = {
     rewardSummary: `Reintento inmediato del duelo + ${ticketRange.min} a ${ticketRange.max} Tickets`,
     durationSeconds: SIMULATED_AD_DURATION_SECONDS,
   },
+  end_of_day_double: {
+    id: 'end_of_day_double',
+    adUnitId: REWARDED_AD_UNIT_ID,
+    title: 'Duplicar Ganancia del Día (×2)',
+    sponsorName: 'Caja Dorada Artesanal',
+    sponsorTagline: 'Duplica el cierre de caja de tu jornada en un instante.',
+    rewardSummary: `×2 ganancia neta del día + ${ticketRange.min} a ${ticketRange.max} Tickets`,
+    durationSeconds: SIMULATED_AD_DURATION_SECONDS,
+  },
+  rush_speed_boost: {
+    id: 'rush_speed_boost',
+    adUnitId: REWARDED_AD_UNIT_ID,
+    title: 'Impulso Turbo y Clientes ×2',
+    sponsorName: 'Aroma de Barrio Express',
+    sponsorTagline: 'Hornos al doble de velocidad y oleada de clientes felices.',
+    rewardSummary: `Hornos 2× + Oleada de clientes (90s) + ${ticketRange.min} a ${ticketRange.max} Tickets`,
+    durationSeconds: SIMULATED_AD_DURATION_SECONDS,
+  },
 };
 
 export interface WebAdRequest {

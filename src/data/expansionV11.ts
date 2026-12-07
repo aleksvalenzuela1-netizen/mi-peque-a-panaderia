@@ -358,11 +358,11 @@ export function clampEmployeeSkillLevel(level: number): number {
 
 /**
  * Velocidad de Cobro del Cajero (Nv. 1..10):
- * Reduce el tiempo por cliente de 1.50s (Nv. 1) a 0.62s (Nv. 10) a velocidad 1x.
+ * Reduce el tiempo por cliente de 1.45s (Nv. 1) a 0.48s (Nv. 10) a velocidad 1x.
  */
 export function getCashierServeSeconds(speedLevel: number): number {
   const lv = clampEmployeeSkillLevel(speedLevel);
-  return Math.round((1.5 - ((lv - 1) / (MAX_PRINCIPAL_SKILL_LEVEL - 1)) * 0.88) * 100) / 100;
+  return Math.round((1.45 - ((lv - 1) / (MAX_PRINCIPAL_SKILL_LEVEL - 1)) * 0.97) * 100) / 100;
 }
 
 /** Carisma / Propinas del Cajero: inicia en +3% en Nv.1 (+3 pts Propinas/Carisma por nivel) */
@@ -370,26 +370,24 @@ export function getCashierTipBonusPct(charismaLevel: number): number {
   return Math.round(clampEmployeeSkillLevel(charismaLevel) * 3.2);
 }
 
-/** Eficiencia de Fila del Cajero: inicia en +4% en Nv.1 (+2 pts Paciencia por nivel) */
+/** Eficiencia de Fila del Cajero: inicia en +5% en Nv.1 (+5% Paciencia por nivel) */
 export function getCashierQueuePatienceBonusPct(carryLevel: number): number {
-  return Math.round(clampEmployeeSkillLevel(carryLevel) * 4.5);
+  return Math.round(clampEmployeeSkillLevel(carryLevel) * 5.0);
 }
 
 /**
  * Velocidad de Horneado del Panadero de Hornos (Nv. 1..10):
- * Reduce el tiempo por pan producido de 1.50s (Nv. 1) a 0.62s (Nv. 10) a velocidad 1x.
+ * Reduce el tiempo por pan producido de 1.45s (Nv. 1) a 0.50s (Nv. 10) a velocidad 1x.
  */
 export function getBakerSecondsPerBread(speedLevel: number): number {
   const lv = clampEmployeeSkillLevel(speedLevel);
-  return Math.round((1.5 - ((lv - 1) / (MAX_PRINCIPAL_SKILL_LEVEL - 1)) * 0.88) * 100) / 100;
+  return Math.round((1.45 - ((lv - 1) / (MAX_PRINCIPAL_SKILL_LEVEL - 1)) * 0.95) * 100) / 100;
 }
 
-/** Capacidad de Charola del Panadero: +1 pan extra (Nv.2–5) o +2 panes extra (Nv.6–10) por tanda */
+/** Capacidad de Charola del Panadero: +1 pan extra en Nv.2–3, +2 en Nv.4–5, +3 en Nv.6–7, +4 en Nv.8–9 y +5 en Nv.10 */
 export function getBakerTrayExtraBreads(carryLevel: number): number {
   const lv = clampEmployeeSkillLevel(carryLevel);
-  if (lv >= 6) return 2;
-  if (lv >= 2) return 1;
-  return 0;
+  return lv >= 2 ? Math.floor(lv / 2) : 0;
 }
 
 /** Maestro Artesano del Panadero: probabilidad (4%..40%) de tanda de calidad dorada (+50% valor) */
@@ -400,11 +398,11 @@ export function getBakerGoldenChancePct(charismaLevel: number): number {
 
 /**
  * Velocidad de preparación del Barista en Máquina de Cafetería / Espresso (Nv. 1..10):
- * 1.50s -> 0.62s por bebida servida.
+ * 1.45s -> 0.48s por bebida servida.
  */
 export function getBaristaBrewSeconds(speedLevel: number): number {
   const lv = clampEmployeeSkillLevel(speedLevel);
-  return Math.round((1.5 - ((lv - 1) / (MAX_PRINCIPAL_SKILL_LEVEL - 1)) * 0.88) * 100) / 100;
+  return Math.round((1.45 - ((lv - 1) / (MAX_PRINCIPAL_SKILL_LEVEL - 1)) * 0.97) * 100) / 100;
 }
 
 /** Bono al ticket promedio de cafetería por Barista (carryLevel) */

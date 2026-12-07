@@ -5,7 +5,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Coins, Play, Swords, Ticket, TrendingUp, Wheat, X } from 'lucide-react';
+import { CheckCircle2, Coins, Play, Swords, Ticket, TrendingUp, Wheat, X, Zap } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { AD_PLACEMENTS_TRANSLATIONS } from '../i18n/translations';
 import { AD_PLACEMENTS, AdService } from '../services/AdService';
@@ -98,7 +98,13 @@ export const AdRewardModal: React.FC<AdRewardModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#241108]/78 p-2 pt-11 sm:p-3 sm:pt-12"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#241108]/78 p-2 sm:p-3"
+      style={{
+        paddingTop: 'calc(2.75rem + var(--sat))',
+        paddingBottom: 'max(0.75rem, var(--sab))',
+        paddingLeft: 'max(0.5rem, var(--sal))',
+        paddingRight: 'max(0.5rem, var(--sar))',
+      }}
       onClick={handleCloseEarly}
     >
       <div
@@ -136,11 +142,15 @@ export const AdRewardModal: React.FC<AdRewardModalProps> = ({
             <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-b from-[#ffd95a] to-[#e98c15] text-[#471e07] shadow-xs">
               {adType === 'double_revenue' ? (
                 <TrendingUp className="h-4 w-4" />
+              ) : adType === 'rush_speed_boost' ? (
+                <Zap className="h-4 w-4" />
               ) : adType === 'bonus_flour' ? (
                 <Wheat className="h-4 w-4" />
               ) : adType === 'duel_retry' ? (
                 <Swords className="h-4 w-4" />
-              ) : adType === 'offline_double' || adType === 'session_mission_double' ? (
+              ) : adType === 'offline_double' ||
+                adType === 'session_mission_double' ||
+                adType === 'end_of_day_double' ? (
                 <Coins className="h-4 w-4" />
               ) : (
                 <Ticket className="h-4 w-4" />

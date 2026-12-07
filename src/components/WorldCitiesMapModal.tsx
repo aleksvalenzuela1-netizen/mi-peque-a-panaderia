@@ -30,7 +30,6 @@ import {
 } from '../data/bakeryCast';
 import {
   getNextLockedCityForLevel,
-  getUnlockedCitiesForLevel,
   getWorldCityByCode,
   isCityUnlockedAtLevel,
   TOTAL_WORLD_COUNTRIES,
@@ -128,17 +127,27 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
     [snapshot.unseenUnlockedCountries],
   );
 
+  const effectiveWorldLevel = Math.max(
+    snapshot.level,
+    snapshot.highestCityLevel ?? snapshot.level,
+  );
+  const unlockedSet = useMemo(
+    () => new Set(snapshot.unlockedCountries),
+    [snapshot.unlockedCountries],
+  );
+  const cityProgressSummary = snapshot.cityProgressSummary;
+
   const unlockedCities = useMemo(
-    () => getUnlockedCitiesForLevel(snapshot.level),
-    [snapshot.level],
+    () => WORLD_CITIES.filter((c) => unlockedSet.has(c.code)),
+    [unlockedSet],
   );
   const unlockedCast = useMemo(
-    () => getUnlockedCastForLevel(snapshot.level),
-    [snapshot.level],
+    () => getUnlockedCastForLevel(effectiveWorldLevel),
+    [effectiveWorldLevel],
   );
   const nextLocked = useMemo(
-    () => getNextLockedCityForLevel(snapshot.level),
-    [snapshot.level],
+    () => getNextLockedCityForLevel(effectiveWorldLevel),
+    [effectiveWorldLevel],
   );
 
   const stageCities = useMemo(() => {
@@ -150,14 +159,14 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
     () => getWorldCityByCode(selectedCode),
     [selectedCode],
   );
-  const selectedCityUnlocked = isCityUnlockedAtLevel(
-    selectedCity.code,
-    snapshot.level,
-  );
+  const selectedCityUnlocked =
+    unlockedSet.has(selectedCity.code) ||
+    isCityUnlockedAtLevel(selectedCity.code, effectiveWorldLevel);
   const selectedCityActive = selectedCity.code === snapshot.currentCountryCode;
+  const selectedCityProgress = cityProgressSummary?.[selectedCity.code];
   const selectedLevelsRemaining = Math.max(
     0,
-    selectedCity.requiredLevel - snapshot.level,
+    selectedCity.requiredLevel - effectiveWorldLevel,
   );
   const selectedCast = useMemo(
     () => getCastForCity(selectedCity.code),
@@ -246,8 +255,10 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
               );
               const firstCity = stageSlice[0];
               const lastCity = stageSlice[stageSlice.length - 1];
-              const stageUnlockedCount = stageSlice.filter((city) =>
-                isCityUnlockedAtLevel(city.code, snapshot.level),
+              const stageUnlockedCount = stageSlice.filter(
+                (city) =>
+                  unlockedSet.has(city.code) ||
+                  isCityUnlockedAtLevel(city.code, effectiveWorldLevel),
               ).length;
               const hasNewInStage = stageSlice.some((city) =>
                 unseenSet.has(city.code),
@@ -333,10 +344,9 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
                 const a = ROUTE_NODE_COORDS[i];
                 const b = ROUTE_NODE_COORDS[i + 1];
                 const d = buildSmoothSegmentPath(a, b);
-                const segmentUnlocked = isCityUnlockedAtLevel(
-                  nextCity.code,
-                  snapshot.level,
-                );
+                const segmentUnlocked =
+                  unlockedSet.has(nextCity.code) ||
+                  isCityUnlockedAtLevel(nextCity.code, effectiveWorldLevel);
                 const { mx, my, angleDeg } = getSegmentMidpointArrow(a, b);
                 return (
                   <g key={`${city.code}-${nextCity.code}`}>
@@ -418,10 +428,13 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
             {/* 5 nodos interactivos de alto contraste sobre la ruta */}
             {stageCities.map((city, i) => {
               const coord = ROUTE_NODE_COORDS[i];
-              const isUnlocked = isCityUnlockedAtLevel(city.code, snapshot.level);
+              const isUnlocked =
+                unlockedSet.has(city.code) ||
+                isCityUnlockedAtLevel(city.code, effectiveWorldLevel);
               const isActive = city.code === snapshot.currentCountryCode;
               const isSelected = city.code === selectedCity.code;
               const isNew = unseenSet.has(city.code);
+              const savedBranch = cityProgressSummary?.[city.code];
               const cityLabel = lang === 'en' ? city.cityEn : city.cityEs;
 
               return (
@@ -499,13 +512,17 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
                   </span>
                   <span
                     className={`font-mono-tabular mt-0.5 rounded px-1 text-[9px] font-extrabold ${
-                      isUnlocked
-                        ? 'bg-[#fffcf5]/90 text-[#0f766e]'
-                        : 'bg-[#082c3a]/85 text-[#fbbf24]'
+                      savedBranch?.hasSavedProgress
+                        ? 'bg-[#dcfce7] text-[#065f46]'
+                        : isUnlocked
+                          ? 'bg-[#fffcf5]/90 text-[#0f766e]'
+                          : 'bg-[#082c3a]/85 text-[#fbbf24]'
                     }`}
                   >
                     {text.topBar.lvShort}
-                    {city.requiredLevel}
+                    {savedBranch?.hasSavedProgress
+                      ? savedBranch.level
+                      : city.requiredLevel}
                   </span>
                 </button>
               );
@@ -555,11 +572,15 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
 
               <div className="flex shrink-0 flex-col items-end gap-1">
                 <span className="font-mono-tabular text-[11px] font-extrabold text-[#6d28d9]">
-                  {selectedCity.stepDelta === 0
-                    ? t.stepStart
-                    : t.stepDelta
-                        .replace('{lv}', String(selectedCity.requiredLevel))
-                        .replace('{delta}', String(selectedCity.stepDelta))}
+                  {selectedCityProgress?.hasSavedProgress
+                    ? lang === 'en'
+                      ? `Branch Lv.${selectedCityProgress.level} · $${Math.floor(selectedCityProgress.money).toLocaleString()}`
+                      : `Sucursal Nv.${selectedCityProgress.level} · $${Math.floor(selectedCityProgress.money).toLocaleString()}`
+                    : selectedCity.stepDelta === 0
+                      ? t.stepStart
+                      : t.stepDelta
+                          .replace('{lv}', String(selectedCity.requiredLevel))
+                          .replace('{delta}', String(selectedCity.stepDelta))}
                 </span>
                 <div className="flex items-center gap-1">
                   {[
@@ -595,7 +616,7 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
 
               <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                 {selectedCast.map((char) => {
-                  const charUnlocked = snapshot.level >= char.unlockLevel;
+                  const charUnlocked = effectiveWorldLevel >= char.unlockLevel;
                   const charName = lang === 'en' ? char.nameEn : char.nameEs;
                   const charRole = lang === 'en' ? char.roleEn : char.roleEs;
                   return (
@@ -672,7 +693,9 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
                       style={{
                         width: `${Math.min(
                           100,
-                          Math.round((snapshot.level / Math.max(1, selectedCity.requiredLevel)) * 100),
+                          Math.round(
+                            (effectiveWorldLevel / Math.max(1, selectedCity.requiredLevel)) * 100,
+                          ),
                         )}%`,
                       }}
                     />

@@ -61,6 +61,7 @@ export interface BakerySceneRefs {
   displayGroups: THREE.Group[];
   counterGroup: THREE.Group;
   displayBreadMeshes: Record<CoreProductId, THREE.Object3D[]>;
+  secondaryDisplayBreadMeshes: Partial<Record<CoreProductId, THREE.Object3D[]>>;
   coldPastryMeshes: THREE.Object3D[];
   flourSackMeshes: THREE.Object3D[];
   openSignMesh: THREE.Mesh;
@@ -1367,22 +1368,26 @@ export function buildBakeryWorld(
     ovenUpperDecks.push(upperDeck);
     oven.add(upperDeck);
 
-    // Charola de salida con panes apilados físicamente en el borde frontal del horno
+    // Charola de salida con panes apilados físicamente al ras de la repisa frontal del horno
     const ovenCoolingTray = new THREE.Group();
-    ovenCoolingTray.position.set(0.56, 1.265, 0.5);
-    const coolingBoard = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.032, 0.34), oakMat);
-    const coolingRim = new THREE.Mesh(new THREE.BoxGeometry(0.61, 0.018, 0.37), brassMat);
+    ovenCoolingTray.position.set(0.62, 1.283, 0.44);
+    const coolingBoard = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.03, 0.34), oakMat);
+    const coolingRim = new THREE.Mesh(new THREE.BoxGeometry(0.59, 0.018, 0.37), brassMat);
     coolingRim.position.y = -0.008;
     ovenCoolingTray.add(coolingBoard, coolingRim);
     const trayStackItems: THREE.Object3D[] = [];
     const ovenStackProducts: CoreProductId[] = ['croissant', 'brioche', 'baguette', 'canela'];
     for (let s = 0; s < 4; s++) {
       const tier = Math.floor(s / 2);
-      const side = s % 2 === 0 ? -0.13 : 0.13;
+      const side = s % 2 === 0 ? -0.125 : 0.125;
       const piece = createBreadPiece(ovenStackProducts[(ovenIdx + s) % ovenStackProducts.length]);
-      piece.scale.setScalar(0.68);
-      piece.position.set(side * (tier === 0 ? 1 : 0.6), 0.025 + tier * 0.11, tier === 0 ? 0.02 : -0.01);
-      piece.rotation.y = (s - 1.5) * 0.18;
+      piece.scale.setScalar(tier === 0 ? 0.68 : 0.64);
+      piece.position.set(
+        side * (tier === 0 ? 1 : 0.58),
+        0.022 + tier * 0.1,
+        tier === 0 ? 0.015 : -0.01,
+      );
+      piece.rotation.y = (s - 1.5) * 0.16;
       piece.visible = false;
       ovenCoolingTray.add(piece);
       trayStackItems.push(piece);
@@ -1411,6 +1416,7 @@ export function buildBakeryWorld(
     tarta: [],
     canela: [],
   };
+  const secondaryDisplayBreadMeshes: Partial<Record<CoreProductId, THREE.Object3D[]>> = {};
 
   const displayConfigs: Array<{ x: number; z: number; items: CoreProductId[] }> = [
     {
@@ -1568,6 +1574,11 @@ export function buildBakeryWorld(
         vitrine.add(bread);
         if (dispIdx === 0) {
           displayBreadMeshes[prodId].push(bread);
+        } else {
+          if (!secondaryDisplayBreadMeshes[prodId]) {
+            secondaryDisplayBreadMeshes[prodId] = [];
+          }
+          secondaryDisplayBreadMeshes[prodId]!.push(bread);
         }
       }
     });
@@ -4481,18 +4492,18 @@ export function buildBakeryWorld(
     glassDome.renderOrder = 5;
     g.add(plinth, base, mintBand, shelfBot, shelfMid, coolLed, canopy, glassDome);
 
-    // Pasteles fríos artesanales en 2 niveles (fresa, chocolate, limón y frutos rojos)
+    // Pasteles fríos artesanales en 2 niveles bien centrados sobre cada repisa
     const cakeSpecs = [
-      { x: -0.48, y: 0.83, baseCol: 0xfff1f2, icingCol: 0xf43f5e, berryCol: 0xbe123c },
-      { x: 0.0, y: 0.83, baseCol: 0x451a03, icingCol: 0x78350f, berryCol: 0xfbbf24 },
-      { x: 0.48, y: 0.83, baseCol: 0xfef9c3, icingCol: 0xfacc15, berryCol: 0x16a34a },
-      { x: -0.42, y: 1.15, baseCol: 0xfce7f3, icingCol: 0xec4899, berryCol: 0xfff1f2 },
-      { x: 0.0, y: 1.15, baseCol: 0xfef3c7, icingCol: 0xd97706, berryCol: 0x78350f },
-      { x: 0.42, y: 1.15, baseCol: 0xe0f2fe, icingCol: 0x38bdf8, berryCol: 0x1d4ed8 },
+      { x: -0.48, y: 0.827, z: 0.05, baseCol: 0xfff1f2, icingCol: 0xf43f5e, berryCol: 0xbe123c },
+      { x: 0.0, y: 0.827, z: 0.05, baseCol: 0x451a03, icingCol: 0x78350f, berryCol: 0xfbbf24 },
+      { x: 0.48, y: 0.827, z: 0.05, baseCol: 0xfef9c3, icingCol: 0xfacc15, berryCol: 0x16a34a },
+      { x: -0.42, y: 1.149, z: -0.05, baseCol: 0xfce7f3, icingCol: 0xec4899, berryCol: 0xfff1f2 },
+      { x: 0.0, y: 1.149, z: -0.05, baseCol: 0xfef3c7, icingCol: 0xd97706, berryCol: 0x78350f },
+      { x: 0.42, y: 1.149, z: -0.05, baseCol: 0xe0f2fe, icingCol: 0x38bdf8, berryCol: 0x1d4ed8 },
     ];
     cakeSpecs.forEach((ck) => {
       const cakeGrp = new THREE.Group();
-      cakeGrp.position.set(ck.x, ck.y, 0.04);
+      cakeGrp.position.set(ck.x, ck.y, ck.z);
       const platter = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.16, 0.022, 14), porcelainMat);
       const layer1 = new THREE.Mesh(
         new THREE.CylinderGeometry(0.15, 0.155, 0.11, 14),
@@ -4713,6 +4724,7 @@ export function buildBakeryWorld(
     displayGroups,
     counterGroup: counter,
     displayBreadMeshes,
+    secondaryDisplayBreadMeshes,
     coldPastryMeshes,
     flourSackMeshes,
     openSignMesh,

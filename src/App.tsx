@@ -15,6 +15,7 @@ import {
   Check,
   ChefHat,
   ChevronUp,
+  Clapperboard,
   Coffee,
   Coins,
   Copy,
@@ -57,6 +58,11 @@ import { BottomBarHUD } from './components/BottomBarHUD';
 import { CityRelocationModal } from './components/CityRelocationModal';
 import { CulinaryDuelModal } from './components/CulinaryDuelModal';
 import { DailyStreakModal } from './components/DailyStreakModal';
+import {
+  EditModePanel,
+  EditPanelPosition,
+  EditPanelTab,
+} from './components/EditModePanel';
 import { EmployeeInspectorPopup } from './components/EmployeeInspectorPopup';
 import { DialogueLine, DialogueOverlay } from './components/DialogueOverlay';
 import {
@@ -86,6 +92,7 @@ import { StorySceneModal } from './components/StorySceneModal';
 import { StudioV11Modal } from './components/StudioV11Modal';
 import { TitleScreen } from './components/TitleScreen';
 import { TopBarHUD } from './components/TopBarHUD';
+import { FirstPersonOverlay, FirstPersonPerspective } from './components/FirstPersonOverlay';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { WorldCitiesMapModal } from './components/WorldCitiesMapModal';
 import { WorldTravelOverlay, WorldTravelSummary } from './components/WorldTravelOverlay';
@@ -100,10 +107,12 @@ import { getWorldCityByCode } from './data/worldCities';
 import { BakerySimulation } from './game/BakerySimulation';
 import { LanguageProvider, LanguageToggle, useLanguage } from './i18n/LanguageContext';
 import {
+  formatNoticeSpec,
   getCityDuelText,
   getMovableObjectName,
   getProductText,
   getShopItemText,
+  getUpgradeText,
 } from './i18n/translations';
 import { AdManager } from './services/AdManager';
 import { AdService, AdServiceStateSnapshot } from './services/AdService';
@@ -127,12 +136,14 @@ import {
 } from './three/BakeryViewport';
 import {
   AdRewardType,
+  BakeryFloorZoneId,
   BakerySnapshot,
   CityDuelConfig,
   CustomerReviewPayload,
   DailyStreakStatus,
   DockTab,
   EndOfDaySummary,
+  FLOOR_ZONES_CATALOG,
   FloorStyleId,
   GamePhase,
   getBaseMovableId,
@@ -154,6 +165,7 @@ import {
   PromoterSkinId,
   ShopItemId,
   SimSpeed,
+  StaffRole,
   StationId,
   STORE_ITEM_FEE_USD,
   UpgradeId,
@@ -253,6 +265,44 @@ function AppContent() {
     saveService.getDailyStreakStatus(initialBootRef.current?.accountId ?? null),
   );
   const [cashHighlight, setCashHighlight] = useState(false);
+  const [importantToast, setImportantToast] = useState<string | null>(null);
+  const lastToastSignatureRef = useRef<string>('');
+  useEffect(() => {
+    if (phase !== 'playing') {
+      setImportantToast(null);
+      return;
+    }
+    const spec = snapshot.lastNoticeSpec;
+    if (!spec) return;
+    const importantKeys = new Set([
+      'floor_zone_unlocked',
+      'floor_zone_no_money',
+      'staff_skill_upgraded',
+      'staff_skill_no_money',
+      'staff_trained',
+      'thief_caught',
+      'thief_caught_guard',
+      'thief_escaped_cash',
+      'thief_alert_expert',
+      'security_upgraded',
+      'new_day',
+      'level_up',
+      'rush_hour_start',
+      'bakery_open',
+      'bakery_closed',
+    ]);
+    if (!importantKeys.has(spec.key)) return;
+    const formatted = formatNoticeSpec(spec, lang) ?? snapshot.lastNotice;
+    if (!formatted) return;
+    const sig = `${spec.key}:${JSON.stringify(spec.params ?? {})}:${formatted}`;
+    if (sig === lastToastSignatureRef.current) return;
+    lastToastSignatureRef.current = sig;
+    setImportantToast(formatted);
+    const timer = window.setTimeout(() => {
+      setImportantToast((cur) => (cur === formatted ? null : cur));
+    }, 3800);
+    return () => window.clearTimeout(timer);
+  }, [phase, snapshot.lastNoticeSpec, snapshot.lastNotice, lang]);
   const [duelStage, setDuelStage] = useState<
     'none' | 'pre_dialogue' | 'intro' | 'duel' | 'post_win_dialogue' | 'post_lose_dialogue'
   >('none');
@@ -269,6 +319,20 @@ function AppContent() {
   const [guideStep, setGuideStep] = useState(0);
   const [adState, setAdState] = useState<AdServiceStateSnapshot>(() => AdService.getState());
   const [adClockPaused, setAdClockPaused] = useState(false);
+  const [isAppInactive, setIsAppInactive] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.hidden : false,
+  );
+  const [eodDoubledDay, setEodDoubledDay] = useState<number | null>(null);
+  const [adFeedbackMsg, setAdFeedbackMsg] = useState<string | null>(null);
+  const adFeedbackTimerRef = useRef<number | null>(null);
+  const [actionConfirmBadge, setActionConfirmBadge] = useState<{
+    id: number;
+    tone: 'upgrade' | 'staff' | 'zone' | 'day';
+    title: string;
+    detail?: string;
+  } | null>(null);
+  const actionConfirmTimerRef = useRef<number | null>(null);
+  const actionConfirmSeqRef = useRef(0);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
@@ -302,6 +366,7 @@ function AppContent() {
     saveService.hasCustomHudScale(),
   );
   const lastRushHourNonceRef = useRef<number>(snapshot.rushHourNonce);
+  const lastFestiveStreakNonceRef = useRef<number>(snapshot.festiveStreakNonce);
   const rushHourCueTimerRef = useRef<number | null>(null);
   const [rushHourCueVisible, setRushHourCueVisible] = useState(false);
   const lastVipReviewNonceRef = useRef<number>(snapshot.vipReviewNonce);
@@ -336,6 +401,67 @@ function AppContent() {
     saveService.loadGraphicsSettings(),
   );
   const [editMode, setEditMode] = useState(false);
+  const editModeRef = useRef(editMode);
+  editModeRef.current = editMode;
+  const [editPanelPos, setEditPanelPos] = useState<EditPanelPosition | null>(() => {
+    try {
+      const raw = localStorage.getItem('migamia_edit_panel_ui_v1');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { pos?: { x?: unknown; y?: unknown } | null };
+      if (
+        parsed?.pos &&
+        typeof parsed.pos.x === 'number' &&
+        Number.isFinite(parsed.pos.x) &&
+        typeof parsed.pos.y === 'number' &&
+        Number.isFinite(parsed.pos.y)
+      ) {
+        return { x: parsed.pos.x, y: parsed.pos.y };
+      }
+    } catch {
+      // Ignorar errores de lectura de preferencia visual
+    }
+    return null;
+  });
+  const [editPanelMinimized, setEditPanelMinimized] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem('migamia_edit_panel_ui_v1');
+      if (!raw) return false;
+      const parsed = JSON.parse(raw) as { minimized?: unknown };
+      return parsed?.minimized === true;
+    } catch {
+      return false;
+    }
+  });
+  const [editPanelTab, setEditPanelTab] = useState<EditPanelTab>(() => {
+    try {
+      const raw = localStorage.getItem('migamia_edit_panel_ui_v1');
+      if (!raw) return 'tools';
+      const parsed = JSON.parse(raw) as { tab?: unknown };
+      if (parsed?.tab === 'presets' || parsed?.tab === 'warehouse' || parsed?.tab === 'tools') {
+        return parsed.tab;
+      }
+    } catch {
+      // Ignorar
+    }
+    return 'tools';
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'migamia_edit_panel_ui_v1',
+        JSON.stringify({
+          pos: editPanelPos,
+          minimized: editPanelMinimized,
+          tab: editPanelTab,
+        }),
+      );
+    } catch {
+      // Ignorar errores de cuota
+    }
+  }, [editPanelPos, editPanelMinimized, editPanelTab]);
+  const [firstPersonMode, setFirstPersonMode] = useState(false);
+  const [fpPanelMinimized, setFpPanelMinimized] = useState(false);
+  const [fpPerspective, setFpPerspective] = useState<FirstPersonPerspective>('eye');
   const [cleanView, setCleanView] = useState(false);
   const [placementDraft, setPlacementDraft] = useState<PlacementDraft | null>(null);
   const [placementView, setPlacementView] = useState<PlacementCameraView>('top');
@@ -362,6 +488,61 @@ function AppContent() {
   const [activeEndOfDaySummary, setActiveEndOfDaySummary] = useState<EndOfDaySummary | null>(null);
   const [dailyStreakAutoOpened, setDailyStreakAutoOpened] = useState(false);
 
+  const triggerActionConfirm = useCallback(
+    (tone: 'upgrade' | 'staff' | 'zone' | 'day', title: string, detail?: string) => {
+      actionConfirmSeqRef.current += 1;
+      setActionConfirmBadge({
+        id: actionConfirmSeqRef.current,
+        tone,
+        title,
+        detail,
+      });
+      if (actionConfirmTimerRef.current !== null) {
+        window.clearTimeout(actionConfirmTimerRef.current);
+      }
+      actionConfirmTimerRef.current = window.setTimeout(() => {
+        setActionConfirmBadge(null);
+        actionConfirmTimerRef.current = null;
+      }, 2400);
+    },
+    [],
+  );
+
+  const closeAllOverlays = useCallback(
+    (opts?: { preserveEditMode?: boolean; preserveDock?: boolean }) => {
+      setShopOpen(false);
+      setDesignOpen(false);
+      setStudioOpen(false);
+      setRewardsOpen(false);
+      setMissionsOpen(false);
+      setStatsOpen(false);
+      setWorldMapOpen(false);
+      setRelocateModalOpen(false);
+      setDailyStreakOpen(false);
+      setCateringModalOpen(false);
+      setRenameOpen(false);
+      setPrivacyOpen(false);
+      setStoryLogOpen(false);
+      setGuideOpen(false);
+      setSelectedPlacedItemId(null);
+      setSelectedPlacedAnchor(null);
+      setSelectedEmployeeId(null);
+      setSelectedEmployeeAnchor(null);
+      setStorageToast(null);
+      setCleanView(false);
+      setFirstPersonMode(false);
+      cameraRef.current?.setFpMoveInput(0, 0, 0);
+      if (!opts?.preserveDock) {
+        setDockCollapsed(true);
+      }
+      if (!opts?.preserveEditMode) {
+        setEditMode(false);
+        setPlacementDraft(null);
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     if (
       phase === 'playing' &&
@@ -370,9 +551,10 @@ function AppContent() {
       snapshot.lastDaySummary
     ) {
       lastDaySummaryNonceRef.current = snapshot.lastDaySummaryNonce;
+      closeAllOverlays();
       setActiveEndOfDaySummary(snapshot.lastDaySummary);
     }
-  }, [phase, activeLoader, snapshot.lastDaySummaryNonce, snapshot.lastDaySummary]);
+  }, [phase, activeLoader, snapshot.lastDaySummaryNonce, snapshot.lastDaySummary, closeAllOverlays]);
 
   useEffect(() => {
     if (
@@ -423,6 +605,64 @@ function AppContent() {
     return () => {
       AdManager.setLifecycleHooks({});
       pendingRevealRef.current = null;
+      if (adFeedbackTimerRef.current !== null) {
+        window.clearTimeout(adFeedbackTimerRef.current);
+        adFeedbackTimerRef.current = null;
+      }
+      if (actionConfirmTimerRef.current !== null) {
+        window.clearTimeout(actionConfirmTimerRef.current);
+        actionConfirmTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Pausa inteligente y silencio limpio al cambiar de pestaña o minimizar la app móvil
+  useEffect(() => {
+    const suspendApp = () => {
+      setIsAppInactive(true);
+      soundEngine.setAppSuspended(true);
+      voiceEngine.stopSpeech();
+      cameraRef.current?.setFpMoveInput(0, 0, 0);
+    };
+    const resumeApp = () => {
+      if (document.hidden) return;
+      setIsAppInactive(false);
+      soundEngine.setAppSuspended(false);
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        suspendApp();
+      } else {
+        resumeApp();
+      }
+    };
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted || !document.hidden) {
+        resumeApp();
+      }
+    };
+    const onUserReturn = () => {
+      if (!document.hidden) {
+        resumeApp();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', suspendApp);
+    window.addEventListener('focus', resumeApp);
+    window.addEventListener('pagehide', suspendApp);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('pointerdown', onUserReturn, { passive: true });
+    window.addEventListener('keydown', onUserReturn);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', suspendApp);
+      window.removeEventListener('focus', resumeApp);
+      window.removeEventListener('pagehide', suspendApp);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('pointerdown', onUserReturn);
+      window.removeEventListener('keydown', onUserReturn);
     };
   }, []);
 
@@ -437,14 +677,21 @@ function AppContent() {
       missionsOpen ||
       statsOpen ||
       worldMapOpen ||
+      relocateModalOpen ||
       dailyStreakOpen ||
+      cateringModalOpen ||
       rewardsOpen ||
-      renameOpen;
+      renameOpen ||
+      privacyOpen ||
+      studioOpen ||
+      changelogOpen ||
+      Boolean(activeEndOfDaySummary);
 
     soundEngine.setSceneMode(phase === 'title' || phase === 'naming' ? 'title' : 'gameplay');
     soundEngine.setGameplayTempo(
       snapshot.speed,
       phase !== 'playing' ||
+        isAppInactive ||
         Boolean(activeLoader) ||
         hasMenuOpen ||
         isAdActive ||
@@ -458,15 +705,22 @@ function AppContent() {
   }, [
     snapshot.speed,
     phase,
+    isAppInactive,
     activeLoader,
     shopOpen,
     designOpen,
     missionsOpen,
     statsOpen,
     worldMapOpen,
+    relocateModalOpen,
     dailyStreakOpen,
+    cateringModalOpen,
     rewardsOpen,
     renameOpen,
+    privacyOpen,
+    studioOpen,
+    changelogOpen,
+    activeEndOfDaySummary,
     isAdActive,
     offlineReport,
     travelSummary,
@@ -493,6 +747,34 @@ function AppContent() {
       }, 3200);
     }
   }, [phase, activeLoader, snapshot.rushHourNonce]);
+
+  useEffect(() => {
+    if (
+      phase === 'playing' &&
+      !activeLoader &&
+      snapshot.festiveStreakNonce > lastFestiveStreakNonceRef.current
+    ) {
+      lastFestiveStreakNonceRef.current = snapshot.festiveStreakNonce;
+      soundEngine.playAchievementClaim();
+      juiceRef.current?.triggerCelebration('daily');
+      triggerActionConfirm(
+        'zone',
+        lang === 'en'
+          ? `Happy Rhythm! ${snapshot.serviceStreak} happy guests in a row`
+          : `¡Buen ritmo! ${snapshot.serviceStreak} clientes felices seguidos`,
+        lang === 'en'
+          ? '+25% tips & snappy ovens for 30s'
+          : '+25% en propinas y hornos más ágiles por 30s',
+      );
+    }
+  }, [
+    phase,
+    activeLoader,
+    snapshot.festiveStreakNonce,
+    snapshot.serviceStreak,
+    lang,
+    triggerActionConfirm,
+  ]);
 
   useEffect(() => {
     if (
@@ -678,6 +960,7 @@ function AppContent() {
       simRef.current = nextSim;
       lastDuelNonceRef.current = nextSim.duelTriggerNonce;
       lastRushHourNonceRef.current = nextSim.rushHourNonce;
+      lastFestiveStreakNonceRef.current = nextSim.festiveStreakNonce;
       setRushHourCueVisible(false);
       lastVipReviewNonceRef.current = nextSim.vipReviewNonce;
       lastStoryVipNonceRef.current = nextSim.vipReviewNonce;
@@ -909,11 +1192,13 @@ function AppContent() {
     };
 
     window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', handleBeforeUnload);
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       window.clearInterval(intervalId);
       window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', handleBeforeUnload);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [phase, offlineReport, persistNow]);
@@ -962,6 +1247,7 @@ function AppContent() {
     simRef.current = freshSim;
     lastDuelNonceRef.current = freshSim.duelTriggerNonce;
     lastRushHourNonceRef.current = freshSim.rushHourNonce;
+    lastFestiveStreakNonceRef.current = freshSim.festiveStreakNonce;
     lastVipReviewNonceRef.current = freshSim.vipReviewNonce;
     lastCustomerReviewNonceRef.current = freshSim.customerReviewNonce;
     setCustomerReviewVisible(false);
@@ -983,6 +1269,9 @@ function AppContent() {
     setRewardsOpen(false);
     setRenameOpen(false);
     setEditMode(false);
+    setFirstPersonMode(false);
+    setFpPanelMinimized(false);
+    cameraRef.current?.setFpMoveInput(0, 0, 0);
     setPlacementDraft(null);
     setSelectedPlacedItemId(null);
     setActiveStoryScene(null);
@@ -1066,11 +1355,29 @@ function AppContent() {
 
   const handleSetSpeed = useCallback(
     (spd: SimSpeed) => {
+      if (spd !== 1) {
+        setFirstPersonMode(false);
+        cameraRef.current?.setFpMoveInput(0, 0, 0);
+      }
       simRef.current.setSpeed(spd);
       syncHud();
     },
     [syncHud],
   );
+
+  const handleToggleFirstPerson = useCallback(() => {
+    if (firstPersonMode) {
+      setFirstPersonMode(false);
+      cameraRef.current?.setFpMoveInput(0, 0, 0);
+      return;
+    }
+    if (simRef.current.speed !== 1 || phase !== 'playing') {
+      return;
+    }
+    closeAllOverlays();
+    setFpPanelMinimized(false);
+    setFirstPersonMode(true);
+  }, [closeAllOverlays, firstPersonMode, phase]);
 
   const handleBuyFlour = useCallback(() => {
     simRef.current.buyFlour();
@@ -1156,21 +1463,9 @@ function AppContent() {
   }, [persistNow, syncHud]);
 
   const handleOpenStudio = useCallback(() => {
-    setShopOpen(false);
-    setDesignOpen(false);
-    setRewardsOpen(false);
-    setMissionsOpen(false);
-    setStatsOpen(false);
-    setWorldMapOpen(false);
-    setDailyStreakOpen(false);
-    setRenameOpen(false);
-    setEditMode(false);
-    setPlacementDraft(null);
-    setSelectedPlacedItemId(null);
-    setSelectedEmployeeId(null);
-    setSelectedEmployeeAnchor(null);
+    closeAllOverlays();
     setStudioOpen(true);
-  }, []);
+  }, [closeAllOverlays]);
 
   const handleSelectOrBuySkin = useCallback(
     (skinId: BakerySkinId) => {
@@ -1222,11 +1517,28 @@ function AppContent() {
     (bakerId: PrincipalBakerId, skill: 'speedLevel' | 'carryLevel' | 'charismaLevel') => {
       if (simRef.current.upgradePrincipalBakerSkill(bakerId, skill)) {
         soundEngine.playUpgrade();
+        const skillDetail =
+          skill === 'speedLevel'
+            ? lang === 'en'
+              ? 'Faster movement'
+              : 'Más velocidad'
+            : skill === 'carryLevel'
+              ? lang === 'en'
+                ? 'Higher carry capacity'
+                : 'Mayor capacidad de carga'
+              : lang === 'en'
+                ? 'Better charisma & tips'
+                : 'Mejor trato y propinas';
+        triggerActionConfirm(
+          'staff',
+          lang === 'en' ? 'Master upgraded' : 'Maestro mejorado',
+          skillDetail,
+        );
         persistNow();
         syncHud();
       }
     },
-    [persistNow, syncHud],
+    [lang, persistNow, syncHud, triggerActionConfirm],
   );
 
   const handleSetPrincipalBakerUniform = useCallback(
@@ -1268,12 +1580,66 @@ function AppContent() {
 
   const handleBuyUpgrade = useCallback(
     (uid: UpgradeId) => {
-      simRef.current.buyUpgrade(uid);
-      persistNow();
+      if (simRef.current.buyUpgrade(uid)) {
+        soundEngine.playUpgrade();
+        triggerActionConfirm(
+          'upgrade',
+          lang === 'en' ? 'Upgrade applied' : 'Mejora aplicada',
+          getUpgradeText(uid, lang).name,
+        );
+        persistNow();
+      }
       syncHud();
     },
-    [persistNow, syncHud],
+    [lang, persistNow, syncHud, triggerActionConfirm],
   );
+
+  const handleUnlockFloorZone = useCallback(
+    (zoneId: BakeryFloorZoneId) => {
+      if (simRef.current.unlockFloorZone(zoneId)) {
+        soundEngine.playUpgrade();
+        const cfg = FLOOR_ZONES_CATALOG.find((z) => z.id === zoneId);
+        const zoneLabel = cfg
+          ? lang === 'en'
+            ? cfg.shortNameEn
+            : cfg.shortNameEs
+          : undefined;
+        triggerActionConfirm(
+          'zone',
+          lang === 'en' ? 'Zone unlocked!' : '¡Zona desbloqueada!',
+          zoneLabel,
+        );
+        persistNow();
+      }
+      syncHud();
+    },
+    [lang, persistNow, syncHud, triggerActionConfirm],
+  );
+
+  const handleDismissEndOfDaySummary = useCallback(() => {
+    setActiveEndOfDaySummary(null);
+    setAdFeedbackMsg(null);
+    setStorageToast(null);
+    cameraRef.current?.setFpMoveInput(0, 0, 0);
+    const nextSnap = simRef.current.getSnapshot();
+    const speedLabel =
+      nextSnap.speed === 0
+        ? lang === 'en'
+          ? 'Paused — pick 1x, 2x or 3x'
+          : 'En pausa — elige 1x, 2x o 3x'
+        : lang === 'en'
+          ? `Running at ${nextSnap.speed}x speed`
+          : `Continuando a velocidad ${nextSnap.speed}x`;
+    triggerActionConfirm(
+      'day',
+      lang === 'en'
+        ? `Day #${nextSnap.dayNumber} started!`
+        : `¡Día #${nextSnap.dayNumber} iniciado!`,
+      speedLabel,
+    );
+    persistNow();
+    syncHud();
+  }, [lang, persistNow, syncHud, triggerActionConfirm]);
 
   const handleRedeemReward = useCallback(
     (rewardId: GoldenRewardId) => {
@@ -1284,46 +1650,31 @@ function AppContent() {
     [persistNow, syncHud],
   );
 
-  const handleStartMoveObject = useCallback((objectId: MovableObjectId) => {
-    const startPlacement = simRef.current.getMovablePlacement(objectId);
-    setShopOpen(false);
-    setDesignOpen(false);
-    setMissionsOpen(false);
-    setStatsOpen(false);
-    setDailyStreakOpen(false);
-    setSelectedPlacedItemId(null);
-    setSelectedEmployeeId(null);
-    setSelectedEmployeeAnchor(null);
-    setDockCollapsed(true);
-    setEditMode(true);
-    setPlacementDraft({
-      itemId: objectId,
-      gx: startPlacement.gx,
-      gz: startPlacement.gz,
-      rotSteps: startPlacement.rotSteps,
-    });
-  }, []);
+  const handleStartMoveObject = useCallback(
+    (objectId: MovableObjectId) => {
+      const startPlacement = simRef.current.getMovablePlacement(objectId);
+      closeAllOverlays();
+      setEditMode(true);
+      setPlacementDraft({
+        itemId: objectId,
+        gx: startPlacement.gx,
+        gz: startPlacement.gz,
+        rotSteps: startPlacement.rotSteps,
+      });
+    },
+    [closeAllOverlays],
+  );
 
   const handleToggleEditMode = useCallback(() => {
-    setEditMode((prev) => {
-      const next = !prev;
-      if (next) {
-        setShopOpen(false);
-        setDesignOpen(false);
-        setMissionsOpen(false);
-        setStatsOpen(false);
-        setDailyStreakOpen(false);
-        setSelectedPlacedItemId(null);
-        setSelectedEmployeeId(null);
-        setSelectedEmployeeAnchor(null);
-        setDockCollapsed(true);
-      } else {
-        setPlacementDraft(null);
-        setPlacementView('top');
-      }
-      return next;
-    });
-  }, []);
+    if (editModeRef.current) {
+      setEditMode(false);
+      setPlacementDraft(null);
+      setPlacementView('top');
+      return;
+    }
+    closeAllOverlays();
+    setEditMode(true);
+  }, [closeAllOverlays]);
 
   const handleSelectMovableObject = useCallback((objectId: MovableObjectId) => {
     const tf = simRef.current.getMovablePlacement(objectId);
@@ -1339,9 +1690,12 @@ function AppContent() {
     (itemId: ShopItemId) => {
       const res = simRef.current.buyShopItem(itemId);
       if (res) {
+        soundEngine.playUpgrade();
         persistNow();
         syncHud();
-        if (res.outcome === 'placed') {
+        // Si ya estábamos en Modo Edición, actualizar escena e inventario sin cerrar la tienda,
+        // sin re-montar el panel de edición ni mover la cámara bruscamente.
+        if (res.outcome === 'placed' && !editModeRef.current) {
           handleStartMoveObject(res.instanceId);
         }
       } else {
@@ -1589,66 +1943,41 @@ function AppContent() {
     [persistNow, spawnCenterBonusCoins, syncHud],
   );
 
-  const openShopOnTab = useCallback((tab: ShopCategoryTab = 'seating') => {
-    setDesignOpen(false);
-    setRewardsOpen(false);
-    setMissionsOpen(false);
-    setStatsOpen(false);
-    setWorldMapOpen(false);
-    setDailyStreakOpen(false);
-    setEditMode(false);
-    setPlacementDraft(null);
-    setSelectedPlacedItemId(null);
-    setSelectedEmployeeId(null);
-    setSelectedEmployeeAnchor(null);
-    const activeUser = userRef.current;
-    const accountId = getAccountProfileId(activeUser);
-    if (tab === 'paypal') {
-      if (activeUser && !activeUser.isGuest && accountId) {
-        const unclaimed = referralService.consumeUnclaimedTickets(accountId);
-        if (unclaimed > 0) {
-          simRef.current.creditReferralTickets(unclaimed);
-          saveService.saveGame(accountId, simRef.current.exportSaveState());
-          setSnapshot(simRef.current.getSnapshot());
+  const openShopOnTab = useCallback(
+    (tab: ShopCategoryTab = 'seating') => {
+      closeAllOverlays({ preserveEditMode: editModeRef.current });
+      const activeUser = userRef.current;
+      const accountId = getAccountProfileId(activeUser);
+      if (tab === 'paypal') {
+        if (activeUser && !activeUser.isGuest && accountId) {
+          const unclaimed = referralService.consumeUnclaimedTickets(accountId);
+          if (unclaimed > 0) {
+            simRef.current.creditReferralTickets(unclaimed);
+            saveService.saveGame(accountId, simRef.current.exportSaveState());
+            setSnapshot(simRef.current.getSnapshot());
+          }
         }
+        setPayoutHistory(payoutService.getHistory(accountId));
+        setReferralTick((v) => v + 1);
       }
-      setPayoutHistory(payoutService.getHistory(accountId));
-      setReferralTick((v) => v + 1);
-    }
-    setShopInitialTab(tab);
-    setShopOpen(true);
-  }, []);
+      setShopInitialTab(tab);
+      setShopOpen(true);
+    },
+    [closeAllOverlays],
+  );
 
   const handleOpenDesign = useCallback(() => {
-    setShopOpen(false);
-    setRewardsOpen(false);
-    setMissionsOpen(false);
-    setStatsOpen(false);
-    setWorldMapOpen(false);
-    setDailyStreakOpen(false);
-    setRenameOpen(false);
-    setEditMode(false);
-    setPlacementDraft(null);
-    setSelectedPlacedItemId(null);
+    closeAllOverlays();
     setDesignOpen(true);
-  }, []);
+  }, [closeAllOverlays]);
 
   const handleOpenWorldMap = useCallback(() => {
-    setShopOpen(false);
-    setDesignOpen(false);
-    setRewardsOpen(false);
-    setMissionsOpen(false);
-    setStatsOpen(false);
-    setDailyStreakOpen(false);
-    setRenameOpen(false);
-    setEditMode(false);
-    setPlacementDraft(null);
-    setSelectedPlacedItemId(null);
+    closeAllOverlays();
     simRef.current.markUnlockedCitiesSeen();
     persistNow();
     syncHud();
     setWorldMapOpen(true);
-  }, [persistNow, syncHud]);
+  }, [closeAllOverlays, persistNow, syncHud]);
 
   const triggerStoryScene = useCallback(
     (sceneId: StorySceneId, force = false) => {
@@ -1788,6 +2117,9 @@ function AppContent() {
   const handleTravelToCity = useCallback(
     (countryCode: string) => {
       if (simRef.current.travelToCity(countryCode)) {
+        setEditMode(false);
+        setPlacementDraft(null);
+        setSelectedPlacedItemId(null);
         juiceRef.current?.triggerCelebration('daily');
         persistNow();
         syncHud();
@@ -1823,10 +2155,15 @@ function AppContent() {
     const ok = simRef.current.buyExpansion();
     if (ok) {
       soundEngine.playUpgrade();
+      triggerActionConfirm(
+        'zone',
+        lang === 'en' ? 'Bakery expanded!' : '¡Salón ampliado!',
+        lang === 'en' ? 'More space ready for tables & ovens' : 'Más espacio listo para mesas y hornos',
+      );
       persistNow();
     }
     syncHud();
-  }, [persistNow, syncHud]);
+  }, [lang, persistNow, syncHud, triggerActionConfirm]);
 
   const handleBuyPatio = useCallback(
     (side: PatioSide) => {
@@ -1953,15 +2290,7 @@ function AppContent() {
   }, [persistNow, spawnCenterBonusCoins, syncHud, triggerStoryScene]);
 
   const handleOpenRewards = useCallback(() => {
-    setShopOpen(false);
-    setDesignOpen(false);
-    setMissionsOpen(false);
-    setStatsOpen(false);
-    setWorldMapOpen(false);
-    setDailyStreakOpen(false);
-    setEditMode(false);
-    setPlacementDraft(null);
-    setSelectedPlacedItemId(null);
+    closeAllOverlays();
     const activeUser = userRef.current;
     const accountId = getAccountProfileId(activeUser);
     if (activeUser && !activeUser.isGuest && accountId) {
@@ -1974,7 +2303,7 @@ function AppContent() {
     }
     setReferralTick((v) => v + 1);
     setRewardsOpen(true);
-  }, [persistNow, syncHud]);
+  }, [closeAllOverlays, persistNow, syncHud]);
 
   const todayShareKey = useMemo(() => {
     const accountId = getAccountProfileId(user) ?? 'guest';
@@ -2064,14 +2393,9 @@ function AppContent() {
   const handleOpenDailyStreak = useCallback(() => {
     const accountId = getAccountProfileId(userRef.current);
     setDailyStreakStatus(saveService.getDailyStreakStatus(accountId));
-    setShopOpen(false);
-    setDesignOpen(false);
-    setRewardsOpen(false);
-    setMissionsOpen(false);
-    setStatsOpen(false);
-    setWorldMapOpen(false);
+    closeAllOverlays();
     setDailyStreakOpen(true);
-  }, []);
+  }, [closeAllOverlays]);
 
   const handleClaimDailyStreak = useCallback(() => {
     const accountId = getAccountProfileId(userRef.current);
@@ -2090,45 +2414,139 @@ function AppContent() {
     syncHud();
   }, [persistNow, spawnCenterBonusCoins, syncHud]);
 
+  const showAdFeedbackNotice = useCallback((message: string) => {
+    setAdFeedbackMsg(message);
+    if (adFeedbackTimerRef.current !== null) {
+      window.clearTimeout(adFeedbackTimerRef.current);
+    }
+    adFeedbackTimerRef.current = window.setTimeout(() => {
+      setAdFeedbackMsg(null);
+      adFeedbackTimerRef.current = null;
+    }, 3400);
+  }, []);
+
   const handleOpenAd = useCallback(
     (adType: AdRewardType) => {
       const pendingOfflineAmount =
         adType === 'offline_double' && offlineReport ? offlineReport.amount : null;
+      const pendingEodDay =
+        adType === 'end_of_day_double' && activeEndOfDaySummary
+          ? activeEndOfDaySummary.dayNumber
+          : null;
+      const pendingEodTotalIncome = activeEndOfDaySummary
+        ? (() => {
+            const tipsVal = activeEndOfDaySummary.tipsEarned ?? 0;
+            const cafeVal = activeEndOfDaySummary.cafeSales ?? 0;
+            const bakeryVal =
+              activeEndOfDaySummary.bakerySales ??
+              Math.max(0, activeEndOfDaySummary.grossSales - cafeVal - tipsVal);
+            const vendingVal = activeEndOfDaySummary.vendingSales ?? 0;
+            const secBonusVal = activeEndOfDaySummary.securityBonus ?? 0;
+            return Number((bakeryVal + cafeVal + tipsVal + secBonusVal + vendingVal).toFixed(2));
+          })()
+        : 0;
+      const pendingEodBonus =
+        adType === 'end_of_day_double' && activeEndOfDaySummary
+          ? activeEndOfDaySummary.netProfit > 0
+            ? Math.round(activeEndOfDaySummary.netProfit * 100) / 100
+            : Math.round(Math.max(0, pendingEodTotalIncome * 0.5) * 100) / 100
+          : 0;
 
-      AdService.showRewardedAd(adType, (result) => {
-        let ticketsGranted = 0;
-        if (adType === 'offline_double' && pendingOfflineAmount !== null) {
-          const total = simRef.current.claimOfflineEarnings(pendingOfflineAmount, true);
-          const adRes = simRef.current.grantAdReward('offline_double', result.ticketsGranted);
-          ticketsGranted = adRes.ticketsGranted;
-          setOfflineReport(null);
-          spawnCenterBonusCoins(total);
-        } else {
-          const adRes = simRef.current.grantAdReward(adType, result.ticketsGranted);
-          ticketsGranted = adRes.ticketsGranted;
-        }
+      if (
+        adType === 'end_of_day_double' &&
+        (pendingEodDay === null || pendingEodBonus <= 0 || eodDoubledDay === pendingEodDay)
+      ) {
+        return;
+      }
 
-        const activeUser = userRef.current;
-        if (
-          ticketsGranted > 0 &&
-          activeUser &&
-          !activeUser.isGuest &&
-          activeUser.referredBy
-        ) {
-          referralService.recordInviteeAdTickets({
-            inviterId: activeUser.referredBy,
-            inviteeId: activeUser.id,
-            inviteeName: activeUser.displayName,
-            ticketsEarned: ticketsGranted,
-            eventId: result.eventId,
-          });
-          setReferralTick((v) => v + 1);
-        }
-        persistNow();
-        syncHud();
-      });
+      AdService.showRewardedAd(
+        adType,
+        (result) => {
+          let ticketsGranted = 0;
+          if (adType === 'offline_double' && pendingOfflineAmount !== null) {
+            const total = simRef.current.claimOfflineEarnings(pendingOfflineAmount, true);
+            const adRes = simRef.current.grantAdReward('offline_double', result.ticketsGranted);
+            ticketsGranted = adRes.ticketsGranted;
+            setOfflineReport(null);
+            spawnCenterBonusCoins(total);
+          } else if (
+            adType === 'end_of_day_double' &&
+            pendingEodDay !== null &&
+            pendingEodBonus > 0
+          ) {
+            const bonusGranted = simRef.current.claimEndOfDayAdBonus(pendingEodBonus);
+            const adRes = simRef.current.grantAdReward('end_of_day_double', result.ticketsGranted);
+            ticketsGranted = adRes.ticketsGranted;
+            setEodDoubledDay(pendingEodDay);
+            setActiveEndOfDaySummary((prev) =>
+              prev && prev.dayNumber === pendingEodDay
+                ? {
+                    ...prev,
+                    netProfit: Number((prev.netProfit + bonusGranted).toFixed(2)),
+                    totalCashInBox: Number(((prev.totalCashInBox ?? 0) + bonusGranted).toFixed(2)),
+                  }
+                : prev,
+            );
+            soundEngine.playCash();
+            spawnCenterBonusCoins(bonusGranted);
+            showAdFeedbackNotice(
+              lang === 'en'
+                ? `Daily profit doubled! +$${bonusGranted.toFixed(2)}`
+                : `¡Ganancia del día duplicada! +$${bonusGranted.toFixed(2)}`,
+            );
+          } else {
+            const adRes = simRef.current.grantAdReward(adType, result.ticketsGranted);
+            ticketsGranted = adRes.ticketsGranted;
+            if (adType === 'rush_speed_boost') {
+              soundEngine.playUpgrade();
+              showAdFeedbackNotice(
+                lang === 'en'
+                  ? '2× Oven Speed & Customer Rush active for 90s!'
+                  : '¡Impulso 2× de hornos y oleada de clientes activo por 90s!',
+              );
+            }
+          }
+
+          const activeUser = userRef.current;
+          if (
+            ticketsGranted > 0 &&
+            activeUser &&
+            !activeUser.isGuest &&
+            activeUser.referredBy
+          ) {
+            referralService.recordInviteeAdTickets({
+              inviterId: activeUser.referredBy,
+              inviteeId: activeUser.id,
+              inviteeName: activeUser.displayName,
+              ticketsEarned: ticketsGranted,
+              eventId: result.eventId,
+            });
+            setReferralTick((v) => v + 1);
+          }
+          persistNow();
+          syncHud();
+        },
+        {
+          onFailed: () => {
+            showAdFeedbackNotice(
+              lang === 'en'
+                ? 'Ad unavailable right now — keep playing!'
+                : 'Anuncio no disponible por ahora; puedes seguir jugando.',
+            );
+          },
+        },
+      );
     },
-    [offlineReport, persistNow, spawnCenterBonusCoins, syncHud],
+    [
+      activeEndOfDaySummary,
+      eodDoubledDay,
+      lang,
+      offlineReport,
+      persistNow,
+      showAdFeedbackNotice,
+      spawnCenterBonusCoins,
+      syncHud,
+    ],
   );
 
   const handleDuelAdRetry = useCallback(
@@ -2285,6 +2703,9 @@ function AppContent() {
     setRewardsOpen(false);
     setRenameOpen(false);
     setEditMode(false);
+    setFirstPersonMode(false);
+    setFpPanelMinimized(false);
+    cameraRef.current?.setFpMoveInput(0, 0, 0);
     setPlacementDraft(null);
     setSelectedPlacedItemId(null);
     setDailyStreakStatus(saveService.getDailyStreakStatus(accountId));
@@ -2295,6 +2716,7 @@ function AppContent() {
     setArrivalTravel(null);
     lastDuelNonceRef.current = simRef.current.duelTriggerNonce;
     lastRushHourNonceRef.current = simRef.current.rushHourNonce;
+    lastFestiveStreakNonceRef.current = simRef.current.festiveStreakNonce;
     setRushHourCueVisible(false);
     AdService.cancelActiveWebAd();
     setGuideStep(0);
@@ -2322,6 +2744,9 @@ function AppContent() {
     setRewardsOpen(false);
     setRenameOpen(false);
     setEditMode(false);
+    setFirstPersonMode(false);
+    setFpPanelMinimized(false);
+    cameraRef.current?.setFpMoveInput(0, 0, 0);
     setPlacementDraft(null);
     setSelectedPlacedItemId(null);
     setDuelStage('none');
@@ -2409,6 +2834,9 @@ function AppContent() {
         } else if (editMode) {
           setEditMode(false);
           setPlacementView('top');
+        } else if (firstPersonMode) {
+          setFirstPersonMode(false);
+          cameraRef.current?.setFpMoveInput(0, 0, 0);
         } else if (activeEndOfDaySummary) {
           // El Resumen del día requiere confirmación explícita pulsando "Entendido" / "Got it"
           return;
@@ -2460,12 +2888,14 @@ function AppContent() {
         setDockCollapsed((c) => !c);
       } else if (e.key.toLowerCase() === 'v' && !editMode) {
         setCleanView((v) => !v);
-      } else if (e.key.toLowerCase() === 'q') {
+      } else if (!firstPersonMode && e.key.toLowerCase() === 'q') {
         cameraRef.current?.rotateBy(-Math.PI / 4);
-      } else if (e.key.toLowerCase() === 'e') {
+      } else if (!firstPersonMode && e.key.toLowerCase() === 'e') {
         cameraRef.current?.rotateBy(Math.PI / 4);
-      } else if (e.key.toLowerCase() === 'r') {
+      } else if (!firstPersonMode && e.key.toLowerCase() === 'r') {
         cameraRef.current?.resetView();
+      } else if (firstPersonMode && e.key.toLowerCase() === 'r') {
+        cameraRef.current?.recenterFpView();
       }
     };
 
@@ -2488,6 +2918,7 @@ function AppContent() {
     changelogOpen,
     renameOpen,
     editMode,
+    firstPersonMode,
     placementDraft,
     selectedPlacedItemId,
     selectedEmployeeId,
@@ -2784,8 +3215,8 @@ function AppContent() {
     activeEndOfDaySummary,
   ]);
 
-  // Sincronización CrazyGames SDK v3: gameplayStart en juego activo / gameplayStop en modales, videos o pausa
-  const isActiveGameplay = !hasModalOpen && !guideOpen;
+  // Sincronización CrazyGames SDK v3: gameplayStart en juego activo / gameplayStop en modales, videos, segundo plano o pausa
+  const isActiveGameplay = !hasModalOpen && !guideOpen && !isAppInactive;
   useEffect(() => {
     if (isActiveGameplay) {
       AdManager.gameplayStart();
@@ -2808,16 +3239,30 @@ function AppContent() {
     }
   }, [hasModalOpen, editMode, placementDraft]);
 
+  // Salir automáticamente de Primera Persona si cambia la velocidad (distinta de 1x), se abre un modal o modo edición
+  useEffect(() => {
+    if (
+      firstPersonMode &&
+      (snapshot.speed !== 1 || phase !== 'playing' || editMode || hasModalOpen)
+    ) {
+      setFirstPersonMode(false);
+      cameraRef.current?.setFpMoveInput(0, 0, 0);
+    }
+  }, [firstPersonMode, snapshot.speed, phase, editMode, hasModalOpen]);
+
   return (
     <main className="relative h-[100dvh] w-screen overflow-hidden bg-[#e8d9c5]">
       {/* Viewport 3D a pantalla completa */}
       <BakeryViewport
         simRef={simRef}
         phase={
+          isAppInactive ||
           activeLoader ||
           isAdActive ||
           renameOpen ||
           offlineReport ||
+          changelogOpen ||
+          Boolean(activeEndOfDaySummary) ||
           duelStage !== 'none' ||
           travelSummary ||
           arrivalTravel ||
@@ -2829,6 +3274,8 @@ function AppContent() {
         lang={lang}
         graphicsSettings={graphicsSettings}
         editMode={editMode}
+        firstPersonMode={firstPersonMode}
+        firstPersonPerspective={fpPerspective}
         placementDraft={placementDraft}
         placementView={placementView}
         hasModalOpen={hasModalOpen}
@@ -2846,15 +3293,7 @@ function AppContent() {
         onPlacementCellPick={handlePlacementCellPick}
         onPlacementDragCommit={handlePlacementDragCommit}
         onMoneyEvent={handleMoneyEvent}
-        onUnlockFloorZone={(zoneId) => {
-          if (simRef.current.unlockFloorZone(zoneId)) {
-            soundEngine.playUpgrade();
-            persistNow();
-            syncHud();
-          } else {
-            syncHud();
-          }
-        }}
+        onUnlockFloorZone={handleUnlockFloorZone}
         onCollectCashPile={(pileId) => {
           const collected = simRef.current.collectCashPile(pileId);
           if (collected > 0) {
@@ -2948,7 +3387,11 @@ function AppContent() {
             <button
               type="button"
               onClick={() => setCleanView(false)}
-              className="fixed right-3 bottom-3 z-30 flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#f4ba54]/70 bg-[#2b1409]/78 px-3 py-1.5 text-xs font-extrabold text-[#fff7e6] shadow-lg transition-colors hover:bg-[#3e1d0d]/95"
+              className="fixed z-30 flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#f4ba54]/70 bg-[#2b1409]/78 px-3 py-1.5 text-xs font-extrabold text-[#fff7e6] shadow-lg transition-colors hover:bg-[#3e1d0d]/95"
+              style={{
+                bottom: 'max(0.75rem, var(--sab))',
+                right: 'max(0.75rem, var(--sar))',
+              }}
               title={lang === 'en' ? 'Show HUD (Esc or V)' : 'Mostrar HUD (Esc o V)'}
             >
               <Eye className="h-3.5 w-3.5 text-[#ffd54f]" />
@@ -2966,65 +3409,26 @@ function AppContent() {
             dailyStreakCanClaim={dailyStreakStatus.canClaimToday}
             onOpenShop={() => openShopOnTab('vip')}
             onOpenDuelChallenge={() => {
-              setShopOpen(false);
-              setDesignOpen(false);
-              setRewardsOpen(false);
-              setMissionsOpen(false);
-              setStatsOpen(false);
-              setWorldMapOpen(false);
-              setRelocateModalOpen(false);
-              setDailyStreakOpen(false);
-              setRenameOpen(false);
-              setEditMode(false);
-              setPlacementDraft(null);
-              setSelectedPlacedItemId(null);
+              closeAllOverlays();
               setDuelStage('intro');
             }}
             onOpenRelocateCity={() => {
-              setShopOpen(false);
-              setDesignOpen(false);
-              setRewardsOpen(false);
-              setMissionsOpen(false);
-              setStatsOpen(false);
-              setWorldMapOpen(false);
-              setDailyStreakOpen(false);
-              setRenameOpen(false);
-              setEditMode(false);
-              setPlacementDraft(null);
-              setSelectedPlacedItemId(null);
+              closeAllOverlays();
               setRelocateModalOpen(true);
             }}
             onOpenDailyStreak={handleOpenDailyStreak}
             onOpenRenameBakery={() => {
-              setShopOpen(false);
-              setDesignOpen(false);
-              setRewardsOpen(false);
-              setMissionsOpen(false);
-              setStatsOpen(false);
-              setWorldMapOpen(false);
-              setDailyStreakOpen(false);
-              setEditMode(false);
-              setPlacementDraft(null);
-              setSelectedPlacedItemId(null);
+              closeAllOverlays();
               setRenameOpen(true);
             }}
             onOpenWorldMap={handleOpenWorldMap}
             onOpenGuide={() => {
+              closeAllOverlays();
               setGuideStep(0);
               setGuideOpen(true);
             }}
             onOpenStoryLog={() => {
-              setShopOpen(false);
-              setDesignOpen(false);
-              setRewardsOpen(false);
-              setMissionsOpen(false);
-              setStatsOpen(false);
-              setWorldMapOpen(false);
-              setDailyStreakOpen(false);
-              setRenameOpen(false);
-              setEditMode(false);
-              setPlacementDraft(null);
-              setSelectedPlacedItemId(null);
+              closeAllOverlays();
               setStoryLogOpen(true);
             }}
             onCleanBakery={handleCleanBakery}
@@ -3037,14 +3441,17 @@ function AppContent() {
             musicMuted={musicMuted}
             dockCollapsed={dockCollapsed}
             editMode={editMode}
+            firstPersonMode={firstPersonMode}
             onToggleDock={() => {
-              if (editMode) {
-                setEditMode(false);
-                setPlacementDraft(null);
+              if (dockCollapsed) {
+                closeAllOverlays({ preserveDock: true });
+                setDockCollapsed(false);
+              } else {
+                setDockCollapsed(true);
               }
-              setDockCollapsed((c) => !c);
             }}
             onToggleEditMode={handleToggleEditMode}
+            onToggleFirstPerson={handleToggleFirstPerson}
             onToggleOpen={handleToggleOpen}
             onSetSpeed={handleSetSpeed}
             onToggleMute={handleToggleMute}
@@ -3054,25 +3461,11 @@ function AppContent() {
             onResetCamera={() => cameraRef.current?.resetView()}
             onToggleCleanView={() => setCleanView((v) => !v)}
             onOpenMissions={() => {
-              setShopOpen(false);
-              setDesignOpen(false);
-              setRewardsOpen(false);
-              setStatsOpen(false);
-              setWorldMapOpen(false);
-              setDailyStreakOpen(false);
-              setEditMode(false);
-              setPlacementDraft(null);
+              closeAllOverlays();
               setMissionsOpen(true);
             }}
             onOpenStats={() => {
-              setShopOpen(false);
-              setDesignOpen(false);
-              setRewardsOpen(false);
-              setMissionsOpen(false);
-              setWorldMapOpen(false);
-              setDailyStreakOpen(false);
-              setEditMode(false);
-              setPlacementDraft(null);
+              closeAllOverlays();
               setStatsOpen(true);
             }}
             onOpenShop={() => openShopOnTab('seating')}
@@ -3091,17 +3484,30 @@ function AppContent() {
                   syncHud();
                 }
               }
-              setDesignOpen(false);
-              setRewardsOpen(false);
-              setWorldMapOpen(false);
-              setEditMode(false);
-              setPlacementDraft(null);
+              closeAllOverlays();
               setReferralTick((v) => v + 1);
               setConfirmReset(false);
-              setDailyStreakOpen(false);
               setPhase('paused');
             }}
           />
+
+          {/* Ventana automática y discreta de recorrido en Primera Persona dentro del local (solo 1x) */}
+          {phase === 'playing' && firstPersonMode && !hasModalOpen && (
+            <FirstPersonOverlay
+              perspective={fpPerspective}
+              minimized={fpPanelMinimized}
+              onChangePerspective={setFpPerspective}
+              onRecenterView={() => cameraRef.current?.recenterFpView()}
+              onSetMoveInput={(fwd, right, turn) =>
+                cameraRef.current?.setFpMoveInput(fwd, right, turn)
+              }
+              onToggleMinimize={() => setFpPanelMinimized((m) => !m)}
+              onExit={() => {
+                setFirstPersonMode(false);
+                cameraRef.current?.setFpMoveInput(0, 0, 0);
+              }}
+            />
+          )}
 
           <ManagementDock
             hudScale={hudScale}
@@ -3128,6 +3534,22 @@ function AppContent() {
             onHireStaff={(role) => {
               if (simRef.current.hireStaff(role)) {
                 soundEngine.playUpgrade();
+                const roleNames: Record<StaffRole, { es: string; en: string }> = {
+                  waiter: { es: 'Cajero', en: 'Cashier' },
+                  baker: { es: 'Panadero', en: 'Baker' },
+                  barista: { es: 'Barista', en: 'Barista' },
+                  server: { es: 'Mesero', en: 'Server' },
+                  cleaner: { es: 'Limpieza', en: 'Cleaner' },
+                  promoter: { es: 'Promotor', en: 'Promoter' },
+                  guard: { es: 'Guardia', en: 'Guard' },
+                  operator: { es: 'Operador', en: 'Operator' },
+                };
+                const roleLabel = lang === 'en' ? roleNames[role].en : roleNames[role].es;
+                triggerActionConfirm(
+                  'staff',
+                  lang === 'en' ? 'Staff hired!' : '¡Empleado contratado!',
+                  roleLabel,
+                );
                 persistNow();
                 syncHud();
                 triggerStoryScene('staff_team_briefing');
@@ -3138,6 +3560,10 @@ function AppContent() {
             onTrainStaff={(staffId) => {
               if (simRef.current.trainStaff(staffId)) {
                 soundEngine.playUpgrade();
+                triggerActionConfirm(
+                  'staff',
+                  lang === 'en' ? 'Staff leveled up!' : '¡Empleado subió de nivel!',
+                );
                 persistNow();
               }
               syncHud();
@@ -3145,17 +3571,22 @@ function AppContent() {
             onUpgradeStaffSkill={(staffId, skill) => {
               if (simRef.current.upgradeStaffSkill(staffId, skill)) {
                 soundEngine.playUpgrade();
+                triggerActionConfirm(
+                  'staff',
+                  lang === 'en' ? 'Staff upgraded!' : '¡Ayudante mejorado!',
+                  skill === 'speed'
+                    ? lang === 'en'
+                      ? 'Movement speed boosted'
+                      : 'Velocidad mejorada'
+                    : lang === 'en'
+                      ? 'Carry capacity boosted'
+                      : 'Capacidad de carga mejorada',
+                );
                 persistNow();
               }
               syncHud();
             }}
-            onUnlockFloorZone={(zoneId) => {
-              if (simRef.current.unlockFloorZone(zoneId)) {
-                soundEngine.playUpgrade();
-                persistNow();
-              }
-              syncHud();
-            }}
+            onUnlockFloorZone={handleUnlockFloorZone}
             onCollectAllCashPiles={() => {
               const collected = simRef.current.collectAllCashPiles();
               if (collected > 0) {
@@ -3173,6 +3604,10 @@ function AppContent() {
             onBuySecurityUpgrade={(upgradeId) => {
               if (simRef.current.buySecurityUpgrade(upgradeId)) {
                 soundEngine.playUpgrade();
+                triggerActionConfirm(
+                  'upgrade',
+                  lang === 'en' ? 'Security upgraded!' : '¡Seguridad mejorada!',
+                );
                 persistNow();
               }
               syncHud();
@@ -3180,6 +3615,11 @@ function AppContent() {
             onResearchRecipe={(pid) => {
               if (simRef.current.researchRecipe(pid)) {
                 soundEngine.playRecipeUnlock();
+                triggerActionConfirm(
+                  'zone',
+                  lang === 'en' ? 'Recipe unlocked!' : '¡Receta desbloqueada!',
+                  getProductText(pid, lang).name,
+                );
                 persistNow();
                 triggerStoryScene('first_recipe_research');
               }
@@ -3199,9 +3639,57 @@ function AppContent() {
             }}
           />
 
+          {/* Confirmación visual breve y clara al aplicar mejora, subir personal, desbloquear zona o iniciar día */}
+          {actionConfirmBadge && (
+            <div
+              key={actionConfirmBadge.id}
+              className="pointer-events-none fixed left-1/2 z-[55] flex max-w-[calc(100vw-1rem)] -translate-x-1/2 justify-center px-2"
+              style={{ top: 'calc(52px + var(--sat))' }}
+              role="status"
+              aria-live="polite"
+            >
+              <div
+                className={`bakery-confirm-pop flex items-center gap-2 rounded-xl border-2 px-3 py-1.5 shadow-[0_8px_22px_rgba(32,12,4,0.34)] ${
+                  actionConfirmBadge.tone === 'zone'
+                    ? 'border-[#fde047] bg-gradient-to-r from-[#5c250c] via-[#7c3412] to-[#5c250c] text-[#fffbeb]'
+                    : actionConfirmBadge.tone === 'staff'
+                      ? 'border-[#93c5fd] bg-gradient-to-r from-[#1e3a8a] via-[#1d4ed8] to-[#1e3a8a] text-white'
+                      : actionConfirmBadge.tone === 'day'
+                        ? 'border-[#6ee7b7] bg-gradient-to-r from-[#064e3b] via-[#047857] to-[#064e3b] text-[#ecfdf5]'
+                        : 'border-[#fbbf24] bg-gradient-to-r from-[#065f46] via-[#047857] to-[#065f46] text-[#fffbeb]'
+                }`}
+              >
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/18 text-[#fde047]">
+                  {actionConfirmBadge.tone === 'zone' ? (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  ) : actionConfirmBadge.tone === 'staff' ? (
+                    <Users className="h-3.5 w-3.5" />
+                  ) : actionConfirmBadge.tone === 'day' ? (
+                    <Clock className="h-3.5 w-3.5" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" />
+                  )}
+                </span>
+                <div className="min-w-0 leading-tight">
+                  <div className="truncate text-[11px] font-extrabold tracking-tight">
+                    {actionConfirmBadge.title}
+                  </div>
+                  {actionConfirmBadge.detail && (
+                    <div className="truncate text-[9.5px] font-semibold opacity-90">
+                      {actionConfirmBadge.detail}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Confirmación breve y clara cuando un objeto 3D se envía al Almacén */}
           {phase === 'playing' && storageToast && (
-            <div className="pointer-events-none fixed top-[58px] left-1/2 z-30 flex -translate-x-1/2 justify-center px-2">
+            <div
+              className="pointer-events-none fixed left-1/2 z-30 flex -translate-x-1/2 justify-center px-2"
+              style={{ top: 'calc(58px + var(--sat))' }}
+            >
               <div className="pointer-events-auto flex items-center gap-2 rounded-xl border-2 border-[#f4ba54] bg-[#3b190b]/96 px-3 py-1.5 text-[#fff9ef] shadow-xl">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#059669] text-white">
                   <Archive className="h-3.5 w-3.5" />
@@ -3261,15 +3749,19 @@ function AppContent() {
 
               return (
                 <div
-                  className="pointer-events-none fixed bottom-9 left-1.5 z-20 flex flex-col items-start gap-1"
+                  className="pointer-events-none fixed z-20 flex flex-col items-start gap-1"
                   style={
                     hudScale !== 1
                       ? {
-                          bottom: `${Math.round(36 * hudScale)}px`,
+                          bottom: `calc(${Math.round(36 * hudScale)}px + var(--sab))`,
+                          left: 'max(0.375rem, var(--sal))',
                           transform: `scale(${hudScale})`,
                           transformOrigin: 'bottom left',
                         }
-                      : undefined
+                      : {
+                          bottom: 'calc(2.25rem + var(--sab))',
+                          left: 'max(0.375rem, var(--sal))',
+                        }
                   }
                 >
                   {snapshot.pendingVipChest && (
@@ -3452,35 +3944,45 @@ function AppContent() {
           {phase === 'playing' &&
             !hasModalOpen &&
             ((snapshot.activeThief && snapshot.activeThief.state === 'stealing') ||
-              Boolean(snapshot.perfectBakeOpportunity)) && (
+              Boolean(snapshot.perfectBakeOpportunity) ||
+              Boolean(adFeedbackMsg) ||
+              (Boolean(importantToast) && dockCollapsed && !editMode && !firstPersonMode)) && (
               <div
-                className="pointer-events-none fixed top-[56px] left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-1 px-2"
+                className="pointer-events-none fixed left-1/2 z-20 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 flex-col items-center gap-1 px-2"
                 style={
                   hudScale !== 1
                     ? {
-                        top: `${Math.round(56 * hudScale)}px`,
+                        top: `calc(${Math.round(56 * hudScale)}px + var(--sat))`,
                         transform: `translateX(-50%) scale(${hudScale})`,
                         transformOrigin: 'top center',
                       }
-                    : undefined
+                    : {
+                        top: 'calc(56px + var(--sat))',
+                      }
                 }
               >
+                {adFeedbackMsg && (
+                  <div className="pointer-events-auto flex items-center gap-1.5 rounded-lg border border-[#f4ba54]/80 bg-[#3a190a]/95 px-2.5 py-1 text-[10.5px] font-bold text-[#fff8ec] shadow-md">
+                    <Zap className="h-3.5 w-3.5 shrink-0 text-[#fde047]" />
+                    <span>{adFeedbackMsg}</span>
+                  </div>
+                )}
                 {snapshot.activeThief && snapshot.activeThief.state === 'stealing' && (
                   <button
                     type="button"
                     onClick={handleCatchThief}
                     className="pointer-events-auto flex min-h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#ef4444] bg-gradient-to-r from-[#991b1b] via-[#dc2626] to-[#991b1b] px-2.5 py-0.5 text-white shadow-md transition-transform hover:scale-102 animate-bounce"
-                    title={lang === 'en' ? 'Tap to catch the thief!' : '¡Haz clic para atrapar al ladrón!'}
+                    title={lang === 'en' ? 'Tap to stop the intruder!' : '¡Toca para atrapar al ladrón!'}
                   >
                     <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#fef08a]" />
                     <div className="text-left leading-tight">
                       <div className="text-[10px] font-extrabold text-[#fef9c3]">
                         {lang === 'en'
-                          ? 'THEFT ALERT! Tap to stop intruder!'
-                          : '¡ALERTA DE ROBO! ¡Toca para atrapar al ladrón!'}
+                          ? 'Theft alert! Tap to stop intruder!'
+                          : '¡Aguas! ¡Ladrón! Toca para atraparlo'}
                       </div>
                       <div className="font-mono-tabular text-[8.5px] font-semibold text-white/90">
-                        {lang === 'en' ? 'Time left:' : 'Tiempo restante:'}{' '}
+                        {lang === 'en' ? 'Time left:' : 'Te quedan:'}{' '}
                         {Math.ceil(snapshot.activeThief.remainingTime)}s
                       </div>
                     </div>
@@ -3496,10 +3998,10 @@ function AppContent() {
                     <Flame className="h-3.5 w-3.5 shrink-0 text-[#fef08a]" />
                     <div className="text-left leading-tight">
                       <div className="text-[10px] font-extrabold text-[#fffbeb]">
-                        {lang === 'en' ? 'PERFECT BAKE x3! Tap for Bonus' : '¡HORNEO PERFECTO x3! Toca para Bono'}
+                        {lang === 'en' ? 'Perfect Bake ×3! Tap to claim' : '¡Horneo perfecto ×3! Toca para cobrar'}
                       </div>
                       <div className="font-mono-tabular text-[9px] font-bold text-[#fef08a]">
-                        {snapshot.perfectBakeOpportunity.remainingSeconds.toFixed(1)}s · x3 $ · +XP
+                        {snapshot.perfectBakeOpportunity.remainingSeconds.toFixed(1)}s · ×3 $ · +XP
                       </div>
                     </div>
                     <div
@@ -3518,6 +4020,16 @@ function AppContent() {
                       }}
                     />
                   </button>
+                )}
+
+                {importantToast && dockCollapsed && !editMode && !firstPersonMode && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="max-w-[92vw] truncate rounded-lg border border-[#d99b52]/70 bg-[#2b1810]/92 px-3 py-1 text-[11px] font-semibold text-[#fef3c7] shadow-md sm:max-w-[440px]"
+                  >
+                    {importantToast}
+                  </div>
                 )}
               </div>
             )}
@@ -3593,15 +4105,19 @@ function AppContent() {
 
               return (
                 <div
-                  className="pointer-events-auto fixed top-[60px] left-1.5 z-10 w-[148px] rounded-lg border border-[#c87d2e]/75 bg-[#36180b]/92 p-1 text-[#fff9ef] shadow-md sm:w-[164px]"
+                  className="pointer-events-auto fixed z-10 w-[148px] rounded-lg border border-[#c87d2e]/75 bg-[#36180b]/92 p-1 text-[#fff9ef] shadow-md sm:w-[164px]"
                   style={
                     hudScale !== 1
                       ? {
-                          top: `${Math.round(60 * hudScale)}px`,
+                          top: `calc(${Math.round(60 * hudScale)}px + var(--sat))`,
+                          left: 'max(0.375rem, var(--sal))',
                           transform: `scale(${hudScale})`,
                           transformOrigin: 'top left',
                         }
-                      : undefined
+                      : {
+                          top: 'calc(60px + var(--sat))',
+                          left: 'max(0.375rem, var(--sal))',
+                        }
                   }
                 >
                   <div className="flex items-center justify-between gap-1">
@@ -3739,22 +4255,49 @@ function AppContent() {
           {/* Columna derecha compacta sin solapamientos (Catering, Hora Pico, Reseña VIP y Cobro manual si el panel está abierto) */}
           {phase === 'playing' && !hasModalOpen && (
             <div
-              className={`pointer-events-none fixed right-1.5 z-20 flex flex-col items-end gap-1 ${
-                dockCollapsed && snapshot.sessionMissions?.length > 0 ? 'top-[86px]' : 'top-[60px]'
-              }`}
+              className="pointer-events-none fixed z-20 flex flex-col items-end gap-1"
               style={
                 hudScale !== 1
                   ? {
-                      top: `${Math.round(
+                      top: `calc(${Math.round(
                         (dockCollapsed && snapshot.sessionMissions?.length > 0 ? 86 : 60) *
                           hudScale,
-                      )}px`,
+                      )}px + var(--sat))`,
+                      right: 'max(0.375rem, var(--sar))',
                       transform: `scale(${hudScale})`,
                       transformOrigin: 'top right',
                     }
-                  : undefined
+                  : {
+                      top: `calc(${
+                        dockCollapsed && snapshot.sessionMissions?.length > 0 ? 86 : 60
+                      }px + var(--sat))`,
+                      right: 'max(0.375rem, var(--sar))',
+                    }
               }
             >
+              {/* Gancho modular discreto: Impulso 2× de hornos y clientes al colapsar el panel */}
+              {!editMode && !placementDraft && !firstPersonMode && dockCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenAd('rush_speed_boost')}
+                  disabled={isAdActive}
+                  className="pointer-events-auto flex min-h-[26px] cursor-pointer items-center gap-1 rounded-lg border border-[#fde047]/80 bg-gradient-to-b from-[#f97316] to-[#c2410c] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm transition-transform hover:scale-102 active:scale-95 disabled:opacity-60"
+                  title={
+                    lang === 'en'
+                      ? 'Optional rewarded ad: 2× Oven Speed & Customer Rush (90s)'
+                      : 'Anuncio opcional: Hornos 2× y oleada de clientes (90s)'
+                  }
+                >
+                  <Zap strokeWidth={2.2} className="h-3 w-3 shrink-0 text-[#fef08a]" />
+                  <span>
+                    {snapshot.activeBoosts.turboOven > 0 && snapshot.rushHourRemaining > 0
+                      ? `${lang === 'en' ? '2× Rush' : 'Impulso ×2'} · ${Math.ceil(snapshot.activeBoosts.turboOven)}s`
+                      : lang === 'en'
+                        ? '2× Rush (Ad)'
+                        : 'Impulso ×2'}
+                  </span>
+                </button>
+              )}
               {!editMode &&
                 !placementDraft &&
                 !dockCollapsed &&
@@ -3805,7 +4348,10 @@ function AppContent() {
                   return (
                     <button
                       type="button"
-                      onClick={() => setCateringModalOpen(true)}
+                      onClick={() => {
+                        closeAllOverlays();
+                        setCateringModalOpen(true);
+                      }}
                       className={`pointer-events-auto flex cursor-pointer items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[9.5px] font-bold text-white shadow-sm transition-transform hover:scale-102 ${
                         allReady
                           ? 'border-[#10b981] bg-gradient-to-r from-[#059669] to-[#047857]'
@@ -3995,390 +4541,41 @@ function AppContent() {
             />
           )}
 
-          {/* Barra flotante compacta para Modo Edición / Colocación Cenital */}
-          {phase === 'playing' && placementDraft && (() => {
-            const draftId = placementDraft.itemId;
-            const cityInfo = getWorldCityByCode(snapshot.currentCountryCode);
-            const cityLabel = lang === 'en' ? cityInfo.cityEn : cityInfo.cityEs;
-            const itemLv = Math.max(
-              1,
-              Math.min(
-                MAX_MOVABLE_ITEM_LEVEL,
-                snapshot.cityItemLevels?.[snapshot.currentCountryCode]?.[draftId] ?? 1,
-              ),
-            );
-            const nextCost = getMovableItemUpgradeCost(draftId, itemLv);
-            const statInfo = getMovableItemUpgradeStatInfo(draftId);
-            const canAffordUpgrade = nextCost !== null && snapshot.money >= nextCost;
-            const canAffordStore = snapshot.money >= STORE_ITEM_FEE_USD;
-            const bonusTotalPts = getMovableItemStatPoints(draftId, itemLv);
-
-            return (
-              <div
-                className="pointer-events-none fixed inset-x-0 bottom-8 z-20 flex justify-center px-1.5"
-                style={
-                  hudScale !== 1
-                    ? {
-                        bottom: `${Math.round(32 * hudScale)}px`,
-                        width: `${(100 / hudScale).toFixed(4)}%`,
-                        left: `${((1 - 1 / hudScale) * 50).toFixed(4)}%`,
-                        right: 'auto',
-                        transform: `scale(${hudScale})`,
-                        transformOrigin: 'bottom center',
-                      }
-                    : undefined
+          {/* Ventana persistente y arrastrable de Modo Edición: conserva posición, estado y pestaña al abrir tienda o comprar */}
+          {phase === 'playing' && (editMode || placementDraft !== null) && (
+            <EditModePanel
+              snapshot={snapshot}
+              hudScale={hudScale}
+              editMode={editMode}
+              placementDraft={placementDraft}
+              placementValidation={placementValidation}
+              placementView={placementView}
+              position={editPanelPos}
+              minimized={editPanelMinimized}
+              activeTab={editPanelTab}
+              onChangePosition={setEditPanelPos}
+              onToggleMinimized={() => setEditPanelMinimized((m) => !m)}
+              onChangeTab={setEditPanelTab}
+              onUpgradeObject={handleUpgradeMovableObject}
+              onStoreObject={handleStoreMovableObject}
+              onStoreAllObjects={() => {
+                const sim = simRef.current;
+                if (sim) {
+                  sim.storeAllPlacedObjectsToWarehouse();
+                  persistNow();
+                  setSnapshot(sim.getSnapshot());
                 }
-              >
-                <div
-                  className={`pointer-events-auto flex max-w-3xl flex-wrap items-center justify-center gap-1 rounded-lg border px-2 py-0.5 text-[#fff9ef] shadow-xl ${
-                    isPlacementInvalid
-                      ? 'border-[#ef4444] bg-[#4e1814]'
-                      : 'border-[#f4ba54] bg-[#4e210e]'
-                  }`}
-                >
-                  <div className="flex flex-col pr-1">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold text-[#ffd54f]">
-                      <Move className="h-3.5 w-3.5 shrink-0" />
-                      <span>{text.placement.title}:</span>
-                      <span className="text-[#fff9ef]">
-                        {getMovableObjectName(draftId, lang)}
-                      </span>
-                      <span className="font-mono-tabular rounded-md border border-[#16be7e]/50 bg-[#064e3b] px-1.5 py-0.5 text-[10px] font-extrabold text-[#6ee7b7]">
-                        {text.placement.autoSavedBadge}
-                      </span>
-                      <span className="font-mono-tabular rounded-md border border-[#fde047]/60 bg-[#78350f] px-1.5 py-0.5 text-[10.5px] font-extrabold text-[#fef08a]">
-                        {lang === 'es'
-                          ? `Nivel ${itemLv} / ${MAX_MOVABLE_ITEM_LEVEL}`
-                          : `Level ${itemLv} / ${MAX_MOVABLE_ITEM_LEVEL}`}
-                      </span>
-                      <span className="font-mono-tabular rounded-md bg-[#064e3b] px-1.5 py-0.5 text-[10px] font-extrabold text-[#6ee7b7]">
-                        {`+${bonusTotalPts} ${lang === 'en' ? statInfo.shortStatEn : statInfo.shortStatEs}`}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-[#fde68a]">
-                      <span className="font-semibold">
-                        {lang === 'es'
-                          ? `Mejorar hasta Nivel ${MAX_MOVABLE_ITEM_LEVEL}: ${statInfo.perLevelEs} por nivel (exclusivo de ${cityLabel})`
-                          : `Upgrade up to Level ${MAX_MOVABLE_ITEM_LEVEL}: ${statInfo.perLevelEn} per level (exclusive to ${cityLabel})`}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10.5px] text-[#f6d9b3]">
-                      {isPlacementInvalid ? (
-                        <span className="font-bold text-[#fca5a5]">
-                          {placementValidation === 'blocks_path'
-                            ? text.placement.blocksPathWarning
-                            : placementValidation === 'out_of_bounds'
-                              ? (lang === 'es'
-                                  ? 'Zona inválida o solo interior (Interior / Terraza / Banqueta)'
-                                  : 'Invalid zone or indoor-only item (Indoor / Terrace / Sidewalk)')
-                              : text.placement.invalidSpaceWarning}
-                        </span>
-                      ) : (
-                        <span className="font-semibold text-[#a7f3d0]">
-                          {lang === 'es' ? '✓ Posición válida · Rota o Confirma' : '✓ Valid position · Rotate or Confirm'}
-                        </span>
-                      )}
-                      <span className="inline-flex items-center gap-1">
-                        <span className="inline-block h-2 w-2 rounded-xs bg-[#22c55e]" />
-                        {text.placement.freeLegend}
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <span className="inline-block h-2 w-2 rounded-xs bg-[#ef4444]" />
-                        {text.placement.occupiedLegend}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-center gap-1.5">
-                    {/* Botón Mejorar Nivel (Nivel 1 a 25 con costo escalado y bono en ciudad actual) */}
-                    <button
-                      type="button"
-                      onClick={() => handleUpgradeMovableObject(draftId)}
-                      disabled={nextCost === null || !canAffordUpgrade}
-                      title={
-                        lang === 'es'
-                          ? `${statInfo.perLevelEs} en ${cityLabel} (máx. Nivel ${MAX_MOVABLE_ITEM_LEVEL})`
-                          : `${statInfo.perLevelEn} in ${cityLabel} (max Level ${MAX_MOVABLE_ITEM_LEVEL})`
-                      }
-                      className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-extrabold shadow-xs transition-colors ${
-                        nextCost === null
-                          ? 'cursor-default border border-[#fde047]/50 bg-[#78350f]/80 text-[#fef08a]'
-                          : canAffordUpgrade
-                            ? 'cursor-pointer bg-gradient-to-b from-[#f59e0b] to-[#d97706] text-[#2b1105] hover:from-[#fbbf24] hover:to-[#b45309]'
-                            : 'cursor-not-allowed border border-[#f4ba54]/30 bg-black/30 text-[#f6d9b3]/55'
-                      }`}
-                    >
-                      <ArrowUpCircle className="h-3.5 w-3.5 shrink-0" />
-                      <span className="font-mono-tabular">
-                        {nextCost === null
-                          ? lang === 'es'
-                            ? `Niv. Máx ${MAX_MOVABLE_ITEM_LEVEL}`
-                            : `Max Lv. ${MAX_MOVABLE_ITEM_LEVEL}`
-                          : lang === 'es'
-                            ? `Mejorar Nv.${itemLv + 1} · $${nextCost.toLocaleString()}`
-                            : `Upgrade Lv.${itemLv + 1} · $${nextCost.toLocaleString()}`}
-                      </span>
-                    </button>
-
-                    {/* Botón Almacenar por tarifa fija de $49 (conservando nivel) */}
-                    <button
-                      type="button"
-                      onClick={() => handleStoreMovableObject(draftId)}
-                      disabled={!canAffordStore}
-                      title={
-                        canAffordStore
-                          ? lang === 'es'
-                            ? `Guardar en inventario (conserva Nivel ${itemLv})`
-                            : `Store in inventory (preserves Level ${itemLv})`
-                          : lang === 'es'
-                            ? `Fondos insuficientes: necesitas $${STORE_ITEM_FEE_USD} para almacenar`
-                            : `Insufficient funds: need $${STORE_ITEM_FEE_USD} to store`
-                      }
-                      className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-extrabold shadow-xs transition-colors ${
-                        canAffordStore
-                          ? 'cursor-pointer border-[#f59e0b]/70 bg-[#78350f] text-[#fef3c7] hover:bg-[#92400e]'
-                          : 'cursor-not-allowed border-[#ef4444]/45 bg-[#451a14]/70 text-[#fca5a5]/75'
-                      }`}
-                    >
-                      <Archive className="h-3.5 w-3.5 shrink-0" />
-                      <span className="font-mono-tabular">
-                        {STORE_ITEM_FEE_USD > 0
-                          ? canAffordStore
-                            ? lang === 'es'
-                              ? `Almacenar · $${STORE_ITEM_FEE_USD}`
-                              : `Store · $${STORE_ITEM_FEE_USD}`
-                            : lang === 'es'
-                              ? `Almacenar · $${STORE_ITEM_FEE_USD} (Sin saldo)`
-                              : `Store · $${STORE_ITEM_FEE_USD} (Low funds)`
-                          : lang === 'es'
-                            ? 'Almacenar'
-                            : 'Store'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleCyclePlacementView}
-                      title={text.placement.switchViewTitle}
-                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#38bdf8]/55 bg-[#0e4f68] px-2 py-1.5 text-xs font-bold text-[#e0f2fe] transition-colors hover:bg-[#156d89]"
-                    >
-                      <Eye className="h-3.5 w-3.5 text-[#4ae2cd]" />
-                      <span>
-                        {placementView === 'top'
-                          ? text.placement.viewTopLabel
-                          : placementView === 'iso'
-                            ? text.placement.viewIsoLabel
-                            : text.placement.viewSideLabel}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleRotatePlacement}
-                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/55 bg-[#703318] px-2 py-1.5 text-xs font-bold text-[#fff9ef] transition-colors hover:bg-[#843d1d]"
-                    >
-                      <RotateCw className="h-3.5 w-3.5" />
-                      <span>{text.placement.rotateBtn}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleConfirmPlacement}
-                      disabled={isPlacementInvalid}
-                      className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-extrabold shadow-xs transition-colors ${
-                        isPlacementInvalid
-                          ? 'cursor-not-allowed border border-[#ef4444]/60 bg-[#7f1d1d]/80 text-[#fecaca]'
-                          : 'cursor-pointer bg-gradient-to-b from-[#16be7e] to-[#047857] text-white hover:from-[#1ad18c] hover:to-[#058c65]'
-                      }`}
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      <span>{text.placement.confirmBtn}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleCancelPlacement}
-                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/45 bg-[#fffcf5]/15 px-2 py-1.5 text-xs font-bold text-[#fff9ef] transition-colors hover:bg-[#fffcf5]/25"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      <span>{text.placement.cancelBtn}</span>
-                    </button>
-
-                    {editMode && (
-                      <button
-                        type="button"
-                        onClick={handleExitEditMode}
-                        className="cursor-pointer rounded-lg border border-[#2dd4bf]/60 bg-[#0f766e] px-2.5 py-1.5 text-xs font-extrabold text-white transition-colors hover:bg-[#115e59]"
-                      >
-                        {text.placement.doneBtn}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* Barra compacta de Modo Edición en espera de seleccionar/arrastrar cualquier objeto */}
-          {phase === 'playing' && editMode && !placementDraft && (
-            <div
-              className="pointer-events-none fixed inset-x-0 bottom-20 z-20 flex justify-center px-2"
-              style={
-                hudScale !== 1
-                  ? {
-                      bottom: `${Math.round(80 * hudScale)}px`,
-                      width: `${(100 / hudScale).toFixed(4)}%`,
-                      left: `${((1 - 1 / hudScale) * 50).toFixed(4)}%`,
-                      right: 'auto',
-                      transform: `scale(${hudScale})`,
-                      transformOrigin: 'bottom center',
-                    }
-                  : undefined
-              }
-            >
-              <div className="pointer-events-auto flex max-w-3xl flex-col gap-1 rounded-xl border-2 border-[#2dd4bf] bg-[#134e4a] px-2.5 py-1.5 text-[#f0fdfa] shadow-2xl">
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <div className="flex flex-col">
-                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#5eead4]">
-                      <Move className="h-3.5 w-3.5 shrink-0" />
-                      <span>{text.placement.editModeIdleTitle}</span>
-                      <span className="font-mono-tabular rounded-md border border-[#16be7e]/50 bg-[#064e3b] px-1.5 py-0.5 text-[10px] font-extrabold text-[#6ee7b7]">
-                        {text.placement.autoSavedBadge}
-                      </span>
-                    </div>
-                    <p className="text-[10.5px] text-[#ccfbf1]">{text.placement.editModeIdleHint}</p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const sim = simRef.current;
-                      if (sim) {
-                        sim.storeAllPlacedObjectsToWarehouse();
-                        setSnapshot(sim.getSnapshot());
-                      }
-                    }}
-                    className="flex cursor-pointer items-center gap-1 rounded-xl border border-[#f59e0b]/60 bg-[#d97706] px-2.5 py-1.5 text-xs font-extrabold text-white transition-colors hover:bg-[#b45309] shadow-xs"
-                    title={lang === 'es' ? 'Guardar todos los objetos colocados en el Almacén' : 'Save all placed objects to Warehouse'}
-                  >
-                    <Archive className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{lang === 'es' ? 'Guardar todo en el almacén' : 'Save all to Warehouse'}</span>
-                  </button>
-
-                  {/* Presets rápidos de distribución (Diseño 1, 2, 3) */}
-                  <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#5eead4]/35 bg-[#0f3f3c] px-2 py-1">
-                    <span className="text-[10px] font-extrabold text-[#99f6e4]">
-                      {text.placement.presetLabel}
-                    </span>
-                    {LAYOUT_PRESET_SLOTS.map((slotId) => {
-                      const isActive = snapshot.activeLayoutPreset === slotId;
-                      const isSaved = Boolean(snapshot.layoutPresets[slotId]);
-                      return (
-                        <div
-                          key={slotId}
-                          className={`inline-flex items-center overflow-hidden rounded-lg border text-[10.5px] font-bold ${
-                            isActive
-                              ? 'border-[#fde047] bg-[#0d9488] text-white'
-                              : 'border-[#5eead4]/40 bg-[#115e59] text-[#ccfbf1]'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleApplyLayoutPreset(slotId)}
-                            title={text.placement.applyPresetTitle.replace('{n}', String(slotId))}
-                            className="flex cursor-pointer items-center gap-1 px-2 py-0.5 transition-colors hover:bg-white/10"
-                          >
-                            <span>{text.placement.presetSlot.replace('{n}', String(slotId))}</span>
-                            {isSaved && (
-                              <span className="h-1.5 w-1.5 rounded-full bg-[#fde047]" />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleSaveLayoutPreset(slotId)}
-                            title={text.placement.savePresetTitle.replace('{n}', String(slotId))}
-                            className="flex cursor-pointer items-center gap-0.5 border-l border-[#5eead4]/35 bg-[#042f2e]/70 px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#fde047] transition-colors hover:bg-[#042f2e]"
-                          >
-                            <Bookmark className="h-2.5 w-2.5" />
-                            <span>{text.placement.saveShort}</span>
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={handleCyclePlacementView}
-                      title={text.placement.switchViewTitle}
-                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#5eead4]/50 bg-[#0e4f68] px-2.5 py-1.5 text-xs font-bold text-[#e0f2fe] transition-colors hover:bg-[#156d89]"
-                    >
-                      <Eye className="h-3.5 w-3.5 text-[#4ae2cd]" />
-                      <span>
-                        {text.placement.viewBtnPrefix}:{' '}
-                        {placementView === 'top'
-                          ? text.placement.viewTopLabel
-                          : placementView === 'iso'
-                            ? text.placement.viewIsoLabel
-                            : text.placement.viewSideLabel}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleExitEditMode}
-                      className="flex cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:from-[#1ad18c] hover:to-[#058c65]"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      <span>{text.placement.doneBtn}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Tira compacta de Inventario del Almacén (todos los objetos guardados agrupados por tipo y nivel) */}
-                {(() => {
-                  const storedGroups = buildStoredObjectGroups(snapshot);
-                  const totalStored = storedGroups.reduce(
-                    (acc, g) => acc + g.instanceIds.length,
-                    0,
-                  );
-                  if (storedGroups.length === 0) return null;
-                  return (
-                    <div className="flex items-center gap-1.5 overflow-x-auto rounded-xl border border-[#5eead4]/30 bg-[#042f2e]/75 px-2.5 py-1">
-                      <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-extrabold text-[#fde047]">
-                        <Archive className="h-3 w-3" />
-                        <span>
-                          {lang === 'es'
-                            ? `Almacén (${totalStored}):`
-                            : `Warehouse (${totalStored}):`}
-                        </span>
-                      </span>
-                      {storedGroups.map((group) => (
-                        <button
-                          key={group.key}
-                          type="button"
-                          onClick={() =>
-                            handlePlaceStoredMovableObject(group.instanceIds[0])
-                          }
-                          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#2dd4bf]/50 bg-[#115e59] px-2 py-0.5 text-[10px] font-bold text-[#ecfdf5] transition-colors hover:bg-[#0d9488]"
-                        >
-                          <span>{getMovableObjectName(group.baseId, lang)}</span>
-                          <span className="font-mono-tabular rounded bg-black/30 px-1 text-[9.5px] font-extrabold text-[#fde047]">
-                            Nv.{group.level}
-                          </span>
-                          <span className="font-mono-tabular rounded bg-[#d97706] px-1 text-[9px] font-extrabold text-white">
-                            x{group.instanceIds.length}
-                          </span>
-                          <span className="text-[#6ee7b7]">
-                            {lang === 'es' ? '+ Colocar' : '+ Place'}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  );
-                })()}
-              </div>
-            </div>
+              }}
+              onPlaceStoredObject={handlePlaceStoredMovableObject}
+              onCycleView={handleCyclePlacementView}
+              onRotatePlacement={handleRotatePlacement}
+              onConfirmPlacement={handleConfirmPlacement}
+              onCancelPlacement={handleCancelPlacement}
+              onExitEditMode={handleExitEditMode}
+              onApplyPreset={handleApplyLayoutPreset}
+              onSavePreset={handleSaveLayoutPreset}
+              onOpenShop={() => openShopOnTab('seating')}
+            />
           )}
 
           {/* Popup flotante individual al tocar cualquier objeto 3D colocado (fuera de Modo Edición) */}
@@ -4447,7 +4644,9 @@ function AppContent() {
               onApplyLayoutPreset={handleApplyLayoutPreset}
               onOpenMoveMode={() => {
                 setDesignOpen(false);
-                handleToggleEditMode();
+                if (!editModeRef.current) {
+                  handleToggleEditMode();
+                }
               }}
               onClose={() => setDesignOpen(false)}
             />
@@ -4654,7 +4853,13 @@ function AppContent() {
 
             return (
               <div
-                className="fixed inset-0 z-45 flex items-center justify-center bg-[#241108]/68 p-2 pt-11 backdrop-blur-[1.5px] sm:p-3 sm:pt-12"
+                className="fixed inset-0 z-45 flex items-center justify-center bg-[#241108]/68 p-2 backdrop-blur-[1.5px] sm:p-3"
+                style={{
+                  paddingTop: 'calc(2.75rem + var(--sat))',
+                  paddingBottom: 'max(0.75rem, var(--sab))',
+                  paddingLeft: 'max(0.5rem, var(--sal))',
+                  paddingRight: 'max(0.5rem, var(--sar))',
+                }}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="end-of-day-summary-title"
@@ -4837,11 +5042,49 @@ function AppContent() {
                     </div>
                   )}
 
-                  <div className="mt-3 shrink-0 pt-1">
+                  <div className="mt-3 flex shrink-0 flex-col gap-2 pt-1">
+                    {adFeedbackMsg && (
+                      <div className="flex items-center justify-center gap-1.5 rounded-lg border border-[#d97706]/45 bg-[#fef3c7] px-2.5 py-1.5 text-center text-[11px] font-bold text-[#78350f]">
+                        <Zap className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
+                        <span>{adFeedbackMsg}</span>
+                      </div>
+                    )}
+                    {(() => {
+                      const eodBonusAmount =
+                        netProfit > 0
+                          ? Math.round(netProfit * 100) / 100
+                          : Math.round(Math.max(0, totalIncome * 0.5) * 100) / 100;
+                      const alreadyDoubled = eodDoubledDay === activeEndOfDaySummary.dayNumber;
+                      if (eodBonusAmount <= 0) return null;
+                      return alreadyDoubled ? (
+                        <div className="flex items-center justify-center gap-1.5 rounded-xl border border-[#10b981]/50 bg-[#ecfdf5] px-3 py-2 text-xs font-extrabold text-[#047857]">
+                          <Check className="h-4 w-4 shrink-0" />
+                          <span>
+                            {lang === 'es'
+                              ? '¡Ganancia del día duplicada!'
+                              : "Today's profit doubled!"}
+                          </span>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isAdActive}
+                          onClick={() => handleOpenAd('end_of_day_double')}
+                          className="flex min-h-[40px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#f59e0b]/70 bg-gradient-to-b from-[#fbbf24] to-[#d97706] px-3 py-2 text-center text-xs font-extrabold text-[#3d1704] shadow-sm transition-colors hover:from-[#fcd34d] hover:to-[#e58a08] disabled:opacity-60 sm:text-sm"
+                        >
+                          <Clapperboard className="h-4 w-4 shrink-0" />
+                          <span>
+                            {lang === 'es'
+                              ? `Duplicar ganancia ×2 (+$${eodBonusAmount.toFixed(2)}) · Anuncio`
+                              : `Double Today's Profit 2× (+$${eodBonusAmount.toFixed(2)}) · Ad`}
+                          </span>
+                        </button>
+                      );
+                    })()}
                     <button
                       type="button"
                       autoFocus
-                      onClick={() => setActiveEndOfDaySummary(null)}
+                      onClick={handleDismissEndOfDaySummary}
                       className="flex min-h-[40px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#16be7e] to-[#047857] py-2.5 text-center text-sm font-extrabold text-white shadow-md transition-colors hover:from-[#1ad18c] hover:to-[#058c65]"
                     >
                       <Check className="h-4 w-4 shrink-0" />
