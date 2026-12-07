@@ -6,7 +6,8 @@
  */
 
 import React from 'react';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
+import { soundEngine } from '../audio/soundEngine';
 import {
   CloudRain,
   Coins,
@@ -74,6 +75,7 @@ export const WorldTravelOverlay: React.FC<WorldTravelOverlayProps> = ({
   onContinue,
 }) => {
   const { lang, text } = useLanguage();
+  const prefersReducedMotion = useReducedMotion();
   const t = text.travel;
   const fromCity = getWorldCityByCode(travel.fromCountryCode);
   const toCity = getWorldCityByCode(travel.toCountryCode);
@@ -86,16 +88,21 @@ export const WorldTravelOverlay: React.FC<WorldTravelOverlayProps> = ({
   const specialty = lang === 'en' ? toCity.specialtyEn : toCity.specialtyEs;
   const unlockedList = lang === 'en' ? travel.unlockedNamesEn : travel.unlockedNames;
 
+  const handleContinue = () => {
+    soundEngine.playUiTap();
+    onContinue();
+  };
+
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-[#241108]/75 p-2 pt-11 sm:p-3 sm:pt-12"
-      onClick={onContinue}
+      onClick={handleContinue}
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.9, y: 16 }}
+        initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.92, y: 14 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.94, y: 10 }}
-        transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
+        exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 8 }}
+        transition={{ duration: prefersReducedMotion ? 0.12 : 0.3, ease: [0.16, 1, 0.3, 1] }}
         className="flex max-h-[78dvh] w-full max-w-[92vw] flex-col overflow-hidden rounded-2xl border border-[#c87d2e]/55 bg-[#fffcf5] text-[#361c10] shadow-xl sm:max-w-[560px]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -118,7 +125,7 @@ export const WorldTravelOverlay: React.FC<WorldTravelOverlayProps> = ({
 
           <button
             type="button"
-            onClick={onContinue}
+            onClick={handleContinue}
             className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-2 py-1 text-[11px] font-bold text-[#fff9ef] transition-colors hover:bg-[#fffaf0]/25"
             aria-label={text.common.close}
           >
@@ -262,7 +269,7 @@ export const WorldTravelOverlay: React.FC<WorldTravelOverlayProps> = ({
         <div className="flex shrink-0 items-center justify-end border-t border-[#e5c290] bg-[#fff4de] px-3.5 py-2">
           <button
             type="button"
-            onClick={onContinue}
+            onClick={handleContinue}
             className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#16be7e] to-[#047857] px-4 py-1.5 text-xs font-bold text-white shadow-sm transition-colors hover:from-[#1ad18c] hover:to-[#058c65] sm:w-auto"
           >
             <MapPin className="h-3.5 w-3.5" />

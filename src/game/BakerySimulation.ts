@@ -141,6 +141,7 @@ import {
 import { BAKERY_CAST } from '../data/bakeryCast';
 import {
   buildCityChallengeForWorld,
+  getCityMarketProfile,
   getUnlockedCitiesForLevel,
   STARTING_COUNTRY_CODE,
   WORLD_CITIES,
@@ -199,6 +200,8 @@ export class BakerySimulation {
   // --- Metadatos y progresión ---
   bakeryName = 'Miga Mia';
   currentCountryCode: string = STARTING_COUNTRY_CODE;
+  /** Incrementa en cada cambio de ciudad/mapa o carga de partida para limpiar y reencuadrar la escena 3D */
+  cityTransitionNonce = 0;
   visitedCountries: string[] = [STARTING_COUNTRY_CODE];
   conqueredCountries: string[] = [];
   seenUnlockedCountries: string[] = [STARTING_COUNTRY_CODE];
@@ -3844,21 +3847,51 @@ export class BakerySimulation {
       const hasProg = this.hasSavedBranchProgress(entry);
       if (!hasProg) continue;
       const lv = Math.max(1, Math.floor(entry.level ?? 1));
+      const xp = Math.max(0, Math.floor(entry.xp ?? 0));
       const money = Math.max(0, Math.round((entry.money ?? 0) * 100) / 100);
       const mastered = Boolean(entry.cityMastered || (lv >= MAX_CITY_LEVEL && conqueredSet.has(code)));
+      const staffCount = Array.isArray(entry.hiredStaff)
+        ? entry.hiredStaff.length
+        : 0;
+      const zonesCount =
+        (Array.isArray(entry.unlockedFloorZones) ? entry.unlockedFloorZones.length : 0) +
+        (entry.patioLeftUnlocked ? 1 : 0) +
+        (entry.patioRightUnlocked ? 1 : 0) +
+        (entry.parkingUnlocked ? 1 : 0);
+      const placedCount =
+        entry.placedObjects && typeof entry.placedObjects === 'object'
+          ? Object.keys(entry.placedObjects).length
+          : 0;
+      const expansionLevel = Math.max(0, Math.floor(entry.expansionLevel ?? 0));
       summary[code] = {
         level: lv,
+        xp,
         money,
         mastered,
         hasSavedProgress: true,
+        staffCount,
+        zonesCount,
+        placedCount,
+        expansionLevel,
       };
     }
     const activeCode = this.currentCountryCode.toLowerCase();
+    const activeStaffCount = this.hiredStaff.length;
+    const activeZonesCount =
+      this.unlockedFloorZones.size +
+      (this.patioLeftUnlocked ? 1 : 0) +
+      (this.patioRightUnlocked ? 1 : 0) +
+      (this.parkingUnlocked ? 1 : 0);
     summary[activeCode] = {
       level: Math.max(1, Math.floor(this.level)),
+      xp: Math.max(0, Math.floor(this.xp)),
       money: Math.max(0, Math.round(this.money * 100) / 100),
       mastered: Boolean(this.cityMastered || (this.level >= MAX_CITY_LEVEL && conqueredSet.has(activeCode))),
       hasSavedProgress: true,
+      staffCount: activeStaffCount,
+      zonesCount: activeZonesCount,
+      placedCount: this.placedObjects.size,
+      expansionLevel: Math.max(0, Math.floor(this.expansionLevel)),
     };
     return summary;
   }
@@ -4026,6 +4059,7 @@ export class BakerySimulation {
       this.products[recId].researched = true;
     }
     this.saveCurrentCityState();
+    this.cityTransitionNonce++;
 
     if (restoredExisting) {
       this.setNotice(
@@ -4068,6 +4102,7 @@ export class BakerySimulation {
     // 3. Cargar progreso guardado si ya existía, o iniciar nueva sucursal limpia solo si es nueva
     const restoredExisting = this.loadCurrentCityState();
     this.saveCurrentCityState();
+    this.cityTransitionNonce++;
 
     const bonusPct = this.getPrestigeBonusPct();
     if (restoredExisting) {
@@ -5036,6 +5071,9 @@ export class BakerySimulation {
       personalityReviewReason = 'coffee_lover';
     }
 
+    const cityMarket = getCityMarketProfile(this.currentCountryCode);
+    const cityTipPct = Math.round((cityMarket.tipMult - 1) * 100);
+
     const baseTipPct = Math.max(
       0,
       prestigePct +
@@ -5048,7 +5086,8 @@ export class BakerySimulation {
         promoterTipPct +
         cleanlinessTipPct +
         festiveTipPct +
-        personalityTipPct,
+        personalityTipPct +
+        cityTipPct,
     );
     const streakMult = getServiceStreakTipMultiplier(this.serviceStreak);
     const effectiveTipPct = Math.round(
@@ -5266,8 +5305,10 @@ export class BakerySimulation {
           : timeOfDay === 'night'
             ? 0.45
             : 0.25;
+    const cityTrafficMult = getCityMarketProfile(this.currentCountryCode).trafficMult;
     const trafficMult =
       baseTimeTraffic *
+      cityTrafficMult *
       (1 + this.getPlacedItemStatBonusPct('traffic') / 100) *
       weatherTrafficMult *
       rushTrafficMult *
@@ -5545,11 +5586,12 @@ export class BakerySimulation {
 
   private spawnCustomer(): void {
     const cast = BAKERY_CAST[Math.floor(Math.random() * BAKERY_CAST.length)];
+    const cityMarket = getCityMarketProfile(this.currentCountryCode);
     const orderableProds = this.getOrderableProductIds();
     let desired: ProductId =
       orderableProds[Math.floor(Math.random() * orderableProds.length)] ?? 'baguette';
 
-    // Personalidad y antojos vivos para dar variedad y sabor al salón
+    // Personalidad, antojos locales y preferencias sutiles por ciudad
     const sweetCandidates = orderableProds.filter(
       (pid) =>
         pid === 'croissant' ||
@@ -5562,21 +5604,45 @@ export class BakerySimulation {
     const drinkCandidates = orderableProds.filter((pid) =>
       Boolean(PRODUCTS_CATALOG[pid]?.isBeverage),
     );
+    const artisanCandidates = orderableProds.filter(
+      (pid) =>
+        !PRODUCTS_CATALOG[pid]?.isBeverage &&
+        !sweetCandidates.includes(pid),
+    );
+    const localSignatureId = getCountryRecipeId(this.currentCountryCode);
+    const hasLocalSignature = orderableProds.includes(localSignatureId);
+
+    // Matiz de demanda local antes de tirar personalidad especial
+    if (hasLocalSignature && Math.random() < Math.min(0.32, 0.14 * cityMarket.signatureBias)) {
+      desired = localSignatureId;
+    } else if (
+      cityMarket.artisanBias > 1.12 &&
+      artisanCandidates.length > 0 &&
+      Math.random() < 0.28 * (cityMarket.artisanBias - 0.8)
+    ) {
+      desired = artisanCandidates[Math.floor(Math.random() * artisanCandidates.length)];
+    }
+
+    const birthdayThreshold = 0.095;
+    const sweetThreshold = birthdayThreshold + Math.min(0.24, 0.16 * cityMarket.sweetBias);
+    const coffeeThreshold = sweetThreshold + Math.min(0.22, 0.12 * cityMarket.coffeeBias);
+    const foodieThreshold = Math.min(0.76, coffeeThreshold + 0.12 * Math.max(1, cityMarket.tipMult));
+
     const roll = Math.random();
     let personality: CustomerPersonality | null = null;
-    if (roll < 0.1) {
+    if (roll < birthdayThreshold) {
       personality = 'birthday';
       const partyTreat =
         sweetCandidates.find((p) => p === 'tarta' || p === 'brioche') ??
         sweetCandidates[Math.floor(Math.random() * sweetCandidates.length)];
       if (partyTreat) desired = partyTreat;
-    } else if (roll < 0.26 && sweetCandidates.length > 0) {
+    } else if (roll < sweetThreshold && sweetCandidates.length > 0) {
       personality = 'sweet_craving';
       desired = sweetCandidates[Math.floor(Math.random() * sweetCandidates.length)];
-    } else if (roll < 0.38 && drinkCandidates.length > 0) {
+    } else if (roll < coffeeThreshold && drinkCandidates.length > 0) {
       personality = 'coffee_lover';
       desired = drinkCandidates[Math.floor(Math.random() * drinkCandidates.length)];
-    } else if (roll < 0.5) {
+    } else if (roll < foodieThreshold) {
       personality = 'generous_foodie';
     }
 
@@ -5591,13 +5657,16 @@ export class BakerySimulation {
     const cafePatienceBonusSec =
       (this.upgrades.cafeSeating ?? 0) * 1.4 +
       this.unlockedFloorZones.size * 1.5 +
-      this.expansionLevel * 1.2;
+      this.expansionLevel * 1.2 +
+      cityMarket.patienceBonusSec;
     const vipBoostChance =
       (this.unlockedFloorZones.has('vip_tables_zone') ? 0.22 : 0) +
       (this.activeBoosts.vipMagnet > 0 ? 0.25 : 0);
     const promotedVip = vipBoostChance > 0 && Math.random() < vipBoostChance;
     const resolvedTier: CustomerTier =
       cast.tier === 'critic' || promotedVip ? 'critic' : (cast.tier ?? 'regular');
+    const cityCoatPick =
+      cityMarket.pedestrianCoats[Math.floor(Math.random() * cityMarket.pedestrianCoats.length)];
 
     this.customers.push({
       id: `cust_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -5606,7 +5675,7 @@ export class BakerySimulation {
       targetX: 0,
       targetZ: 0,
       rotY: 0,
-      speed: 1.2 + Math.random() * 0.3,
+      speed: (1.2 + Math.random() * 0.3) * Math.min(1.12, Math.max(0.94, cityMarket.streetPace)),
       state: 'entering',
       mood: 'neutral',
       tier: resolvedTier,
@@ -5620,7 +5689,7 @@ export class BakerySimulation {
       actionTimer: 0,
       actionDuration: 1.5,
       seatIndex: -1,
-      coatColor: personality === 'birthday' ? 0xf59e0b : 0x3b82f6,
+      coatColor: personality === 'birthday' ? 0xf59e0b : cityCoatPick,
       hairColor: 0x27272a,
       walkPhase: 0,
       castNameEs: cast.nameEs,
@@ -6993,6 +7062,7 @@ export class BakerySimulation {
     if (typeof data.currentCountryCode === 'string' && data.currentCountryCode) {
       this.currentCountryCode = data.currentCountryCode.toLowerCase();
     }
+    this.cityTransitionNonce++;
     if (Array.isArray(data.visitedCountries) && data.visitedCountries.length > 0) {
       this.visitedCountries = Array.from(
         new Set([

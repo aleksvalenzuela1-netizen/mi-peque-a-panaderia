@@ -20,6 +20,7 @@ import {
   Snowflake,
   Sparkles,
   Sun,
+  Trophy,
   Users,
   X,
 } from 'lucide-react';
@@ -29,6 +30,8 @@ import {
   TOTAL_BAKERY_CAST,
 } from '../data/bakeryCast';
 import {
+  getCityEnvironmentProfile,
+  getCityMarketProfile,
   getNextLockedCityForLevel,
   getWorldCityByCode,
   isCityUnlockedAtLevel,
@@ -159,10 +162,23 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
     () => getWorldCityByCode(selectedCode),
     [selectedCode],
   );
+  const selectedCityEnv = useMemo(
+    () => getCityEnvironmentProfile(selectedCity.code),
+    [selectedCity.code],
+  );
+  const selectedCityMarket = useMemo(
+    () => getCityMarketProfile(selectedCity.code),
+    [selectedCity.code],
+  );
+  const conqueredSet = useMemo(
+    () => new Set(snapshot.conqueredCountries.map((code) => code.toLowerCase())),
+    [snapshot.conqueredCountries],
+  );
   const selectedCityUnlocked =
     unlockedSet.has(selectedCity.code) ||
     isCityUnlockedAtLevel(selectedCity.code, effectiveWorldLevel);
   const selectedCityActive = selectedCity.code === snapshot.currentCountryCode;
+  const selectedCityConquered = conqueredSet.has(selectedCity.code.toLowerCase());
   const selectedCityProgress = cityProgressSummary?.[selectedCity.code];
   const selectedLevelsRemaining = Math.max(
     0,
@@ -178,6 +194,10 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
     lang === 'en' ? selectedCity.countryEn : selectedCity.countryEs;
   const selectedClimate =
     lang === 'en' ? selectedCity.climateEn : selectedCity.climateEs;
+  const selectedArchitecture =
+    lang === 'en'
+      ? selectedCityEnv.architectureTagEn
+      : selectedCityEnv.architectureTagEs;
   const selectedSpecialty =
     lang === 'en' ? selectedCity.specialtyEn : selectedCity.specialtyEs;
   const selectedRecipe = getProductText(
@@ -295,6 +315,58 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
             {c.level} {snapshot.level}
           </span>
         </div>
+
+        {/* Franja de viaje rápido directo cuando ya hay varias ciudades desbloqueadas */}
+        {unlockedCities.length > 1 && (
+          <div className="flex shrink-0 items-center gap-1.5 border-b border-[#ead0a6] bg-[#fffaf0] px-3 py-1">
+            <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-extrabold uppercase tracking-wide text-[#0f766e]">
+              <Compass className="h-3 w-3 shrink-0" />
+              <span>{lang === 'en' ? 'Quick Travel' : 'Viaje rápido'}</span>
+            </span>
+            <div className="bakery-scroll flex items-center gap-1 overflow-x-auto">
+              {unlockedCities.map((city) => {
+                const isHere = city.code === snapshot.currentCountryCode;
+                const label = lang === 'en' ? city.cityEn : city.cityEs;
+                const branch = cityProgressSummary?.[city.code];
+                return (
+                  <button
+                    key={city.code}
+                    type="button"
+                    onClick={() => {
+                      if (!isHere) {
+                        onTravelToCity(city.code);
+                      } else {
+                        setSelectedCode(city.code);
+                      }
+                    }}
+                    className={`flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-bold transition-colors ${
+                      isHere
+                        ? 'cursor-default border-[#0d9488] bg-[#d8f8f1] text-[#0b5e58]'
+                        : 'cursor-pointer border-[#e0be8b] bg-white text-[#4a2010] hover:border-[#0d9488] hover:bg-[#ecfdf5]'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-2 w-2 shrink-0 rounded-full border border-black/15"
+                      style={{ backgroundColor: hexToCss(city.theme3D.roofMainHex) }}
+                    />
+                    <span>{label}</span>
+                    {branch?.hasSavedProgress && (
+                      <span className="font-mono-tabular text-[9.5px] opacity-80">
+                        {lang === 'en' ? `Lv.${branch.level}` : `Nv.${branch.level}`}
+                      </span>
+                    )}
+                    {isHere ? (
+                      <Check className="h-3 w-3 text-[#0d9488]" />
+                    ) : (
+                      <Plane className="h-2.5 w-2.5 text-[#059669]" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Cuerpo con scroll interno limpio: mapa SVG arriba + detalle ciudad/personajes */}
         <div className="bakery-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5 sm:p-3">
@@ -432,6 +504,7 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
                 unlockedSet.has(city.code) ||
                 isCityUnlockedAtLevel(city.code, effectiveWorldLevel);
               const isActive = city.code === snapshot.currentCountryCode;
+              const isConquered = conqueredSet.has(city.code.toLowerCase());
               const isSelected = city.code === selectedCity.code;
               const isNew = unseenSet.has(city.code);
               const savedBranch = cityProgressSummary?.[city.code];
@@ -448,15 +521,7 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
                   }}
                   className="group absolute flex -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center focus-visible:outline-none"
                 >
-                  <div className={`relative flex items-center justify-center ${isNew && !isActive ? 'bakery-map-node-bob' : ''}`}>
-                    {/* Anillo luminoso ligero solo por transform/opacity en ciudad actual */}
-                    {isActive && (
-                      <span
-                        aria-hidden="true"
-                        className="bakery-map-beacon pointer-events-none absolute inset-0 rounded-full border-2 border-[#fef08a] bg-[#34d399]/30"
-                      />
-                    )}
-
+                  <div className="relative flex items-center justify-center">
                     <span
                       className={`relative flex h-10 w-10 items-center justify-center rounded-full border-2 text-white shadow-[0_4px_12px_rgba(8,32,46,0.5)] transition-transform duration-150 sm:h-11 sm:w-11 ${
                         isSelected
@@ -477,6 +542,8 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
                     >
                       {isActive ? (
                         <Plane className="h-4 w-4 text-[#fef9c3]" />
+                      ) : isConquered ? (
+                        <Trophy className="h-4 w-4 text-[#fef08a]" />
                       ) : isUnlocked ? (
                         <Check className="h-4 w-4 stroke-[2.75]" />
                       ) : (
@@ -515,14 +582,17 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
                       savedBranch?.hasSavedProgress
                         ? 'bg-[#dcfce7] text-[#065f46]'
                         : isUnlocked
-                          ? 'bg-[#fffcf5]/90 text-[#0f766e]'
-                          : 'bg-[#082c3a]/85 text-[#fbbf24]'
+                          ? 'bg-[#fffcf5]/95 text-[#0f766e]'
+                          : 'bg-[#082c3a]/90 text-[#fbbf24]'
                     }`}
                   >
-                    {text.topBar.lvShort}
                     {savedBranch?.hasSavedProgress
-                      ? savedBranch.level
-                      : city.requiredLevel}
+                      ? `${text.topBar.lvShort}${savedBranch.level}`
+                      : isUnlocked
+                        ? lang === 'en'
+                          ? 'Open'
+                          : 'Abierta'
+                        : `${text.topBar.lvShort}${city.requiredLevel}`}
                   </span>
                 </button>
               );
@@ -543,17 +613,23 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
                     className={`text-[11px] font-bold ${
                       selectedCityActive
                         ? 'text-[#0d9488]'
-                        : selectedCityUnlocked
-                          ? 'text-[#047857]'
-                          : 'text-[#9a6338]'
+                        : selectedCityConquered
+                          ? 'text-[#b45309]'
+                          : selectedCityUnlocked
+                            ? 'text-[#047857]'
+                            : 'text-[#9a6338]'
                     }`}
                   >
                     ·{' '}
                     {selectedCityActive
                       ? t.statusActive
-                      : selectedCityUnlocked
-                        ? t.statusUnlocked
-                        : t.statusLocked}
+                      : selectedCityConquered
+                        ? lang === 'en'
+                          ? 'Conquered'
+                          : 'Conquistada'
+                        : selectedCityUnlocked
+                          ? t.statusUnlocked
+                          : t.statusLocked}
                   </span>
                 </div>
 
@@ -566,26 +642,79 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
                     <span>{selectedClimate}</span>
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span className="truncate">{selectedSpecialty}</span>
+                  <span className="truncate font-medium text-[#5a351c]">
+                    {selectedArchitecture}
+                  </span>
+                  <span aria-hidden="true" className="hidden sm:inline">·</span>
+                  <span className="hidden truncate sm:inline">{selectedSpecialty}</span>
                 </div>
+
+                {/* Ritmo y gusto local de la clientela en esta ciudad */}
+                <div className="mt-1 flex items-center gap-1 text-[10.5px] font-semibold text-[#7a4526]">
+                  <Sparkles className="h-3 w-3 shrink-0 text-[#d97706]" />
+                  <span className="truncate">
+                    {lang === 'en'
+                      ? selectedCityMarket.flavorSummaryEn
+                      : selectedCityMarket.flavorSummaryEs}
+                  </span>
+                </div>
+
+                {/* Progreso independiente guardado de esta sucursal */}
+                {selectedCityProgress?.hasSavedProgress ? (
+                  <div className="font-mono-tabular mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-bold text-[#065f46]">
+                    <span>
+                      {lang === 'en'
+                        ? `Branch Lv.${selectedCityProgress.level}`
+                        : `Sucursal Nv.${selectedCityProgress.level}`}
+                    </span>
+                    <span aria-hidden="true" className="opacity-45">·</span>
+                    <span>
+                      {selectedCityProgress.xp ?? 0} XP
+                    </span>
+                    <span aria-hidden="true" className="opacity-45">·</span>
+                    <span>
+                      ${Math.floor(selectedCityProgress.money).toLocaleString()}
+                    </span>
+                    <span aria-hidden="true" className="opacity-45">·</span>
+                    <span>
+                      {lang === 'en'
+                        ? `${selectedCityProgress.staffCount ?? 0} staff`
+                        : `${selectedCityProgress.staffCount ?? 0} empleados`}
+                    </span>
+                    <span aria-hidden="true" className="opacity-45">·</span>
+                    <span>
+                      {lang === 'en'
+                        ? `${selectedCityProgress.zonesCount ?? 0} zones`
+                        : `${selectedCityProgress.zonesCount ?? 0} zonas`}
+                    </span>
+                    <span aria-hidden="true" className="opacity-45">·</span>
+                    <span>
+                      {lang === 'en'
+                        ? `${selectedCityProgress.placedCount ?? 0} fixtures`
+                        : `${selectedCityProgress.placedCount ?? 0} muebles`}
+                    </span>
+                  </div>
+                ) : selectedCityUnlocked ? (
+                  <div className="mt-1 text-[10.5px] font-semibold text-[#0f766e]">
+                    {lang === 'en'
+                      ? 'Unlocked branch ready to open · Starts fresh with $250 without affecting your other cities.'
+                      : 'Sucursal desbloqueada lista para abrir · Arranca con $250 sin alterar tus otras ciudades.'}
+                  </div>
+                ) : null}
               </div>
 
               <div className="flex shrink-0 flex-col items-end gap-1">
                 <span className="font-mono-tabular text-[11px] font-extrabold text-[#6d28d9]">
-                  {selectedCityProgress?.hasSavedProgress
-                    ? lang === 'en'
-                      ? `Branch Lv.${selectedCityProgress.level} · $${Math.floor(selectedCityProgress.money).toLocaleString()}`
-                      : `Sucursal Nv.${selectedCityProgress.level} · $${Math.floor(selectedCityProgress.money).toLocaleString()}`
-                    : selectedCity.stepDelta === 0
-                      ? t.stepStart
-                      : t.stepDelta
-                          .replace('{lv}', String(selectedCity.requiredLevel))
-                          .replace('{delta}', String(selectedCity.stepDelta))}
+                  {selectedCity.stepDelta === 0
+                    ? t.stepStart
+                    : t.stepDelta
+                        .replace('{lv}', String(selectedCity.requiredLevel))
+                        .replace('{delta}', String(selectedCity.stepDelta))}
                 </span>
                 <div className="flex items-center gap-1">
                   {[
+                    selectedCity.theme3D.skyHex,
                     selectedCity.theme3D.plasterHex,
-                    selectedCity.theme3D.brickHex,
                     selectedCity.theme3D.roofMainHex,
                     selectedCity.theme3D.foliageHex,
                   ].map((hex, i) => (
@@ -667,7 +796,13 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
               ) : selectedCityUnlocked ? (
                 <>
                   <p className="min-w-0 flex-1 truncate text-[11px] text-[#6b4228]">
-                    {t.activeHint}
+                    {selectedCityProgress?.hasSavedProgress
+                      ? lang === 'en'
+                        ? `Resumes your Lv.${selectedCityProgress.level} branch. Current city is saved before departing.`
+                        : `Retoma tu sucursal Nv.${selectedCityProgress.level}. Tu ciudad actual se guarda antes de salir.`
+                      : lang === 'en'
+                        ? 'Saves your current city first and opens this branch cleanly.'
+                        : 'Guarda tu ciudad actual antes de viajar y abre esta sucursal limpia.'}
                   </p>
                   <button
                     type="button"
@@ -679,13 +814,18 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
                   </button>
                 </>
               ) : (
-                <div className="flex w-full items-center justify-between gap-2">
+                <div className="flex w-full flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-bold text-[#9a6338]">
                     {selectedLevelsRemaining === 1
                       ? t.lockedOne.replace('{lv}', String(selectedCity.requiredLevel))
                       : t.lockedNeed
                           .replace('{lv}', String(selectedCity.requiredLevel))
                           .replace('{rem}', String(selectedLevelsRemaining))}
+                    {selectedCity.requiredLevel > 6
+                      ? lang === 'en'
+                        ? ' · Or conquer Level 6 to relocate here.'
+                        : ' · O conquista Nivel 6 para mudarte aquí.'
+                      : ''}
                   </span>
                   <div className="h-2 w-24 shrink-0 overflow-hidden rounded-full bg-[#ecd9bc] sm:w-32">
                     <div

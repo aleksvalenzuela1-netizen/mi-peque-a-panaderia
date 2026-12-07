@@ -10,7 +10,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { BakerySimulation } from '../game/BakerySimulation';
-import { getWorldCityByCode, WeatherKind } from '../data/worldCities';
+import {
+  getCityEnvironmentProfile,
+  getCityMapInteriorBounds,
+  getCityMarketProfile,
+  getWorldCityByCode,
+  WeatherKind,
+} from '../data/worldCities';
 import {
   getBakerySkinConfig,
   PrincipalBakerId,
@@ -662,21 +668,17 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     };
     let fpLookDrag: { pointerId: number; lastX: number; lastY: number; moved: boolean } | null = null;
 
-    const getInteriorFpBounds = (expLevel: number) => {
-      const m = getBakeryExpansionMetrics(expLevel);
-      return {
-        minX: m.minX + 0.58,
-        maxX: m.maxX - 0.58,
-        minZ: m.minZ + 0.58,
-        // Límite físico invisible antes de puerta y ventanal frontal (z=4.5) para nunca salir a la calle
-        maxZ: m.maxZ - 0.72,
-      };
+    const getInteriorFpBounds = (expLevel: number, countryCode?: string) => {
+      return getCityMapInteriorBounds(
+        countryCode ?? simRef.current.currentCountryCode,
+        expLevel,
+      );
     };
 
     const findSafeInteriorFpSpawn = () => {
       const sim = simRef.current;
       const m = getBakeryExpansionMetrics(sim.expansionLevel);
-      const b = getInteriorFpBounds(sim.expansionLevel);
+      const b = getInteriorFpBounds(sim.expansionLevel, sim.currentCountryCode);
       // Celdas ocupadas solo por mobiliario fijo/colocado (se ignoran por completo los NPCs)
       const occupied = new Set<string>();
       for (const [id, tf] of sim.placedObjects.entries()) {
@@ -711,6 +713,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           return {
             x: THREE.MathUtils.clamp(gx, b.minX, b.maxX),
             z: THREE.MathUtils.clamp(gz, b.minZ, b.maxZ),
+            defaultYaw: b.defaultYaw,
           };
         }
       }
@@ -720,6 +723,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             return {
               x: THREE.MathUtils.clamp(gx, b.minX, b.maxX),
               z: THREE.MathUtils.clamp(gz, b.minZ, b.maxZ),
+              defaultYaw: b.defaultYaw,
             };
           }
         }
@@ -727,6 +731,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       return {
         x: THREE.MathUtils.clamp(0, b.minX, b.maxX),
         z: THREE.MathUtils.clamp(2.4, b.minZ, b.maxZ),
+        defaultYaw: b.defaultYaw,
       };
     };
 
@@ -1496,6 +1501,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     scene.add(weatherPoints);
     let activeWeather: WeatherKind = 'clear';
     let lastImmediateCountry = '';
+    let lastCityTransitionNonce = -1;
     let activeWeatherCount = WEATHER_COUNT;
 
     // Destello 3D dorado para QTE opcional "Horneo Perfecto" sobre el horno listo
@@ -2036,13 +2042,16 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           }
         }
         if (raycaster.ray.intersectPlane(_gridPlane, _planeHit)) {
-          const b = getInteriorFpBounds(simRef.current.expansionLevel);
-          // Solo aceptar caminatas hacia el interior real (nunca hacia la calle)
+          const b = getInteriorFpBounds(
+            simRef.current.expansionLevel,
+            simRef.current.currentCountryCode,
+          );
+          // Solo aceptar caminatas hacia el interior real (nunca hacia la calle ni a través de puertas)
           if (
-            _planeHit.x >= b.minX - 0.6 &&
-            _planeHit.x <= b.maxX + 0.6 &&
-            _planeHit.z >= b.minZ - 0.6 &&
-            _planeHit.z <= b.maxZ + 0.75
+            _planeHit.x >= b.minX - 0.5 &&
+            _planeHit.x <= b.maxX + 0.5 &&
+            _planeHit.z >= b.minZ - 0.5 &&
+            _planeHit.z <= b.maxZ + 0.55
           ) {
             fpWalkTarget = {
               x: THREE.MathUtils.clamp(_planeHit.x, b.minX, b.maxX),
@@ -2651,20 +2660,29 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         }
       }
 
-      // Peatones ambientales paseando suavemente por las aceras en la pantalla de portada (escalados por calidad)
+      // Peatones ambientales: aceras completas en portada y transeúntes lejanos (z >= 15) al jugar
       const showTitleWalkers = curPhase === 'title' || curPhase === 'naming';
+      const showFarStreetWalkers = curPhase === 'playing';
+      const maxFarStreetWalkers = maxTitlePedestrians <= 2 ? 1 : maxTitlePedestrians <= 4 ? 2 : 3;
+      const activeCityMarket = getCityMarketProfile(sim.currentCountryCode);
+      const farWalkerPace =
+        sim.speed === 0 ? 0 : Math.min(1.5, Math.max(0.5, sim.speed)) * activeCityMarket.streetPace;
       const nowSec = now * 0.001;
       for (let i = 0; i < titlePedestrians.length; i++) {
         const tp = titlePedestrians[i];
-        const visibleForQuality = showTitleWalkers && i < maxTitlePedestrians;
-        tp.rig.group.visible = visibleForQuality;
-        if (!visibleForQuality) continue;
+        const isFarSidewalk = i >= 4;
+        const visibleForPhase = showTitleWalkers
+          ? i < maxTitlePedestrians
+          : showFarStreetWalkers && isFarSidewalk && i < 4 + maxFarStreetWalkers;
+        tp.rig.group.visible = visibleForPhase;
+        if (!visibleForPhase) continue;
 
-        const isPaused = tp.pauseTimer > 0;
+        const walkerDt = showTitleWalkers ? rawDt : rawDt * farWalkerPace;
+        const isPaused = tp.pauseTimer > 0 || (!showTitleWalkers && farWalkerPace === 0);
         tp.rig.walkAmp = THREE.MathUtils.damp(tp.rig.walkAmp, isPaused ? 0 : 1, 9, rawDt);
 
-        if (isPaused) {
-          tp.pauseTimer -= rawDt;
+        if (tp.pauseTimer > 0) {
+          tp.pauseTimer -= walkerDt;
           tp.rig.group.rotation.y = dampAngle(tp.rig.group.rotation.y, Math.PI, 6.5, rawDt);
           // Mirar con curiosidad la vitrina iluminada mientras respira suavemente
           tp.rig.headGroup.rotation.y = THREE.MathUtils.damp(
@@ -2679,9 +2697,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             6,
             rawDt,
           );
-        } else {
-          tp.x += tp.dir * tp.speed * rawDt;
-          tp.walkPhase += rawDt * (tp.speed * 5.8);
+        } else if (walkerDt > 0) {
+          tp.x += tp.dir * tp.speed * walkerDt;
+          tp.walkPhase += walkerDt * (tp.speed * 5.8);
           const travelRot = tp.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
           tp.rig.group.rotation.y = dampAngle(tp.rig.group.rotation.y, travelRot, 8, rawDt);
           tp.rig.headGroup.rotation.y = THREE.MathUtils.damp(
@@ -2698,6 +2716,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           );
 
           if (
+            showTitleWalkers &&
             tp.canWindowShop &&
             !tp.hasPausedThisPass &&
             Math.abs(tp.x - tp.windowX) < 0.22
@@ -2958,8 +2977,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         placementCamTransitionActive = false;
         const spawn = findSafeInteriorFpSpawn();
         fpPos.set(spawn.x, 1.46, spawn.z);
-        fpYaw = 0;
-        fpTargetYaw = 0;
+        fpYaw = spawn.defaultYaw;
+        fpTargetYaw = spawn.defaultYaw;
         fpPitch = -0.05;
         fpTargetPitch = -0.05;
         fpEyeHeight = 1.46;
@@ -2985,11 +3004,11 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
 
       if (isFpActive) {
         controls.enabled = false;
-        const fpBounds = getInteriorFpBounds(sim.expansionLevel);
+        const fpBounds = getInteriorFpBounds(sim.expansionLevel, sim.currentCountryCode);
 
         if (fpRecenterRequestedRef.current) {
           fpRecenterRequestedRef.current = false;
-          fpTargetYaw = 0;
+          fpTargetYaw = fpBounds.defaultYaw;
           fpTargetPitch = -0.05;
         }
 
@@ -3215,12 +3234,110 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       }
 
       // Sincronizar visuales 3D con el estado de BakerySimulation
-      // 0) Tema visual y clima local del país actual (fachadas, cielo, niebla, follaje)
+      // 0) Tema visual, identidad urbana y clima local de la ciudad actual + transición limpia al viajar
       const cityTheme = getWorldCityByCode(sim.currentCountryCode).theme3D;
+      const cityEnv = getCityEnvironmentProfile(sim.currentCountryCode);
       const isInitialCountry = lastImmediateCountry === '';
-      const blend = isInitialCountry ? 1 : 1 - Math.exp(-3.2 * rawDt);
-      if (isInitialCountry) {
+      const didCitySwitch =
+        !isInitialCountry &&
+        (lastImmediateCountry !== sim.currentCountryCode ||
+          lastCityTransitionNonce !== sim.cityTransitionNonce);
+      const snapCityNow = isInitialCountry || didCitySwitch;
+      const blend = snapCityNow ? 1 : 1 - Math.exp(-3.2 * rawDt);
+
+      if (snapCityNow) {
         lastImmediateCountry = sim.currentCountryCode;
+        lastCityTransitionNonce = sim.cityTransitionNonce;
+        world.setCityEnvironmentStyle(cityEnv.vegetationStyle, cityEnv.landmarkStyle);
+        world.setCityTrafficStyle(activeCityMarket.vehicleColors, activeCityMarket.streetPace);
+        for (let pIdx = 4; pIdx < titlePedestrians.length; pIdx++) {
+          const coatMat = titlePedestrians[pIdx].rig.torso.material;
+          if (coatMat instanceof THREE.MeshStandardMaterial) {
+            coatMat.color.setHex(
+              activeCityMarket.pedestrianCoats[(pIdx - 4) % activeCityMarket.pedestrianCoats.length],
+            );
+          }
+        }
+
+        if (didCitySwitch) {
+          // Limpiar escena anterior (partículas, efectos, drags, NPCs fantasmas, pilas, ladrón)
+          clearTransientEffects();
+          cancelActiveDrag();
+          hoveredCell.active = false;
+          selectionRing.visible = false;
+          perfectBakeGroup.visible = false;
+          world.thiefGroup.visible = false;
+
+          const liveCustomerIds = new Set(sim.customers.map((c) => c.id));
+          customerRigs.forEach((rig, id) => {
+            if (!liveCustomerIds.has(id)) {
+              disposeCustomerRig(rig);
+              scene.remove(rig.group);
+              customerRigs.delete(id);
+            }
+          });
+          for (let i = 0; i < deliveryPool.length; i++) {
+            deliveryPool[i].group.visible = false;
+          }
+          for (let i = 0; i < cashPilePool.length; i++) {
+            cashPilePool[i].group.visible = false;
+            cashPilePool[i].pileId = null;
+          }
+
+          // Re-sembrar clima ambiental en el mapa destino sin residuos del anterior
+          const posAttrReset = weatherGeo.getAttribute('position') as THREE.BufferAttribute;
+          const arrReset = posAttrReset.array as Float32Array;
+          for (let i = 0; i < WEATHER_COUNT; i++) {
+            arrReset[i * 3] = (Math.random() - 0.5) * 26;
+            arrReset[i * 3 + 1] = 1.2 + Math.random() * 10;
+            arrReset[i * 3 + 2] = -8 + Math.random() * 24;
+          }
+          posAttrReset.needsUpdate = true;
+
+          // Sincronizar de inmediato expansión, patios, estacionamiento y estilos del mapa destino
+          curExtraHalfW = expMetrics.extraHalfW;
+          curExtraBackZ = expMetrics.extraBackZ;
+          world.updateExpansion(curExtraHalfW, curExtraBackZ);
+          syncExpansionLightingAndShadows(curExtraHalfW, curExtraBackZ);
+          lastPatioL = sim.patioLeftUnlocked;
+          lastPatioR = sim.patioRightUnlocked;
+          lastParking = sim.parkingUnlocked;
+          world.setOutdoorZones(
+            sim.patioLeftUnlocked,
+            sim.patioRightUnlocked,
+            sim.parkingUnlocked,
+          );
+          lastAppliedSkinId = '';
+          lastAppliedWallColor = '';
+          lastAppliedFloorStyle = '';
+
+          // Reencuadrar la cámara de entrada limpia hacia la sucursal destino (evita cámaras desfasadas)
+          camTransitionRef.current.active = false;
+          camTransitionRef.current.resetToDefault = false;
+          restoringFromPlacement = false;
+          placementCamTransitionActive = false;
+          if (curPhase === 'playing' && !isFpActive) {
+            const expPull = Math.min(2.4, Math.max(expMetrics.extraHalfW, expMetrics.extraBackZ) * 0.42);
+            const targetCenterZ = DEFAULT_TARGET.z - expMetrics.extraBackZ * 0.35;
+            controls.target.set(DEFAULT_TARGET.x, DEFAULT_TARGET.y, targetCenterZ);
+            camera.position.set(
+              DEFAULT_ISO_POS.x + cityEnv.isoCamOffsetX + expPull * 0.75,
+              DEFAULT_ISO_POS.y + expPull * 0.65,
+              DEFAULT_ISO_POS.z + cityEnv.isoCamOffsetZ + expPull * 0.75,
+            );
+            camera.zoom = Math.max(0.76, 1.0 - sim.expansionLevel * 0.032);
+            camera.updateProjectionMatrix();
+            controls.update();
+          }
+          if (isFpActive) {
+            const fpEntry = findSafeInteriorFpSpawn();
+            fpPos.set(fpEntry.x, fpEyeHeight, fpEntry.z);
+            fpYaw = fpEntry.defaultYaw;
+            fpTargetYaw = fpEntry.defaultYaw;
+            fpPitch = -0.05;
+            fpTargetPitch = -0.05;
+          }
+        }
       }
 
       // Ciclo horario continuo (0.00 a 24.00h): transiciones atmosféricas ricas y nítidas
@@ -3257,7 +3374,14 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
 
       // Sincronizar materiales emisivos de iluminación nocturna de la vía pública y vehículos
       if (world.lampGlowMat) {
+        _targetColor.setHex(cityEnv.lampGlowHex);
+        world.lampGlowMat.emissive.lerp(_targetColor, blend);
         world.lampGlowMat.emissiveIntensity = THREE.MathUtils.lerp(0.05, 3.8, lampPower);
+      }
+      if (world.regionalLanternMat) {
+        _targetColor.setHex(cityEnv.lampGlowHex);
+        world.regionalLanternMat.emissive.lerp(_targetColor, blend);
+        world.regionalLanternMat.emissiveIntensity = THREE.MathUtils.lerp(0.42, 2.4, lampPower);
       }
       if (world.lampPoolMat) {
         world.lampPoolMat.opacity = THREE.MathUtils.lerp(0.0, 0.85, lampPower);
@@ -3289,9 +3413,17 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         world.vehicleTaillightMat.emissiveIntensity = THREE.MathUtils.lerp(0.08, 2.8, lampPower);
       }
 
-      // Tráfico animado de vehículos retro en la calzada
+      // Tráfico animado de vehículos retro y vida ambiental del entorno
       if (world.updateTraffic) {
-        world.updateTraffic(rawDt, sim.speed);
+        world.updateTraffic(rawDt, curPhase === 'playing' ? sim.speed : 1);
+      }
+      if (world.updateAmbientLife) {
+        world.updateAmbientLife(
+          rawDt,
+          curPhase === 'playing' ? sim.speed : 1,
+          nightMix > 0.65,
+          sim.weatherId === 'rain',
+        );
       }
 
       // Color de cielo y niebla modulados por la hora
@@ -3411,6 +3543,20 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
 
       setLivelyColor(_targetColor, cityTheme.foliageHex, 0.24, 0.04);
       world.treeCrownMat.color.lerp(_targetColor, blend);
+      _targetColor.setHex(cityEnv.treeAccentHex);
+      world.treeAccentMat.color.lerp(_targetColor, blend);
+      _targetColor.setHex(cityEnv.trunkTintHex);
+      world.trunkMat.color.lerp(_targetColor, blend);
+      _targetColor.setHex(cityEnv.groundTintHex);
+      world.groundMat.color.lerp(_targetColor, blend);
+      _targetColor.setHex(cityEnv.sidewalkTintHex);
+      world.sidewalkMat.color.lerp(_targetColor, blend);
+      _targetColor.setHex(cityEnv.curbTintHex);
+      world.curbMat.color.lerp(_targetColor, blend);
+      _targetColor.setHex(cityEnv.streetTintHex);
+      world.streetMat.color.lerp(_targetColor, blend);
+      _targetColor.setHex(cityEnv.crosswalkTintHex);
+      world.crosswalkStripeMat.color.lerp(_targetColor, blend);
       for (let mIdx = 0; mIdx < world.neighborWallMats.length; mIdx++) {
         setLivelyColor(
           _targetColor,
@@ -3421,7 +3567,15 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         world.neighborWallMats[mIdx].color.lerp(_targetColor, blend);
       }
 
-      // Luz solar / lunar (Key Light)
+      // Luz solar / lunar (Key Light) con ángulo ambiental propio por ciudad
+      const sunRad = (cityEnv.sunAzimuthDeg * Math.PI) / 180;
+      const sunRadius = 15.0;
+      const targetSunX = Math.cos(sunRad) * sunRadius;
+      const targetSunZ = Math.sin(sunRad) * sunRadius;
+      keyLight.position.x = THREE.MathUtils.lerp(keyLight.position.x, targetSunX, blend);
+      keyLight.position.y = THREE.MathUtils.lerp(keyLight.position.y, cityEnv.sunElevation, blend);
+      keyLight.position.z = THREE.MathUtils.lerp(keyLight.position.z, targetSunZ, blend);
+
       setLivelyColor(_sunTargetColor, cityTheme.sunHex, 0.1, 0.01);
       if (sunsetMix > 0.001) {
         _sunTargetColor.lerp(_sunsetSunColor, sunsetMix * 0.8);
@@ -3453,6 +3607,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, targetHemiIntensity, blend);
 
       if (rimLight) {
+        _targetColor.setHex(cityEnv.rimLightHex);
+        rimLight.color.lerp(_targetColor, blend);
         const targetRimIntensity = THREE.MathUtils.lerp(0.85, 0.22, nightMix);
         rimLight.intensity = THREE.MathUtils.lerp(rimLight.intensity, targetRimIntensity, blend);
       }
@@ -4883,7 +5039,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           bakerBounceTimer = 0.28;
           emitSparkBurst(evt.x, evt.y - 0.15, evt.z, isGolden ? 0xfbbf24 : 0xfb923c, isGolden ? 8 : 6);
           emitFlourPuff(evt.x, evt.y - 0.1, evt.z + 0.35, 5);
-          if (isPlayingNow) soundEngine.playOvenDing();
+          if (isPlayingNow) soundEngine.playOvenTrayReady(isGolden);
           if (count > 0) {
             const prodShort = getProductText(pid, curLang).shortName;
             const bakeLabel =
@@ -4912,6 +5068,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             ovenBounceTimers[ovenIdx] = 0.26;
             bakerBounceTimer = 0.22;
             emitFlourPuff(evt.x, evt.y, evt.z, 3);
+            if (isPlayingNow) soundEngine.playBakeStart();
           } else {
             if (evt.x > 2.8 && evt.z < -1.2) {
               coldCaseBounceTimer = 0.3;
@@ -4920,6 +5077,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             }
             bakerBounceTimer = 0.26;
             emitFlourPuff(evt.x, evt.y, evt.z, 4);
+            if (isPlayingNow) soundEngine.playBreadPlace();
           }
         } else if (evt.type === 'cash_pickup') {
           const tx = Number(evt.eventParams?.targetX ?? evt.x);
@@ -4934,7 +5092,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           else if (role === 'baker') bakerBounceTimer = 0.26;
           else if (role === 'barista') baristaBounceTimer = 0.26;
           emitSparkBurst(evt.x, evt.y + 0.15, evt.z, 0x34d399, 5);
-          if (isPlayingNow) soundEngine.playCashRegister();
+          if (isPlayingNow) soundEngine.playCashPilePickup(bills);
           if (typeof evt.amount === 'number' && evt.amount > 0) {
             spawnFloatingBadge(
               `+${formatCompactCurrency(evt.amount)}`,
@@ -4973,7 +5131,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           if (zoneBadge) {
             spawnFloatingBadge(zoneBadge, '#047857', '#ecfdf5', evt.x, evt.y + 0.2, evt.z);
           }
-          if (isPlayingNow) soundEngine.playUpgrade();
+          if (isPlayingNow) soundEngine.playZoneUnlock();
         } else if (evt.type === 'angry') {
           const angryLabel =
             evt.eventKey === 'no_stock'
@@ -5055,7 +5213,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           const cleanLabel = evt.label ?? '✨';
           spawnFloatingBadge(cleanLabel, '#0284c7', '#f0f9ff', evt.x, evt.y, evt.z);
           emitSparkBurst(evt.x, evt.y, evt.z, 0x38bdf8, 10);
-          if (isPlayingNow) soundEngine.playPerfectBake();
+          if (isPlayingNow) soundEngine.playCleanSparkle();
         } else if (evt.type === 'review_bubble' && evt.label) {
           const isNegative =
             evt.label.includes('❌') ||

@@ -8,11 +8,14 @@
  * Cero recortes a la derecha, áreas táctiles cómodas (>= 36px) y sin backdrop-filter sobre WebGL.
  */
 
-import React from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   BookOpen,
+  Check,
+  ChevronDown,
   CloudRain,
+  Compass,
   Crown,
   Droplets,
   Flame,
@@ -23,6 +26,7 @@ import {
   Moon,
   Pencil,
   Plane,
+  Sparkles,
   Sun,
   Sunrise,
   Sunset,
@@ -44,9 +48,11 @@ import {
 } from './BakeryIcons';
 import { DYNAMIC_WEATHER_CONFIG } from '../data/expansionV11';
 import {
+  getCityMarketProfile,
   getNextLockedCityForLevel,
   getWorldCityByCode,
   TOTAL_WORLD_COUNTRIES,
+  WORLD_CITIES,
 } from '../data/worldCities';
 import { useLanguage } from '../i18n/LanguageContext';
 import { BakerySnapshot, isProductEligibleForOrders, ProductId } from '../types/bakery';
@@ -55,6 +61,10 @@ import {
   formatCompactNumber,
   getShowcaseCapacitySummary,
 } from '../utils/inventorySafe';
+
+function hexToCss(hex: number): string {
+  return `#${hex.toString(16).padStart(6, '0')}`;
+}
 
 interface TopBarHUDProps {
   snapshot: BakerySnapshot;
@@ -68,6 +78,7 @@ interface TopBarHUDProps {
   onOpenDailyStreak: () => void;
   onOpenRenameBakery: () => void;
   onOpenWorldMap: () => void;
+  onTravelToCity?: (countryCode: string) => void;
   onOpenGuide: () => void;
   onOpenStoryLog?: () => void;
   onCleanBakery?: () => void;
@@ -85,6 +96,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   onOpenDailyStreak,
   onOpenRenameBakery,
   onOpenWorldMap,
+  onTravelToCity,
   onOpenGuide,
   onOpenStoryLog,
   onCleanBakery,
@@ -92,13 +104,55 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   const { lang, text } = useLanguage();
   const t = text.topBar;
   const c = text.common;
+  const [quickTravelOpen, setQuickTravelOpen] = useState(false);
+  const quickTravelContainerRef = useRef<HTMLDivElement | null>(null);
+  const quickTravelTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!quickTravelOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (
+        quickTravelContainerRef.current &&
+        !quickTravelContainerRef.current.contains(target) &&
+        !quickTravelTriggerRef.current?.contains(target)
+      ) {
+        setQuickTravelOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setQuickTravelOpen(false);
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [quickTravelOpen]);
+
   const xpPct = Math.min(100, Math.round((snapshot.xp / Math.max(1, snapshot.xpToNext)) * 100));
   const worldCity = getWorldCityByCode(snapshot.currentCountryCode);
+  const cityMarket = getCityMarketProfile(snapshot.currentCountryCode);
   const cityLabel = lang === 'en' ? worldCity.cityEn : worldCity.cityEs;
   const countryLabel = lang === 'en' ? worldCity.countryEn : worldCity.countryEs;
-  const unlockedCount = snapshot.unlockedCountries.length;
+  const cityFlavorSummary =
+    lang === 'en' ? cityMarket.flavorSummaryEn : cityMarket.flavorSummaryEs;
+  const unlockedSet = useMemo(
+    () => new Set(snapshot.unlockedCountries),
+    [snapshot.unlockedCountries],
+  );
+  const unlockedCities = useMemo(
+    () => WORLD_CITIES.filter((w) => unlockedSet.has(w.code)),
+    [unlockedSet],
+  );
+  const unlockedCount = unlockedCities.length;
   const hasNewCity = snapshot.unseenUnlockedCountries.length > 0;
-  const nextLocked = getNextLockedCityForLevel(snapshot.level);
+  const effectiveWorldLevel = Math.max(
+    snapshot.level,
+    snapshot.highestCityLevel ?? snapshot.level,
+  );
+  const nextLocked = getNextLockedCityForLevel(effectiveWorldLevel);
 
   const eligibleProducts = (Object.keys(snapshot.products) as ProductId[])
     .filter((pid) =>
@@ -350,7 +404,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                   : 'Panadería CERRADA · Sin nuevos clientes ni pedidos de delivery hasta reabrir'
               }
             >
-              <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#dc2626] animate-pulse" />
+              <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#dc2626]" />
               <span>{lang === 'en' ? 'CLOSED' : 'CERRADA'}</span>
             </div>
           </>
@@ -530,38 +584,51 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
 
         <span className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
 
-        {/* Selector de Ciudad / Sucursal */}
+        {/* Indicador claro de ciudad actual + acceso directo a viaje rápido */}
         <button
+          ref={quickTravelTriggerRef}
           type="button"
-          onClick={onOpenWorldMap}
-          className={`flex min-h-[24px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md px-1.5 font-bold transition-colors whitespace-nowrap ${
+          onClick={() => {
+            if (onTravelToCity) {
+              setQuickTravelOpen((prev) => !prev);
+            } else {
+              onOpenWorldMap();
+            }
+          }}
+          aria-expanded={quickTravelOpen}
+          className={`flex min-h-[24px] shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 font-extrabold transition-colors whitespace-nowrap ${
             hasNewCity
               ? 'bg-gradient-to-b from-[#20c5b0] to-[#0d9488] text-white shadow-2xs hover:from-[#26d6bf] hover:to-[#0f766e]'
-              : 'border border-[#14b8a6]/40 bg-[#e6fbf7] text-[#0f766e] hover:bg-[#ccf7ef]'
+              : quickTravelOpen
+                ? 'border border-[#0d9488] bg-[#ccf7ef] text-[#0b5e58]'
+                : 'border border-[#14b8a6]/55 bg-[#e6fbf7] text-[#0f766e] hover:bg-[#ccf7ef]'
           }`}
-          title={t.mapOpenTitle}
+          title={`${cityLabel}, ${countryLabel} · ${cityFlavorSummary}`}
           aria-label={`${t.mapBtn}: ${cityLabel}, ${countryLabel}`}
         >
-          <MapIcon strokeWidth={2} className={`h-3 w-3 shrink-0 ${hasNewCity ? 'text-[#fff4c2]' : 'text-[#0d9488]'}`} />
-          <span className="inline-flex max-w-[74px] items-center gap-0.5 truncate">
-            <MapPin strokeWidth={2} className={`h-2.5 w-2.5 shrink-0 ${hasNewCity ? 'text-[#ffe8a3]' : 'text-[#ee5a4f]'}`} />
-            <span className="truncate">{cityLabel}</span>
-          </span>
-          <span className="font-mono-tabular text-[8.5px] opacity-90">
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 shrink-0 rounded-full border border-black/15"
+            style={{ backgroundColor: hexToCss(worldCity.theme3D.roofMainHex) }}
+          />
+          <MapPin
+            strokeWidth={2.2}
+            className={`h-3 w-3 shrink-0 ${hasNewCity ? 'text-[#ffe8a3]' : 'text-[#ee5a4f]'}`}
+          />
+          <span className="max-w-[126px] truncate sm:max-w-[175px]">{cityLabel}</span>
+          <span className="font-mono-tabular text-[8.5px] opacity-85">
             {unlockedCount}/{TOTAL_WORLD_COUNTRIES}
           </span>
           {hasNewCity ? (
             <span className="rounded bg-[#ffd24c] px-1 text-[8px] leading-tight font-extrabold text-[#361c10]">
               {t.mapNewBadge}
             </span>
-          ) : nextLocked ? (
-            <span
-              className="font-mono-tabular hidden text-[8.5px] font-bold text-[#6d28d9] lg:inline"
-              title={t.mapNextShort.replace('{lv}', String(nextLocked.city.requiredLevel))}
-            >
-              · {t.mapRemainingShort.replace('{rem}', String(nextLocked.levelsRemaining))}
-            </span>
-          ) : null}
+          ) : (
+            <ChevronDown
+              strokeWidth={2.2}
+              className={`h-3 w-3 shrink-0 transition-transform ${quickTravelOpen ? 'rotate-180' : ''}`}
+            />
+          )}
         </button>
 
         {nextLocked && (
@@ -660,6 +727,135 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                 )}%`,
               }}
             />
+          </div>
+        </div>
+      )}
+      {/* Panel emergente compacto de Ciudad Actual y Viaje Rápido (1 toque) */}
+      {quickTravelOpen && (
+        <div
+          ref={quickTravelContainerRef}
+          className="pointer-events-auto mt-0.5 w-[min(92vw,340px)] overflow-hidden rounded-xl border-2 border-[#c87d2e]/75 bg-[#fffcf5] text-[#361c10] shadow-[0_12px_28px_rgba(40,18,8,0.28)]"
+        >
+          {/* Cabecera: ciudad actual y pulso local */}
+          <div className="border-b border-[#e9c896] bg-[#fff4de] px-3 py-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
+                  style={{ backgroundColor: hexToCss(worldCity.theme3D.roofMainHex) }}
+                />
+                <span className="truncate text-[12px] font-extrabold text-[#361c10]">
+                  {cityLabel}, {countryLabel}
+                </span>
+              </div>
+              <span className="font-mono-tabular shrink-0 text-[10px] font-extrabold text-[#0f766e]">
+                {t.lvShort}
+                {snapshot.level} · {formatCompactCurrency(snapshot.money)}
+              </span>
+            </div>
+            <p className="mt-1 flex items-start gap-1 text-[10.5px] leading-snug font-medium text-[#6b3f22]">
+              <Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-[#d97706]" />
+              <span>{cityFlavorSummary}</span>
+            </p>
+          </div>
+
+          {/* Lista de ciudades desbloqueadas para viaje directo */}
+          <div className="bakery-scroll max-h-[34dvh] space-y-1 overflow-y-auto px-2.5 py-2">
+            <div className="flex items-center justify-between px-0.5 text-[9.5px] font-extrabold uppercase tracking-wide text-[#8a5b3c]">
+              <span className="inline-flex items-center gap-1">
+                <Compass className="h-3 w-3 text-[#0d9488]" />
+                <span>
+                  {lang === 'en' ? 'Quick Travel' : 'Viaje rápido'} ({unlockedCount}/{TOTAL_WORLD_COUNTRIES})
+                </span>
+              </span>
+              {unlockedCount > 1 && (
+                <span className="font-semibold normal-case text-[#0f766e]">
+                  {lang === 'en' ? '1 tap · progress saved' : '1 toque · guarda al salir'}
+                </span>
+              )}
+            </div>
+
+            {unlockedCities.map((city) => {
+              const isCurrent = city.code === snapshot.currentCountryCode;
+              const name = lang === 'en' ? city.cityEn : city.cityEs;
+              const country = lang === 'en' ? city.countryEn : city.countryEs;
+              const branch = snapshot.cityProgressSummary?.[city.code];
+              const market = getCityMarketProfile(city.code);
+              const marketBrief = lang === 'en' ? market.flavorSummaryEn : market.flavorSummaryEs;
+              return (
+                <button
+                  key={city.code}
+                  type="button"
+                  disabled={isCurrent}
+                  onClick={() => {
+                    setQuickTravelOpen(false);
+                    onTravelToCity?.(city.code);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left transition-colors ${
+                    isCurrent
+                      ? 'cursor-default border-[#0d9488]/60 bg-[#e6fbf7]'
+                      : 'cursor-pointer border-[#e5c290] bg-[#fffaf0] hover:border-[#0d9488] hover:bg-[#f0fdf9]'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
+                        style={{ backgroundColor: hexToCss(city.theme3D.roofMainHex) }}
+                      />
+                      <span className="truncate text-[11px] font-extrabold text-[#361c10]">
+                        {name}
+                      </span>
+                      <span className="truncate text-[10px] font-medium text-[#7c5134]">
+                        · {country}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 truncate pl-4 text-[9.5px] text-[#7c4d2e]">
+                      {branch?.hasSavedProgress
+                        ? `${lang === 'en' ? 'Branch' : 'Sucursal'} ${t.lvShort}${branch.level} · $${Math.floor(branch.money).toLocaleString()} · ${marketBrief}`
+                        : `${lang === 'en' ? 'Ready to open' : 'Lista para abrir'} · ${marketBrief}`}
+                    </div>
+                  </div>
+                  {isCurrent ? (
+                    <span className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-extrabold text-[#0f766e]">
+                      <Check className="h-3.5 w-3.5" />
+                      <span>{lang === 'en' ? 'Here' : 'Aquí'}</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-1 text-[10px] font-extrabold text-white shadow-2xs">
+                      <Plane className="h-3 w-3" />
+                      <span>{lang === 'en' ? 'Go' : 'Ir'}</span>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Pie: próxima ciudad por desbloquear + botón al mapa mundial completo */}
+          <div className="flex items-center justify-between gap-2 border-t border-[#e9c896] bg-[#fff6e5] px-2.5 py-1.5">
+            <span className="min-w-0 truncate text-[10px] font-semibold text-[#7a4b2a]">
+              {nextLocked
+                ? lang === 'en'
+                  ? `Next: ${nextLocked.city.cityEn} (Lv.${nextLocked.city.requiredLevel})`
+                  : `Próxima: ${nextLocked.city.cityEs} (Nv.${nextLocked.city.requiredLevel})`
+                : lang === 'en'
+                  ? 'All cities unlocked!'
+                  : '¡Todas las ciudades desbloqueadas!'}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickTravelOpen(false);
+                onOpenWorldMap();
+              }}
+              className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#5a2813] px-2.5 py-1 text-[10.5px] font-extrabold text-[#fff9ef] transition-colors hover:bg-[#733419]"
+            >
+              <MapIcon className="h-3 w-3 text-[#4ae2cd]" />
+              <span>{lang === 'en' ? 'World Map' : 'Mapa mundial'}</span>
+            </button>
           </div>
         </div>
       )}

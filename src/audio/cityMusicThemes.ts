@@ -13,6 +13,25 @@ export interface CityChordDef {
 
 export type CityChordPattern = 'arpeggio' | 'bossa' | 'waltz' | 'pad';
 
+export type CityAmbienceKind =
+  | 'plaza_warm'
+  | 'cafe_cozy'
+  | 'zen_chime'
+  | 'coastal_breeze'
+  | 'rain_cozy'
+  | 'alpine_air'
+  | 'bazaar_evening';
+
+export interface CityAmbienceProfile {
+  kind: CityAmbienceKind;
+  filterType: BiquadFilterType;
+  filterHz: number;
+  filterQ: number;
+  bedGain: number;
+  labelEs: string;
+  labelEn: string;
+}
+
 export interface CityMusicTheme {
   code: string;
   bpm: number;
@@ -494,6 +513,193 @@ export const CITY_MUSIC_THEMES: Record<string, CityMusicTheme> = {
   },
 };
 
+export const CITY_AMBIENCE_PROFILES: Record<string, CityAmbienceProfile> = {
+  mx: {
+    kind: 'plaza_warm',
+    filterType: 'lowpass',
+    filterHz: 460,
+    filterQ: 0.7,
+    bedGain: 0.018,
+    labelEs: 'Bolero cálido · Brisa de plaza',
+    labelEn: 'Warm bolero · Plaza breeze',
+  },
+  fr: {
+    kind: 'cafe_cozy',
+    filterType: 'lowpass',
+    filterHz: 420,
+    filterQ: 0.65,
+    bedGain: 0.017,
+    labelEs: 'Vals del Sena · Café acogedor',
+    labelEn: 'Seine waltz · Cozy café',
+  },
+  jp: {
+    kind: 'zen_chime',
+    filterType: 'bandpass',
+    filterHz: 540,
+    filterQ: 0.9,
+    bedGain: 0.015,
+    labelEs: 'Koto suave · Campanillas de brisa',
+    labelEn: 'Soft koto · Gentle wind chimes',
+  },
+  it: {
+    kind: 'cafe_cozy',
+    filterType: 'lowpass',
+    filterHz: 470,
+    filterQ: 0.65,
+    bedGain: 0.018,
+    labelEs: 'Acústica romana · Terraza soleada',
+    labelEn: 'Roman acoustic · Sunny terrace',
+  },
+  de: {
+    kind: 'alpine_air',
+    filterType: 'bandpass',
+    filterHz: 480,
+    filterQ: 0.85,
+    bedGain: 0.016,
+    labelEs: 'Calma alpina · Aire fresco',
+    labelEn: 'Alpine calm · Crisp air',
+  },
+  ar: {
+    kind: 'plaza_warm',
+    filterType: 'lowpass',
+    filterHz: 430,
+    filterQ: 0.7,
+    bedGain: 0.017,
+    labelEs: 'Milonga suave · Tarde porteña',
+    labelEn: 'Soft milonga · Evening breeze',
+  },
+  br: {
+    kind: 'coastal_breeze',
+    filterType: 'bandpass',
+    filterHz: 560,
+    filterQ: 0.75,
+    bedGain: 0.02,
+    labelEs: 'Bossa tibia · Brisa costera',
+    labelEn: 'Warm bossa · Coastal breeze',
+  },
+  es: {
+    kind: 'plaza_warm',
+    filterType: 'lowpass',
+    filterHz: 490,
+    filterQ: 0.65,
+    bedGain: 0.018,
+    labelEs: 'Brisa mediterránea · Rambla cálida',
+    labelEn: 'Mediterranean breeze · Warm rambla',
+  },
+  ca: {
+    kind: 'alpine_air',
+    filterType: 'lowpass',
+    filterHz: 390,
+    filterQ: 0.7,
+    bedGain: 0.016,
+    labelEs: 'Jazz invernal · Calidez de cabaña',
+    labelEn: 'Winter jazz · Fireside warmth',
+  },
+  kr: {
+    kind: 'zen_chime',
+    filterType: 'bandpass',
+    filterHz: 520,
+    filterQ: 0.85,
+    bedGain: 0.016,
+    labelEs: 'Indie pastel · Brisa de Seúl',
+    labelEn: 'Pastel indie · Seoul breeze',
+  },
+  tr: {
+    kind: 'bazaar_evening',
+    filterType: 'lowpass',
+    filterHz: 440,
+    filterQ: 0.7,
+    bedGain: 0.018,
+    labelEs: 'Atardecer del Bósforo · Bazar sereno',
+    labelEn: 'Bosphorus dusk · Serene bazaar',
+  },
+  ma: {
+    kind: 'bazaar_evening',
+    filterType: 'lowpass',
+    filterHz: 410,
+    filterQ: 0.75,
+    bedGain: 0.017,
+    labelEs: 'Noche especiada · Patio sereno',
+    labelEn: 'Spiced evening · Serene courtyard',
+  },
+  in: {
+    kind: 'zen_chime',
+    filterType: 'bandpass',
+    filterHz: 500,
+    filterQ: 0.85,
+    bedGain: 0.016,
+    labelEs: 'Raga suave · Mañana tranquila',
+    labelEn: 'Gentle raga · Calm morning',
+  },
+  au: {
+    kind: 'coastal_breeze',
+    filterType: 'bandpass',
+    filterHz: 600,
+    filterQ: 0.7,
+    bedGain: 0.02,
+    labelEs: 'Mañana costera · Brisa marina',
+    labelEn: 'Coastal morning · Sea breeze',
+  },
+  gb: {
+    kind: 'rain_cozy',
+    filterType: 'bandpass',
+    filterHz: 760,
+    filterQ: 0.65,
+    bedGain: 0.024,
+    labelEs: 'Piano cálido · Llovizna acogedora',
+    labelEn: 'Warm piano · Cozy drizzle',
+  },
+  gr: {
+    kind: 'coastal_breeze',
+    filterType: 'bandpass',
+    filterHz: 580,
+    filterQ: 0.72,
+    bedGain: 0.019,
+    labelEs: 'Horizonte del Egeo · Brisa marina',
+    labelEn: 'Aegean horizon · Sea breeze',
+  },
+  th: {
+    kind: 'bazaar_evening',
+    filterType: 'lowpass',
+    filterHz: 470,
+    filterQ: 0.68,
+    bedGain: 0.018,
+    labelEs: 'Marimba bambú · Noche tropical',
+    labelEn: 'Bamboo marimba · Tropical night',
+  },
+  pt: {
+    kind: 'coastal_breeze',
+    filterType: 'bandpass',
+    filterHz: 520,
+    filterQ: 0.75,
+    bedGain: 0.019,
+    labelEs: 'Fado acústico · Brisa del Atlántico',
+    labelEn: 'Acoustic fado · Atlantic breeze',
+  },
+  se: {
+    kind: 'alpine_air',
+    filterType: 'lowpass',
+    filterHz: 410,
+    filterQ: 0.7,
+    bedGain: 0.015,
+    labelEs: 'Ambiente fika · Calma nórdica',
+    labelEn: 'Fika ambience · Nordic calm',
+  },
+  pe: {
+    kind: 'alpine_air',
+    filterType: 'bandpass',
+    filterHz: 510,
+    filterQ: 0.85,
+    bedGain: 0.017,
+    labelEs: 'Brisa andina · Quena serena',
+    labelEn: 'Andean breeze · Serene flute',
+  },
+};
+
 export function getCityMusicTheme(countryCode: string): CityMusicTheme {
   return CITY_MUSIC_THEMES[countryCode] ?? CITY_MUSIC_THEMES[DEFAULT_COUNTRY_MUSIC_CODE];
+}
+
+export function getCityAmbienceProfile(countryCode: string): CityAmbienceProfile {
+  return CITY_AMBIENCE_PROFILES[countryCode] ?? CITY_AMBIENCE_PROFILES[DEFAULT_COUNTRY_MUSIC_CODE];
 }

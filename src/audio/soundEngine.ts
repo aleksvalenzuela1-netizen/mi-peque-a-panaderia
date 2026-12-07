@@ -9,18 +9,27 @@
 
 import { SimSpeed } from '../types/bakery';
 import {
+  CityAmbienceProfile,
   CityMusicTheme,
   DEFAULT_COUNTRY_MUSIC_CODE,
+  getCityAmbienceProfile,
   getCityMusicTheme,
 } from './cityMusicThemes';
 
 class BakerySoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private masterCompressor: DynamicsCompressorNode | null = null;
   private sfxGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
   private musicFadeGain: GainNode | null = null;
   private musicFilter: BiquadFilterNode | null = null;
+
+  // Textura ambiental ultrasutil por ciudad/clima (reutiliza 1 único buffer sin allocs)
+  private ambienceBuffer: AudioBuffer | null = null;
+  private ambienceSource: AudioBufferSourceNode | null = null;
+  private ambienceFilter: BiquadFilterNode | null = null;
+  private ambienceGain: GainNode | null = null;
 
   private muted = false;
   private musicMuted = false;
@@ -28,6 +37,8 @@ class BakerySoundEngine {
   private sfxVolume = 0.8;    // 0..1
   private pausedDuck = false;
   private externalMediaActive = false;
+  private firstPersonWarmth = false;
+  private weatherMode: 'sunny' | 'rain' | 'festival' = 'sunny';
   private sceneMode: 'title' | 'gameplay' = 'title';
   private simSpeed: SimSpeed = 1;
   private isBackgrounded = false;
@@ -36,11 +47,13 @@ class BakerySoundEngine {
   // Tema musical por ciudad/país + estado del secuenciador procedural
   private currentCountryCode = DEFAULT_COUNTRY_MUSIC_CODE;
   private activeTheme: CityMusicTheme = getCityMusicTheme(DEFAULT_COUNTRY_MUSIC_CODE);
+  private activeAmbience: CityAmbienceProfile = getCityAmbienceProfile(DEFAULT_COUNTRY_MUSIC_CODE);
   private crossfadeTimer: number | null = null;
   private musicStarted = false;
   private schedulerTimer: number | null = null;
   private nextStepTime = 0;
   private currentStep = 0; // 0..31 (4 compases × 8 corcheas)
+  private barCycleCount = 0;
   private lastSfxTs: Record<string, number> = {};
 
   private canPlayThrottled(key: string, minGapMs = 110): boolean {
@@ -55,10 +68,12 @@ class BakerySoundEngine {
     if (this.isBackgrounded) return;
     this.isBackgrounded = true;
     this.stopScheduler();
+    this.stopAmbienceBed();
     if (this.crossfadeTimer !== null && typeof window !== 'undefined') {
       window.clearTimeout(this.crossfadeTimer);
       this.crossfadeTimer = null;
       this.activeTheme = getCityMusicTheme(this.currentCountryCode);
+      this.activeAmbience = getCityAmbienceProfile(this.currentCountryCode);
     }
     if (this.ctx && this.masterGain) {
       try {
@@ -155,6 +170,60 @@ class BakerySoundEngine {
     );
   }
 
+  private getOrCreateAmbienceBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.ambienceBuffer && this.ambienceBuffer.sampleRate === ctx.sampleRate) {
+      return this.ambienceBuffer;
+    }
+    const len = Math.floor(ctx.sampleRate * 2.5);
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    // Ruido rosa/marrón suave con envoltura cruzada en los bordes para bucle sin chasquidos
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + white * 0.029;
+      b1 = 0.985 * b1 + white * 0.032;
+      b2 = 0.95 * b2 + white * 0.048;
+      data[i] = (b0 + b1 + b2 + white * 0.015) * 0.35;
+    }
+    const fadeSamples = Math.min(2048, Math.floor(len * 0.06));
+    for (let i = 0; i < fadeSamples; i++) {
+      const t = i / fadeSamples;
+      const tailIdx = len - fadeSamples + i;
+      data[i] = data[i] * t + data[tailIdx] * (1 - t);
+    }
+    this.ambienceBuffer = buffer;
+    return buffer;
+  }
+
+  private startAmbienceBed() {
+    if (!this.ctx || !this.ambienceFilter || !this.shouldPlayMusic()) return;
+    if (this.ambienceSource) return;
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.getOrCreateAmbienceBuffer(this.ctx);
+      src.loop = true;
+      src.connect(this.ambienceFilter);
+      src.start();
+      this.ambienceSource = src;
+    } catch {
+      this.ambienceSource = null;
+    }
+  }
+
+  private stopAmbienceBed() {
+    if (!this.ambienceSource) return;
+    try {
+      this.ambienceSource.stop();
+      this.ambienceSource.disconnect();
+    } catch {
+      // Ignorar si ya detuvo
+    }
+    this.ambienceSource = null;
+  }
+
   private startScheduler() {
     if (
       this.schedulerTimer !== null ||
@@ -163,6 +232,7 @@ class BakerySoundEngine {
     ) {
       return;
     }
+    this.startAmbienceBed();
     this.schedulerTimer = window.setInterval(() => {
       this.scheduleMusicAhead();
     }, 105);
@@ -173,6 +243,7 @@ class BakerySoundEngine {
       window.clearInterval(this.schedulerTimer);
       this.schedulerTimer = null;
     }
+    this.stopAmbienceBed();
   }
 
   private ensureContext(allowWhenMuted = false): AudioContext | null {
@@ -187,21 +258,38 @@ class BakerySoundEngine {
       if (AudioCtx) {
         this.ctx = new AudioCtx();
         this.masterGain = this.ctx.createGain();
+        this.masterCompressor = this.ctx.createDynamicsCompressor();
+        this.masterCompressor.threshold.value = -12;
+        this.masterCompressor.knee.value = 18;
+        this.masterCompressor.ratio.value = 4;
+        this.masterCompressor.attack.value = 0.004;
+        this.masterCompressor.release.value = 0.14;
+
         this.sfxGain = this.ctx.createGain();
         this.musicGain = this.ctx.createGain();
         this.musicFadeGain = this.ctx.createGain();
         this.musicFilter = this.ctx.createBiquadFilter();
+        this.ambienceFilter = this.ctx.createBiquadFilter();
+        this.ambienceGain = this.ctx.createGain();
 
         this.musicFilter.type = 'lowpass';
         this.musicFilter.frequency.value = this.getEffectiveFilterHz();
         this.musicFilter.Q.value = 0.5;
         this.musicFadeGain.gain.value = 1;
 
+        this.ambienceFilter.type = this.activeAmbience.filterType;
+        this.ambienceFilter.frequency.value = this.getEffectiveAmbienceFilterHz();
+        this.ambienceFilter.Q.value = this.activeAmbience.filterQ;
+        this.ambienceGain.gain.value = this.getEffectiveAmbienceGain();
+
         this.sfxGain.connect(this.masterGain);
         this.musicFilter.connect(this.musicFadeGain);
+        this.ambienceFilter.connect(this.ambienceGain);
+        this.ambienceGain.connect(this.musicFadeGain);
         this.musicFadeGain.connect(this.musicGain);
         this.musicGain.connect(this.masterGain);
-        this.masterGain.connect(this.ctx.destination);
+        this.masterGain.connect(this.masterCompressor);
+        this.masterCompressor.connect(this.ctx.destination);
 
         this.applyGainsImmediate();
       }
@@ -218,9 +306,34 @@ class BakerySoundEngine {
       return Math.max(880, Math.round(base * 0.88));
     }
     if (this.pausedDuck) {
-      return Math.max(920, Math.round(base * 0.92));
+      return Math.max(900, Math.round(base * 0.9));
+    }
+    if (this.firstPersonWarmth) {
+      return Math.max(960, Math.round(base * 0.94));
     }
     return Math.min(1480, Math.round(base * 1.08));
+  }
+
+  private getEffectiveAmbienceFilterHz(): number {
+    const base = this.weatherMode === 'rain' ? 840 : this.activeAmbience.filterHz;
+    if (this.firstPersonWarmth) {
+      return Math.max(300, Math.round(base * 0.78));
+    }
+    return base;
+  }
+
+  private getEffectiveAmbienceGain(): number {
+    if (this.sceneMode === 'title') {
+      return this.activeAmbience.bedGain * 0.65;
+    }
+    const weatherBoost =
+      this.weatherMode === 'rain'
+        ? 1.55
+        : this.weatherMode === 'festival'
+          ? 1.15
+          : 1.0;
+    const fpSoften = this.firstPersonWarmth ? 0.82 : 1.0;
+    return Math.min(0.042, this.activeAmbience.bedGain * weatherBoost * fpSoften);
   }
 
   private getEffectiveMusicGain(): number {
@@ -244,6 +357,16 @@ class BakerySoundEngine {
     if (this.musicFilter) {
       this.musicFilter.frequency.setValueAtTime(this.getEffectiveFilterHz(), now);
     }
+    if (this.ambienceFilter && this.ambienceGain) {
+      this.ambienceFilter.type =
+        this.weatherMode === 'rain' ? 'bandpass' : this.activeAmbience.filterType;
+      this.ambienceFilter.frequency.setValueAtTime(this.getEffectiveAmbienceFilterHz(), now);
+      this.ambienceFilter.Q.setValueAtTime(
+        this.weatherMode === 'rain' ? 0.62 : this.activeAmbience.filterQ,
+        now,
+      );
+      this.ambienceGain.gain.setValueAtTime(this.getEffectiveAmbienceGain(), now);
+    }
   }
 
   private applyGainsSmooth() {
@@ -254,6 +377,17 @@ class BakerySoundEngine {
     this.musicGain.gain.setTargetAtTime(this.getEffectiveMusicGain(), now, 0.26);
     if (this.musicFilter) {
       this.musicFilter.frequency.setTargetAtTime(this.getEffectiveFilterHz(), now, 0.28);
+    }
+    if (this.ambienceFilter && this.ambienceGain) {
+      this.ambienceFilter.type =
+        this.weatherMode === 'rain' ? 'bandpass' : this.activeAmbience.filterType;
+      this.ambienceFilter.frequency.setTargetAtTime(this.getEffectiveAmbienceFilterHz(), now, 0.35);
+      this.ambienceFilter.Q.setTargetAtTime(
+        this.weatherMode === 'rain' ? 0.62 : this.activeAmbience.filterQ,
+        now,
+        0.35,
+      );
+      this.ambienceGain.gain.setTargetAtTime(this.getEffectiveAmbienceGain(), now, 0.35);
     }
   }
 
@@ -320,9 +454,10 @@ class BakerySoundEngine {
     return this.sfxVolume;
   }
 
-  /** Cambia el tema musical ambiental según la ciudad/país activo con transición suave */
+  /** Cambia el tema musical y el matiz ambiental según la ciudad/país activo con transición suave */
   public setCountryMusic(countryCode: string) {
     const nextTheme = getCityMusicTheme(countryCode);
+    const nextAmbience = getCityAmbienceProfile(countryCode);
     const nextCode = nextTheme.code;
     if (nextCode === this.currentCountryCode && this.activeTheme.code === nextCode) {
       return;
@@ -343,6 +478,7 @@ class BakerySoundEngine {
       typeof window === 'undefined'
     ) {
       this.activeTheme = nextTheme;
+      this.activeAmbience = nextAmbience;
       this.currentStep = 0;
       if (this.musicFadeGain && this.ctx) {
         this.musicFadeGain.gain.setValueAtTime(1, this.ctx.currentTime);
@@ -362,19 +498,32 @@ class BakerySoundEngine {
       if (this.currentCountryCode !== nextCode) return;
 
       this.activeTheme = nextTheme;
+      this.activeAmbience = nextAmbience;
       this.currentStep = 0;
 
       if (!this.ctx || !this.musicFadeGain) return;
       const swapTime = this.ctx.currentTime;
       this.nextStepTime = Math.max(this.nextStepTime, swapTime + 0.05);
-      if (this.musicFilter) {
-        this.musicFilter.frequency.setTargetAtTime(this.getEffectiveFilterHz(), swapTime, 0.25);
-      }
+      this.applyGainsSmooth();
       const fg = this.musicFadeGain.gain;
       fg.cancelScheduledValues(swapTime);
       fg.setValueAtTime(0.001, swapTime);
       fg.linearRampToValueAtTime(1.0, swapTime + 0.7);
     }, 430);
+  }
+
+  /** Adapta sutilmente la calidez acústica al entrar/salir de Primera Persona sin cortar el audio */
+  public setFirstPersonMode(active: boolean) {
+    if (this.firstPersonWarmth === active) return;
+    this.firstPersonWarmth = active;
+    this.applyGainsSmooth();
+  }
+
+  /** Ajusta la textura ambiental ante lluvia o festival sin saturar */
+  public setWeatherAmbience(weather: 'sunny' | 'rain' | 'festival') {
+    if (this.weatherMode === weather) return;
+    this.weatherMode = weather;
+    this.applyGainsSmooth();
   }
 
   /** Alterna entre ambiente suave de portada (más cálido y pausado) y música activa de partida */
@@ -549,6 +698,29 @@ class BakerySoundEngine {
       const freq = chord.melodyPool[noteSlot % chord.melodyPool.length];
       this.triggerMusicVoice(freq, time, stepDur * 2.3, 0.105, theme.melodyWave, 0.04);
     }
+
+    // 3. Acento acústico muy sutil característico de cada ciudad (una vez por ciclo de 4 compases)
+    if (stepIndex === 0) {
+      this.barCycleCount += 1;
+    }
+    if (subStep === 6 && bar === 2 && !this.pausedDuck) {
+      const kind = this.activeAmbience.kind;
+      const topNote = chord.melodyPool[chord.melodyPool.length - 1];
+      if (kind === 'zen_chime') {
+        // Campanilla pentatónica de viento muy delicada
+        this.triggerMusicVoice(topNote * 1.5, time, stepDur * 2.4, 0.028, 'sine', 0.02);
+        this.triggerMusicVoice(chord.melodyPool[2] * 2, time + 0.16, stepDur * 2.1, 0.022, 'sine', 0.02);
+      } else if (kind === 'cafe_cozy' || kind === 'rain_cozy') {
+        // Armónico cálido de piano/taza de porcelana
+        this.triggerMusicVoice(topNote, time, stepDur * 2.6, 0.026, 'sine', 0.05);
+      } else if (kind === 'coastal_breeze' || kind === 'alpine_air') {
+        // Quinta aérea suave en el fondo
+        this.triggerMusicVoice(chord.notes[2] * 2, time, stepDur * 3.0, 0.024, 'sine', 0.08);
+      } else if (this.barCycleCount % 2 === 0) {
+        // Punteo suave de plaza o bazar
+        this.triggerMusicVoice(chord.melodyPool[1] * 1.5, time, stepDur * 1.7, 0.028, 'triangle', 0.02);
+      }
+    }
   }
 
   private triggerMusicVoice(
@@ -668,9 +840,88 @@ class BakerySoundEngine {
     });
   }
 
-  /** Timbre metálico suave cuando sale un lote del horno */
+  /** Emite un soplo corto de vapor/papel filtrado usando el buffer reutilizable */
+  private triggerSoftNoisePuff(
+    ctx: AudioContext,
+    dest: AudioNode,
+    startTime: number,
+    durationSec: number,
+    filterHz: number,
+    peakGain: number,
+  ) {
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = this.getOrCreateAmbienceBuffer(ctx);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(filterHz, startTime);
+      filter.Q.value = 1.1;
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0005, startTime);
+      env.gain.linearRampToValueAtTime(peakGain, startTime + Math.min(0.02, durationSec * 0.25));
+      env.gain.exponentialRampToValueAtTime(0.0005, startTime + durationSec);
+
+      src.connect(filter);
+      filter.connect(env);
+      env.connect(dest);
+      src.onended = () => {
+        try {
+          src.disconnect();
+          filter.disconnect();
+          env.disconnect();
+        } catch {
+          // Ignorar
+        }
+      };
+      src.start(startTime, Math.random() * 1.2, durationSec + 0.02);
+    } catch {
+      // Ignorar en entornos sin soporte
+    }
+  }
+
+  /** Timbre metálico cálido + suave soplo de vapor al sacar charolas del horno */
+  public playOvenTrayReady(isGolden = false) {
+    if (!this.canPlayThrottled('ovenDing', this.getSpeedScaledGap(190))) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    // 1. Suave soplo de vapor/calor de charola recién salida
+    this.triggerSoftNoisePuff(ctx, dest, now, 0.11, 1450, 0.055);
+
+    // 2. Campanilla cálida de horno (fundamental + armónico suave)
+    const freqs = isGolden ? [1046.5, 1318.51, 1567.98] : [1174.66, 1567.98];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + idx * 0.042;
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.994, t + 0.42);
+
+      const peak = idx === 0 ? 0.095 : isGolden ? 0.075 : 0.055;
+      gain.gain.setValueAtTime(0.0008, t);
+      gain.gain.linearRampToValueAtTime(peak, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + (isGolden ? 0.48 : 0.38));
+
+      osc.connect(gain);
+      gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
+      osc.start(t);
+      osc.stop(t + 0.5);
+    });
+  }
+
+  /** Timbre metálico suave cuando sale un lote del horno (alias compatible) */
   public playOvenDing() {
-    if (!this.canPlayThrottled('ovenDing', this.getSpeedScaledGap(160))) return;
+    this.playOvenTrayReady(false);
+  }
+
+  /** Sonido suave y táctil al colocar pilas de pan en vitrina o canasta */
+  public playBreadPlace() {
+    if (!this.canPlayThrottled('breadPlace', this.getSpeedScaledGap(240))) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -679,18 +930,231 @@ class BakerySoundEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(1318.5, now); // E6
-    osc.frequency.exponentialRampToValueAtTime(1308, now + 0.55);
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(240, now + 0.065);
 
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.12, now + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+    gain.gain.setValueAtTime(0.0006, now);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.085);
 
     osc.connect(gain);
     gain.connect(dest);
     this.bindAutoDisconnect(osc, gain);
     osc.start(now);
-    osc.stop(now + 0.62);
+    osc.stop(now + 0.095);
+
+    this.triggerSoftNoisePuff(ctx, dest, now, 0.055, 920, 0.032);
+  }
+
+  /** Sonido acogedor al recoger pan fresco o sacos de harina */
+  public playBreadPickup() {
+    if (!this.canPlayThrottled('breadPickup', this.getSpeedScaledGap(200))) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(310, now);
+    osc.frequency.exponentialRampToValueAtTime(490, now + 0.075);
+
+    gain.gain.setValueAtTime(0.0006, now);
+    gain.gain.linearRampToValueAtTime(0.06, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.11);
+
+    osc.connect(gain);
+    gain.connect(dest);
+    this.bindAutoDisconnect(osc, gain);
+    osc.start(now);
+    osc.stop(now + 0.12);
+
+    this.triggerSoftNoisePuff(ctx, dest, now, 0.06, 1100, 0.03);
+  }
+
+  /** Sonido grato al recoger pilas de billetes/dinero (crujido breve + cascada de monedas) */
+  public playCashPilePickup(billCount = 3) {
+    if (!this.canPlayThrottled('cashPile', this.getSpeedScaledGap(210))) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    this.triggerSoftNoisePuff(ctx, dest, now, 0.07, 1750, 0.042);
+
+    const steps = Math.max(2, Math.min(4, Math.round(billCount / 2) + 1));
+    const palette = [880, 1046.5, 1318.51, 1567.98];
+    for (let i = 0; i < steps; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + i * 0.042;
+      osc.frequency.setValueAtTime(palette[i], t);
+
+      gain.gain.setValueAtTime(0.0008, t);
+      gain.gain.linearRampToValueAtTime(0.078, t + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.22);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    }
+  }
+
+  /** Acorde festivo y cálido al desbloquear una parcela, zona nueva o ampliación */
+  public playZoneUnlock() {
+    if (!this.canPlayThrottled('zoneUnlock', 360)) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    // 1. Suave chasquido de madera/apertura
+    const clickOsc = ctx.createOscillator();
+    const clickGain = ctx.createGain();
+    clickOsc.type = 'triangle';
+    clickOsc.frequency.setValueAtTime(240, now);
+    clickOsc.frequency.exponentialRampToValueAtTime(360, now + 0.045);
+    clickGain.gain.setValueAtTime(0.001, now);
+    clickGain.gain.linearRampToValueAtTime(0.08, now + 0.008);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    clickOsc.connect(clickGain);
+    clickGain.connect(dest);
+    this.bindAutoDisconnect(clickOsc, clickGain);
+    clickOsc.start(now);
+    clickOsc.stop(now + 0.08);
+
+    // 2. Arpegio mayor 9ª luminoso de inauguración
+    [440, 554.37, 659.25, 880, 987.77].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i >= 3 ? 'sine' : 'triangle';
+      const t = now + 0.03 + i * 0.052;
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.0008, t);
+      gain.gain.linearRampToValueAtTime(i === 4 ? 0.085 : 0.095, t + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + (i === 4 ? 0.46 : 0.34));
+
+      osc.connect(gain);
+      gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
+      osc.start(t);
+      osc.stop(t + 0.5);
+    });
+  }
+
+  /** Motivo alegre estilo marimba al contratar o subir de nivel a un empleado */
+  public playStaffLevelUp() {
+    if (!this.canPlayThrottled('staffLevelUp', 220)) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    [587.33, 739.99, 880, 1174.66].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i < 2 ? 'triangle' : 'sine';
+      const t = now + i * 0.048;
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.0008, t);
+      gain.gain.linearRampToValueAtTime(0.095, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + (i === 3 ? 0.36 : 0.22));
+
+      osc.connect(gain);
+      gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
+      osc.start(t);
+      osc.stop(t + 0.38);
+    });
+  }
+
+  /** Campanilla suave de puerta al abrir o cerrar la panadería */
+  public playDoorChime(isOpen: boolean) {
+    if (!this.canPlayThrottled('doorChime', 200)) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    const notes = isOpen ? [783.99, 1046.5] : [523.25, 392.0];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + i * 0.065;
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.0008, t);
+      gain.gain.linearRampToValueAtTime(isOpen ? 0.08 : 0.06, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + (isOpen ? 0.32 : 0.2));
+
+      osc.connect(gain);
+      gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
+      osc.start(t);
+      osc.stop(t + 0.35);
+    });
+  }
+
+  /** Destello fresco y limpio al limpiar el local */
+  public playCleanSparkle() {
+    if (!this.canPlayThrottled('cleanSparkle', 200)) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    [880, 1174.66, 1567.98].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + i * 0.042;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0006, t);
+      gain.gain.linearRampToValueAtTime(0.072, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0006, t + 0.24);
+      osc.connect(gain);
+      gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
+  }
+
+  /** Acorde corto tomado de la escala de la ciudad destino al llegar en viaje rápido */
+  public playCityTravelChime(countryCode: string) {
+    if (!this.canPlayThrottled('cityTravel', 360)) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+    const theme = getCityMusicTheme(countryCode);
+    const pool = theme.progression[0].melodyPool;
+    const motif = [pool[0], pool[2] ?? pool[1], pool[4] ?? pool[pool.length - 1]];
+
+    motif.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + i * 0.068;
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.0008, t);
+      gain.gain.linearRampToValueAtTime(0.08, t + 0.016);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + (i === 2 ? 0.44 : 0.28));
+
+      osc.connect(gain);
+      gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
+      osc.start(t);
+      osc.stop(t + 0.48);
+    });
   }
 
   /** Sonido de caja registradora / moneda al completar una venta */
@@ -831,9 +1295,9 @@ class BakerySoundEngine {
     });
   }
 
-  /** Tono grave breve si un cliente se va molesto */
+  /** Tono grave breve y suave si un cliente se va molesto */
   public playCustomerUnhappy() {
-    if (!this.canPlayThrottled('unhappy', this.getSpeedScaledGap(240))) return;
+    if (!this.canPlayThrottled('unhappy', this.getSpeedScaledGap(260))) return;
     const audio = this.getSfxDestination();
     if (!audio) return;
     const { ctx, dest } = audio;
@@ -841,12 +1305,12 @@ class BakerySoundEngine {
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(210, now);
-    osc.frequency.exponentialRampToValueAtTime(145, now + 0.18);
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(155, now + 0.17);
 
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.05, now + 0.015);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
 
     osc.connect(gain);

@@ -48,6 +48,7 @@ import {
   Truck,
   Clock,
 } from 'lucide-react';
+import { getCityAmbienceProfile } from './audio/cityMusicThemes';
 import { soundEngine } from './audio/soundEngine';
 import { voiceEngine } from './audio/voiceEngine';
 import { AdRewardModal } from './components/AdRewardModal';
@@ -394,6 +395,7 @@ function AppContent() {
   const [referralTick, setReferralTick] = useState(0);
   const [referralLinkCopied, setReferralLinkCopied] = useState(false);
   const referralCopyTimerRef = useRef<number | null>(null);
+  const sfxPreviewTsRef = useRef(0);
   const [payoutHistory, setPayoutHistory] = useState<PayPalPayoutRequest[]>(() =>
     payoutService.getHistory(initialBootRef.current?.accountId ?? null),
   );
@@ -669,6 +671,14 @@ function AppContent() {
   useEffect(() => {
     soundEngine.setCountryMusic(snapshot.currentCountryCode);
   }, [snapshot.currentCountryCode]);
+
+  useEffect(() => {
+    soundEngine.setWeatherAmbience(snapshot.weatherId);
+  }, [snapshot.weatherId]);
+
+  useEffect(() => {
+    soundEngine.setFirstPersonMode(firstPersonMode);
+  }, [firstPersonMode]);
 
   useEffect(() => {
     const hasMenuOpen =
@@ -1349,17 +1359,20 @@ function AppContent() {
 
   const handleToggleOpen = useCallback(() => {
     simRef.current.toggleOpen();
+    soundEngine.playDoorChime(simRef.current.isOpen);
     persistNow();
     syncHud();
   }, [persistNow, syncHud]);
 
   const handleSetSpeed = useCallback(
     (spd: SimSpeed) => {
+      const changed = simRef.current.speed !== spd;
       if (spd !== 1) {
         setFirstPersonMode(false);
         cameraRef.current?.setFpMoveInput(0, 0, 0);
       }
       simRef.current.setSpeed(spd);
+      if (changed) soundEngine.playUiTap();
       syncHud();
     },
     [syncHud],
@@ -1369,6 +1382,7 @@ function AppContent() {
     if (firstPersonMode) {
       setFirstPersonMode(false);
       cameraRef.current?.setFpMoveInput(0, 0, 0);
+      soundEngine.playUiTap();
       return;
     }
     if (simRef.current.speed !== 1 || phase !== 'playing') {
@@ -1377,10 +1391,13 @@ function AppContent() {
     closeAllOverlays();
     setFpPanelMinimized(false);
     setFirstPersonMode(true);
+    soundEngine.playUiTap();
   }, [closeAllOverlays, firstPersonMode, phase]);
 
   const handleBuyFlour = useCallback(() => {
-    simRef.current.buyFlour();
+    if (simRef.current.buyFlour()) {
+      soundEngine.playBreadPickup();
+    }
     persistNow();
     syncHud();
   }, [persistNow, syncHud]);
@@ -1516,7 +1533,7 @@ function AppContent() {
   const handleUpgradePrincipalBaker = useCallback(
     (bakerId: PrincipalBakerId, skill: 'speedLevel' | 'carryLevel' | 'charismaLevel') => {
       if (simRef.current.upgradePrincipalBakerSkill(bakerId, skill)) {
-        soundEngine.playUpgrade();
+        soundEngine.playStaffLevelUp();
         const skillDetail =
           skill === 'speedLevel'
             ? lang === 'en'
@@ -1597,7 +1614,7 @@ function AppContent() {
   const handleUnlockFloorZone = useCallback(
     (zoneId: BakeryFloorZoneId) => {
       if (simRef.current.unlockFloorZone(zoneId)) {
-        soundEngine.playUpgrade();
+        soundEngine.playZoneUnlock();
         const cfg = FLOOR_ZONES_CATALOG.find((z) => z.id === zoneId);
         const zoneLabel = cfg
           ? lang === 'en'
@@ -2117,10 +2134,27 @@ function AppContent() {
   const handleTravelToCity = useCallback(
     (countryCode: string) => {
       if (simRef.current.travelToCity(countryCode)) {
+        setFirstPersonMode(false);
+        cameraRef.current?.setFpMoveInput(0, 0, 0);
         setEditMode(false);
         setPlacementDraft(null);
         setSelectedPlacedItemId(null);
+        setSelectedEmployeeId(null);
+        setSelectedEmployeeAnchor(null);
+        soundEngine.playCityTravelChime(countryCode);
         juiceRef.current?.triggerCelebration('daily');
+        const arrivedCity = getWorldCityByCode(countryCode);
+        const arrivedCityName = lang === 'en' ? arrivedCity.cityEn : arrivedCity.cityEs;
+        const arrivedCountryName = lang === 'en' ? arrivedCity.countryEn : arrivedCity.countryEs;
+        triggerActionConfirm(
+          'zone',
+          lang === 'en'
+            ? `Arrived in ${arrivedCityName}`
+            : `Llegaste a ${arrivedCityName}`,
+          lang === 'en'
+            ? `${arrivedCountryName} · Branch Lv.${simRef.current.level}`
+            : `${arrivedCountryName} · Sucursal Nv.${simRef.current.level}`,
+        );
         persistNow();
         syncHud();
         triggerStoryScene('city_arrival');
@@ -2129,7 +2163,7 @@ function AppContent() {
       }
       setWorldMapOpen(false);
     },
-    [persistNow, syncHud, triggerStoryScene],
+    [lang, persistNow, syncHud, triggerActionConfirm, triggerStoryScene],
   );
 
   const handleRelocateToCity = useCallback(
@@ -2137,24 +2171,40 @@ function AppContent() {
       const summary = simRef.current.relocateToNewCity(countryCode);
       setRelocateModalOpen(false);
       if (summary) {
+        setFirstPersonMode(false);
+        cameraRef.current?.setFpMoveInput(0, 0, 0);
         setEditMode(false);
         setPlacementDraft(null);
         setSelectedPlacedItemId(null);
+        setSelectedEmployeeId(null);
+        setSelectedEmployeeAnchor(null);
         setTravelSummary(summary);
+        soundEngine.playCityTravelChime(countryCode);
         juiceRef.current?.triggerCelebration('victory');
+        const arrivedCity = getWorldCityByCode(countryCode);
+        const arrivedCityName = lang === 'en' ? arrivedCity.cityEn : arrivedCity.cityEs;
+        triggerActionConfirm(
+          'zone',
+          lang === 'en'
+            ? `Branch opened in ${arrivedCityName}`
+            : `Sucursal lista en ${arrivedCityName}`,
+          lang === 'en'
+            ? `Lv.${simRef.current.level} · Previous city safely saved`
+            : `Nv.${simRef.current.level} · Tu ciudad anterior quedó guardada`,
+        );
         persistNow();
         syncHud();
       } else {
         syncHud();
       }
     },
-    [persistNow, syncHud],
+    [lang, persistNow, syncHud, triggerActionConfirm],
   );
 
   const handleBuyExpansion = useCallback(() => {
     const ok = simRef.current.buyExpansion();
     if (ok) {
-      soundEngine.playUpgrade();
+      soundEngine.playZoneUnlock();
       triggerActionConfirm(
         'zone',
         lang === 'en' ? 'Bakery expanded!' : '¡Salón ampliado!',
@@ -2169,6 +2219,7 @@ function AppContent() {
     (side: PatioSide) => {
       const ok = simRef.current.buyPatio(side);
       if (ok) {
+        soundEngine.playZoneUnlock();
         persistNow();
       }
       syncHud();
@@ -2179,6 +2230,7 @@ function AppContent() {
   const handleBuyParking = useCallback(() => {
     const ok = simRef.current.buyParking();
     if (ok) {
+      soundEngine.playZoneUnlock();
       persistNow();
     }
     syncHud();
@@ -2666,12 +2718,20 @@ function AppContent() {
     saveService.saveMusicVolume(clamped);
   }, []);
 
-  const handleSfxVolumeChange = useCallback((val: number) => {
-    const clamped = Math.max(0, Math.min(100, Math.round(val)));
-    setSfxVolume(clamped);
-    soundEngine.setSfxVolume(clamped / 100);
-    saveService.saveSfxVolume(clamped);
-  }, []);
+  const handleSfxVolumeChange = useCallback(
+    (val: number) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(val)));
+      setSfxVolume(clamped);
+      soundEngine.setSfxVolume(clamped / 100);
+      saveService.saveSfxVolume(clamped);
+      const now = performance.now();
+      if (clamped > 0 && !muted && now - sfxPreviewTsRef.current >= 180) {
+        sfxPreviewTsRef.current = now;
+        soundEngine.playUiTap();
+      }
+    },
+    [muted],
+  );
 
   const handleGraphicsSettingsChange = useCallback((next: GraphicsSettings) => {
     setGraphicsSettings(next);
@@ -3422,6 +3482,7 @@ function AppContent() {
               setRenameOpen(true);
             }}
             onOpenWorldMap={handleOpenWorldMap}
+            onTravelToCity={handleTravelToCity}
             onOpenGuide={() => {
               closeAllOverlays();
               setGuideStep(0);
@@ -3533,7 +3594,7 @@ function AppContent() {
             operatingCostPerCycle={simRef.current.getOperatingCostPerCycle()}
             onHireStaff={(role) => {
               if (simRef.current.hireStaff(role)) {
-                soundEngine.playUpgrade();
+                soundEngine.playStaffLevelUp();
                 const roleNames: Record<StaffRole, { es: string; en: string }> = {
                   waiter: { es: 'Cajero', en: 'Cashier' },
                   baker: { es: 'Panadero', en: 'Baker' },
@@ -3559,7 +3620,7 @@ function AppContent() {
             }}
             onTrainStaff={(staffId) => {
               if (simRef.current.trainStaff(staffId)) {
-                soundEngine.playUpgrade();
+                soundEngine.playStaffLevelUp();
                 triggerActionConfirm(
                   'staff',
                   lang === 'en' ? 'Staff leveled up!' : '¡Empleado subió de nivel!',
@@ -3570,7 +3631,7 @@ function AppContent() {
             }}
             onUpgradeStaffSkill={(staffId, skill) => {
               if (simRef.current.upgradeStaffSkill(staffId, skill)) {
-                soundEngine.playUpgrade();
+                soundEngine.playStaffLevelUp();
                 triggerActionConfirm(
                   'staff',
                   lang === 'en' ? 'Staff upgraded!' : '¡Ayudante mejorado!',
@@ -3590,7 +3651,9 @@ function AppContent() {
             onCollectAllCashPiles={() => {
               const collected = simRef.current.collectAllCashPiles();
               if (collected > 0) {
-                soundEngine.playCash();
+                soundEngine.playCashPilePickup(
+                  Math.min(6, Math.max(2, Math.round(collected / 15) + 1)),
+                );
                 persistNow();
                 syncHud();
               }
@@ -5420,6 +5483,17 @@ function AppContent() {
                           className="h-1.5 w-full cursor-pointer accent-[#0d9488]"
                           aria-label={text.settings.musicVolume}
                         />
+                        {(() => {
+                          const activeCity = getWorldCityByCode(snapshot.currentCountryCode);
+                          const ambience = getCityAmbienceProfile(snapshot.currentCountryCode);
+                          return (
+                            <p className="mt-0.5 truncate text-[10px] font-medium text-[#7a4b2a]">
+                              {lang === 'en' ? activeCity.cityEn : activeCity.cityEs}
+                              {' · '}
+                              {lang === 'en' ? ambience.labelEn : ambience.labelEs}
+                            </p>
+                          );
+                        })()}
                       </div>
 
                       <label className="block">

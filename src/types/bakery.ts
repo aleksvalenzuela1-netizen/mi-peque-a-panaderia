@@ -1900,6 +1900,11 @@ export interface CityBranchSummary {
   money: number;
   mastered: boolean;
   hasSavedProgress: boolean;
+  xp?: number;
+  staffCount?: number;
+  zonesCount?: number;
+  placedCount?: number;
+  expansionLevel?: number;
 }
 
 export interface CityPlacementSaveState {

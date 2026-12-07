@@ -21,6 +21,10 @@ import {
   StationId,
 } from '../types/bakery';
 import {
+  CityLandmarkStyle,
+  CityVegetationStyle,
+} from '../data/worldCities';
+import {
   create3DTitleTexture,
   createAwningTexture,
   createBakeryTileTexture,
@@ -163,9 +167,23 @@ export interface BakerySceneRefs {
   bakeryWarmGlowMat: THREE.MeshStandardMaterial;
   warmLedMat: THREE.MeshStandardMaterial;
   vehicleHeadlightMat: THREE.MeshStandardMaterial;
+  treeAccentMat: THREE.MeshStandardMaterial;
+  trunkMat: THREE.MeshStandardMaterial;
+  groundMat: THREE.MeshStandardMaterial;
+  sidewalkMat: THREE.MeshStandardMaterial;
+  curbMat: THREE.MeshStandardMaterial;
+  streetMat: THREE.MeshStandardMaterial;
+  crosswalkStripeMat: THREE.MeshBasicMaterial;
+  regionalLanternMat: THREE.MeshStandardMaterial;
+  setCityEnvironmentStyle: (
+    vegStyle: CityVegetationStyle,
+    landmarkStyle: CityLandmarkStyle,
+  ) => void;
   vehicleHeadlightBeamMat: THREE.MeshBasicMaterial;
   vehicleTaillightMat: THREE.MeshStandardMaterial;
+  setCityTrafficStyle: (vehicleColors: [number, number, number], streetPace: number) => void;
   updateTraffic: (dt: number, speedScale: number) => void;
+  updateAmbientLife: (dt: number, speedScale: number, isNight: boolean, isRain: boolean) => void;
 }
 
 function tagStation(obj: THREE.Object3D, station: StationId, targets: THREE.Object3D[]) {
@@ -628,15 +646,16 @@ export function buildBakeryWorld(
   const streetTex = createStreetTexture(maxAnisotropy);
   streetTex.repeat.set(4, 1);
   streetTex.wrapS = THREE.RepeatWrapping;
+  const streetMat = new THREE.MeshStandardMaterial({
+    map: streetTex,
+    roughness: 0.88,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
   const street = new THREE.Mesh(
     new THREE.PlaneGeometry(72, 5.3),
-    new THREE.MeshStandardMaterial({
-      map: streetTex,
-      roughness: 0.88,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    }),
+    streetMat,
   );
   street.rotation.x = -Math.PI / 2;
   street.position.set(0, 0.025, 11.6);
@@ -3450,6 +3469,32 @@ export function buildBakeryWorld(
   const sharedTreeCrownSideGeoB = new THREE.DodecahedronGeometry(0.58, 1);
   const sharedTreeCurbRingGeo = new THREE.CylinderGeometry(0.42, 0.44, 0.08, 10);
 
+  // Geometrías y materiales compartidos para siluetas vegetales propias por ciudad (0 alocaciones al viajar)
+  const treeAccentMat = new THREE.MeshStandardMaterial({
+    color: 0xe87a38,
+    roughness: 0.78,
+    metalness: 0.02,
+  });
+  const sharedSakuraAccentGeo = new THREE.DodecahedronGeometry(0.42, 0);
+  const sharedCypressLowGeo = new THREE.ConeGeometry(0.48, 1.7, 9);
+  const sharedCypressMidGeo = new THREE.ConeGeometry(0.38, 1.55, 9);
+  const sharedCypressTopGeo = new THREE.ConeGeometry(0.24, 1.1, 9);
+  const sharedPalmTrunkLowGeo = new THREE.CylinderGeometry(0.11, 0.17, 1.35, 8);
+  const sharedPalmTrunkTopGeo = new THREE.CylinderGeometry(0.08, 0.11, 1.25, 8);
+  const sharedPalmFrondGeo = new THREE.BoxGeometry(0.24, 0.05, 1.22);
+  const sharedPineLowGeo = new THREE.ConeGeometry(0.92, 1.2, 8);
+  const sharedPineMidGeo = new THREE.ConeGeometry(0.72, 1.1, 8);
+  const sharedPineTopGeo = new THREE.ConeGeometry(0.48, 0.92, 8);
+  const sharedPineCapGeo = new THREE.ConeGeometry(0.34, 0.45, 8);
+
+  const treeStyleBuckets: Record<CityVegetationStyle, THREE.Group[]> = {
+    broadleaf: [],
+    sakura: [],
+    cypress: [],
+    palm: [],
+    pine: [],
+  };
+
   const treeSpots: Array<[number, number, number]> = [
     [-11.8, 8.1, 1.0],
     [11.8, 8.1, 1.05],
@@ -3468,29 +3513,401 @@ export function buildBakeryWorld(
     [-18.2, -5.8, 0.96],
     [18.2, -5.8, 0.98],
   ];
-  for (const [tx, tz, sc] of treeSpots) {
+  for (let tIdx = 0; tIdx < treeSpots.length; tIdx++) {
+    const [tx, tz, sc] = treeSpots[tIdx];
     const tree = new THREE.Group();
     tree.position.set(tx, 0.1, tz);
     tree.scale.setScalar(sc);
     const ring = new THREE.Mesh(sharedTreeCurbRingGeo, curbMat);
     ring.position.y = 0.04;
-    const trunk = new THREE.Mesh(sharedTreeTrunkGeo, trunkMat);
-    trunk.position.y = 0.75;
-    trunk.castShadow = true;
-    const c1 = new THREE.Mesh(sharedTreeCrownMainGeo, treeCrownMat);
-    c1.position.set(0, 2.05, 0);
-    c1.castShadow = true;
-    const c2 = new THREE.Mesh(sharedTreeCrownSideGeoA, treeCrownMat);
-    c2.position.set(0.38, 1.85, 0.25);
-    const c3 = new THREE.Mesh(sharedTreeCrownSideGeoB, treeCrownMat);
-    c3.position.set(-0.36, 1.9, -0.2);
-    tree.add(ring, trunk, c1, c2, c3);
+    tree.add(ring);
+
+    // 1) Broadleaf (clásico urbano)
+    const broadleafG = new THREE.Group();
+    const bTrunk = new THREE.Mesh(sharedTreeTrunkGeo, trunkMat);
+    bTrunk.position.y = 0.75;
+    bTrunk.castShadow = true;
+    const bC1 = new THREE.Mesh(sharedTreeCrownMainGeo, treeCrownMat);
+    bC1.position.set(0, 2.05, 0);
+    bC1.castShadow = true;
+    const bC2 = new THREE.Mesh(sharedTreeCrownSideGeoA, treeCrownMat);
+    bC2.position.set(0.38, 1.85, 0.25);
+    const bC3 = new THREE.Mesh(sharedTreeCrownSideGeoB, treeCrownMat);
+    bC3.position.set(-0.36, 1.9, -0.2);
+    broadleafG.add(bTrunk, bC1, bC2, bC3);
+    tree.add(broadleafG);
+    treeStyleBuckets.broadleaf.push(broadleafG);
+
+    // 2) Sakura (copa ancha floral con racimos de pétalos)
+    const sakuraG = new THREE.Group();
+    sakuraG.visible = false;
+    const sTrunk = new THREE.Mesh(sharedTreeTrunkGeo, trunkMat);
+    sTrunk.position.y = 0.78;
+    sTrunk.rotation.z = tIdx % 2 === 0 ? 0.06 : -0.06;
+    sTrunk.castShadow = true;
+    const sC1 = new THREE.Mesh(sharedTreeCrownMainGeo, treeCrownMat);
+    sC1.position.set(0, 2.02, 0);
+    sC1.scale.set(1.22, 0.78, 1.18);
+    sC1.castShadow = true;
+    const sC2 = new THREE.Mesh(sharedTreeCrownSideGeoA, treeCrownMat);
+    sC2.position.set(0.55, 1.78, 0.2);
+    sC2.scale.set(1.1, 0.76, 1.05);
+    const sC3 = new THREE.Mesh(sharedTreeCrownSideGeoB, treeCrownMat);
+    sC3.position.set(-0.52, 1.84, -0.18);
+    sC3.scale.set(1.08, 0.78, 1.04);
+    const sAccent1 = new THREE.Mesh(sharedSakuraAccentGeo, treeAccentMat);
+    sAccent1.position.set(0.28, 2.28, 0.34);
+    const sAccent2 = new THREE.Mesh(sharedSakuraAccentGeo, treeAccentMat);
+    sAccent2.position.set(-0.34, 2.18, -0.28);
+    sakuraG.add(sTrunk, sC1, sC2, sC3, sAccent1, sAccent2);
+    tree.add(sakuraG);
+    treeStyleBuckets.sakura.push(sakuraG);
+
+    // 3) Cypress (ciprés mediterráneo alto y esbelto)
+    const cypressG = new THREE.Group();
+    cypressG.visible = false;
+    const cyTrunk = new THREE.Mesh(sharedTreeTrunkGeo, trunkMat);
+    cyTrunk.position.y = 0.48;
+    cyTrunk.scale.set(0.75, 0.65, 0.75);
+    const cyLow = new THREE.Mesh(sharedCypressLowGeo, treeCrownMat);
+    cyLow.position.y = 1.55;
+    cyLow.castShadow = true;
+    const cyMid = new THREE.Mesh(sharedCypressMidGeo, treeCrownMat);
+    cyMid.position.y = 2.48;
+    cyMid.castShadow = true;
+    const cyTop = new THREE.Mesh(sharedCypressTopGeo, treeAccentMat);
+    cyTop.position.y = 3.25;
+    cypressG.add(cyTrunk, cyLow, cyMid, cyTop);
+    tree.add(cypressG);
+    treeStyleBuckets.cypress.push(cypressG);
+
+    // 4) Palm (palmera costera/desértica con hojas arqueadas radiales)
+    const palmG = new THREE.Group();
+    palmG.visible = false;
+    const pTilt = tIdx % 2 === 0 ? 0.08 : -0.08;
+    const pLow = new THREE.Mesh(sharedPalmTrunkLowGeo, trunkMat);
+    pLow.position.set(pTilt * 0.6, 0.68, 0);
+    pLow.rotation.z = -pTilt;
+    pLow.castShadow = true;
+    const pTop = new THREE.Mesh(sharedPalmTrunkTopGeo, trunkMat);
+    pTop.position.set(pTilt * 1.8, 1.88, 0);
+    pTop.rotation.z = -pTilt * 1.4;
+    pTop.castShadow = true;
+    const crownAnchor = new THREE.Group();
+    crownAnchor.position.set(pTilt * 2.5, 2.48, 0);
+    for (let f = 0; f < 6; f++) {
+      const frondPivot = new THREE.Group();
+      frondPivot.rotation.y = (f / 6) * Math.PI * 2 + (tIdx % 3) * 0.35;
+      const frond = new THREE.Mesh(
+        sharedPalmFrondGeo,
+        f % 2 === 0 ? treeCrownMat : treeAccentMat,
+      );
+      frond.position.set(0, -0.08, 0.56);
+      frond.rotation.x = 0.36;
+      frondPivot.add(frond);
+      crownAnchor.add(frondPivot);
+    }
+    palmG.add(pLow, pTop, crownAnchor);
+    tree.add(palmG);
+    treeStyleBuckets.palm.push(palmG);
+
+    // 5) Pine (pino alpino/nórdico escalonado con corona de escarcha/brote)
+    const pineG = new THREE.Group();
+    pineG.visible = false;
+    const piTrunk = new THREE.Mesh(sharedTreeTrunkGeo, trunkMat);
+    piTrunk.position.y = 0.52;
+    piTrunk.scale.set(0.85, 0.72, 0.85);
+    const piLow = new THREE.Mesh(sharedPineLowGeo, treeCrownMat);
+    piLow.position.y = 1.38;
+    piLow.castShadow = true;
+    const piMid = new THREE.Mesh(sharedPineMidGeo, treeCrownMat);
+    piMid.position.y = 2.08;
+    piMid.castShadow = true;
+    const piTop = new THREE.Mesh(sharedPineTopGeo, treeCrownMat);
+    piTop.position.y = 2.7;
+    const piCap = new THREE.Mesh(sharedPineCapGeo, treeAccentMat);
+    piCap.position.y = 3.06;
+    pineG.add(piTrunk, piLow, piMid, piTop, piCap);
+    tree.add(pineG);
+    treeStyleBuckets.pine.push(pineG);
+
     scene.add(tree);
     if (tz < 12) {
       if (tx < 0) shiftLeftProps.push({ obj: tree, baseX: tx, baseZ: tz, shiftBack: tz < 0 });
       else shiftRightProps.push({ obj: tree, baseX: tx, baseZ: tz, shiftBack: tz < 0 });
     }
   }
+
+  // 9h. Identidad urbana y monumentos/detalles callejeros por región (7 estilos compuestos, 0 alocaciones al cambiar ciudad)
+  const regionalLanternMat = new THREE.MeshStandardMaterial({
+    color: 0xffd27d,
+    emissive: 0xffa834,
+    emissiveIntensity: 0.75,
+    roughness: 0.32,
+  });
+  const regionalTerracottaMat = new THREE.MeshStandardMaterial({ color: 0xc25e3b, roughness: 0.78 });
+  const regionalStoneMat = new THREE.MeshStandardMaterial({ color: 0xe6dcc8, roughness: 0.82 });
+  const regionalVermilionMat = new THREE.MeshStandardMaterial({ color: 0xb83227, roughness: 0.45 });
+  const regionalTimberMat = new THREE.MeshStandardMaterial({ color: 0x5c3d28, roughness: 0.72 });
+  const regionalTealMat = new THREE.MeshStandardMaterial({ color: 0x1a968c, roughness: 0.48 });
+  const regionalGoldMat = new THREE.MeshStandardMaterial({ color: 0xd9a136, roughness: 0.32, metalness: 0.55 });
+  const regionalCoralMat = new THREE.MeshStandardMaterial({ color: 0xe85d4a, roughness: 0.5 });
+  const regionalMarigoldMat = new THREE.MeshStandardMaterial({ color: 0xf4b233, roughness: 0.48 });
+  const regionalAgaveMat = new THREE.MeshStandardMaterial({ color: 0x4f8a5b, roughness: 0.72 });
+  const regionalSnowCapMat = new THREE.MeshStandardMaterial({ color: 0xf2f7fc, roughness: 0.75 });
+
+  const cityLandmarkBuckets: Record<CityLandmarkStyle, THREE.Group[]> = {
+    fiesta: [],
+    parisian: [],
+    sakura_lane: [],
+    mediterranean: [],
+    bazaar: [],
+    tropical: [],
+    nordic: [],
+  };
+
+  // Posiciones seguras sobre banquetas exteriores (nunca bloquean puerta x∈[-2,2] ni estacionamiento)
+  const regionalLandmarkAnchors: Array<[number, number, number]> = [
+    [-6.95, 8.15, 0],
+    [6.95, 8.15, 0],
+    [-9.6, 15.1, Math.PI],
+    [9.6, 15.1, Math.PI],
+  ];
+
+  const regPostGeo = new THREE.CylinderGeometry(0.055, 0.068, 2.35, 8);
+  const regPotGeo = new THREE.CylinderGeometry(0.32, 0.22, 0.44, 10);
+  const regBannerGeo = new THREE.BoxGeometry(0.24, 0.24, 0.03);
+  const regLanternGeo = new THREE.SphereGeometry(0.18, 10, 8);
+  const regAmphoraGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.1, 0),
+      new THREE.Vector2(0.22, 0.24),
+      new THREE.Vector2(0.18, 0.46),
+      new THREE.Vector2(0.09, 0.56),
+      new THREE.Vector2(0.14, 0.66),
+    ],
+    10,
+  );
+
+  const ambientSwayProps: Array<{
+    obj: THREE.Object3D;
+    group: THREE.Object3D;
+    phase: number;
+    amp: number;
+    axis: 'x' | 'z';
+  }> = [];
+
+  for (let aIdx = 0; aIdx < regionalLandmarkAnchors.length; aIdx++) {
+    const [ax, az, rotY] = regionalLandmarkAnchors[aIdx];
+    const anchorGroup = new THREE.Group();
+    anchorGroup.position.set(ax, 0.1, az);
+    anchorGroup.rotation.y = rotY;
+    scene.add(anchorGroup);
+
+    if (az < 10) {
+      if (ax < 0) shiftLeftProps.push({ obj: anchorGroup, baseX: ax, baseZ: az });
+      else shiftRightProps.push({ obj: anchorGroup, baseX: ax, baseZ: az });
+    }
+
+    // 1) Fiesta (México / Andes / Porteño): macetón de barro con agave + arco ligero de papel picado
+    const fiestaG = new THREE.Group();
+    const fPot = new THREE.Mesh(regPotGeo, regionalTerracottaMat);
+    fPot.position.set(0, 0.22, 0);
+    fiestaG.add(fPot);
+    for (let l = 0; l < 5; l++) {
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.46, 5), regionalAgaveMat);
+      const ang = (l / 5) * Math.PI * 2;
+      leaf.position.set(Math.cos(ang) * 0.12, 0.54, Math.sin(ang) * 0.12);
+      leaf.rotation.z = -Math.cos(ang) * 0.55;
+      leaf.rotation.x = Math.sin(ang) * 0.55;
+      fiestaG.add(leaf);
+    }
+    const fPostL = new THREE.Mesh(regPostGeo, regionalTimberMat);
+    fPostL.position.set(-0.78, 1.18, -0.15);
+    const fPostR = new THREE.Mesh(regPostGeo, regionalTimberMat);
+    fPostR.position.set(0.78, 1.18, -0.15);
+    const fCross = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.05, 0.05), regionalTimberMat);
+    fCross.position.set(0, 2.28, -0.15);
+    fiestaG.add(fPostL, fPostR, fCross);
+    const flagMats = [regionalCoralMat, regionalMarigoldMat, regionalTealMat, regionalCoralMat, regionalMarigoldMat];
+    for (let fl = 0; fl < 5; fl++) {
+      const flag = new THREE.Mesh(regBannerGeo, flagMats[fl]);
+      flag.position.set(-0.56 + fl * 0.28, 2.1 - Math.abs(fl - 2) * 0.04, -0.15);
+      fiestaG.add(flag);
+      ambientSwayProps.push({
+        obj: flag,
+        group: fiestaG,
+        phase: aIdx * 1.4 + fl * 0.65,
+        amp: 0.14,
+        axis: 'x',
+      });
+    }
+    anchorGroup.add(fiestaG);
+    cityLandmarkBuckets.fiesta.push(fiestaG);
+
+    // 2) Parisian (París / Barcelona / Lisboa / Londres): atril bistró de hierro + jardinera floral
+    const parisianG = new THREE.Group();
+    parisianG.visible = false;
+    const pBox = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.36, 0.36), ironMat);
+    pBox.position.set(0, 0.18, 0);
+    const pRim = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.06, 0.42), regionalGoldMat);
+    pRim.position.set(0, 0.38, 0);
+    const pBushL = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), regionalAgaveMat);
+    pBushL.position.set(-0.32, 0.48, 0);
+    const pBushC = new THREE.Mesh(new THREE.DodecahedronGeometry(0.26, 0), regionalCoralMat);
+    pBushC.position.set(0, 0.52, 0);
+    const pBushR = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), regionalAgaveMat);
+    pBushR.position.set(0.32, 0.48, 0);
+    const pEasel = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.84, 0.08), ironMat);
+    pEasel.position.set(0.82, 0.52, -0.1);
+    pEasel.rotation.x = -0.16;
+    const pMenu = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.68, 0.09), regionalStoneMat);
+    pMenu.position.set(0.82, 0.54, -0.1);
+    pMenu.rotation.x = -0.16;
+    parisianG.add(pBox, pRim, pBushL, pBushC, pBushR, pEasel, pMenu);
+    anchorGroup.add(parisianG);
+    cityLandmarkBuckets.parisian.push(parisianG);
+
+    // 3) Sakura Lane (Tokio / Seúl): pórtico bermellón con farol chochin luminoso + piedra jardín
+    const sakuraLaneG = new THREE.Group();
+    sakuraLaneG.visible = false;
+    const jPostL = new THREE.Mesh(regPostGeo, regionalVermilionMat);
+    jPostL.position.set(-0.62, 1.18, 0);
+    const jPostR = new THREE.Mesh(regPostGeo, regionalVermilionMat);
+    jPostR.position.set(0.62, 1.18, 0);
+    const jTopBeam = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.14, 0.16), regionalVermilionMat);
+    jTopBeam.position.set(0, 2.34, 0);
+    const jSubBeam = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.09, 0.1), regionalTimberMat);
+    jSubBeam.position.set(0, 2.04, 0);
+    const jLanternL = new THREE.Mesh(regLanternGeo, regionalLanternMat);
+    jLanternL.scale.set(0.85, 1.35, 0.85);
+    jLanternL.position.set(-0.34, 1.76, 0);
+    const jLanternR = new THREE.Mesh(regLanternGeo, regionalLanternMat);
+    jLanternR.scale.set(0.85, 1.35, 0.85);
+    jLanternR.position.set(0.34, 1.76, 0);
+    ambientSwayProps.push(
+      { obj: jLanternL, group: sakuraLaneG, phase: aIdx * 1.1, amp: 0.09, axis: 'z' },
+      { obj: jLanternR, group: sakuraLaneG, phase: aIdx * 1.1 + 1.2, amp: 0.09, axis: 'z' },
+    );
+    const jStoneBase = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.46), regionalStoneMat);
+    jStoneBase.position.set(0, 0.12, 0);
+    sakuraLaneG.add(jPostL, jPostR, jTopBeam, jSubBeam, jLanternL, jLanternR, jStoneBase);
+    anchorGroup.add(sakuraLaneG);
+    cityLandmarkBuckets.sakura_lane.push(sakuraLaneG);
+
+    // 4) Mediterranean (Roma / Atenas / Estambul): columna travertino con ánfora de terracota
+    const medG = new THREE.Group();
+    medG.visible = false;
+    const mPlinth = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.18, 0.64), regionalStoneMat);
+    mPlinth.position.y = 0.09;
+    const mCol = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.23, 0.92, 10), regionalStoneMat);
+    mCol.position.y = 0.62;
+    const mCap = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.56), regionalStoneMat);
+    mCap.position.y = 1.12;
+    const mAmphora = new THREE.Mesh(regAmphoraGeo, regionalTerracottaMat);
+    mAmphora.position.y = 1.18;
+    const mOlive = new THREE.Mesh(new THREE.DodecahedronGeometry(0.26, 0), regionalAgaveMat);
+    mOlive.position.set(0.66, 0.62, 0);
+    const mOlivePot = new THREE.Mesh(regPotGeo, regionalTerracottaMat);
+    mOlivePot.position.set(0.66, 0.22, 0);
+    medG.add(mPlinth, mCol, mCap, mAmphora, mOlive, mOlivePot);
+    anchorGroup.add(medG);
+    cityLandmarkBuckets.mediterranean.push(medG);
+
+    // 5) Bazaar (Marrakech / Jaipur / Bangkok): pilar ocre con mosaico y farol colgante de latón
+    const bazaarG = new THREE.Group();
+    bazaarG.visible = false;
+    const bzBase = new THREE.Mesh(new THREE.BoxGeometry(0.52, 1.55, 0.52), regionalTerracottaMat);
+    bzBase.position.y = 0.78;
+    const bzTrim = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.16, 0.56), regionalTealMat);
+    bzTrim.position.y = 1.38;
+    const bzDome = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), regionalGoldMat);
+    bzDome.position.y = 1.64;
+    const bzArm = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.06, 0.06), regionalGoldMat);
+    bzArm.position.set(0.32, 1.52, 0);
+    const bzLantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), regionalLanternMat);
+    bzLantern.position.set(0.6, 1.32, 0);
+    ambientSwayProps.push({
+      obj: bzLantern,
+      group: bazaarG,
+      phase: aIdx * 1.7,
+      amp: 0.11,
+      axis: 'z',
+    });
+    bazaarG.add(bzBase, bzTrim, bzDome, bzArm, bzLantern);
+    anchorGroup.add(bazaarG);
+    cityLandmarkBuckets.bazaar.push(bazaarG);
+
+    // 6) Tropical (Río / Sídney): sombrilla playera a rayas + farol bambú
+    const tropicalG = new THREE.Group();
+    tropicalG.visible = false;
+    const trBase = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.16, 10), regionalStoneMat);
+    trBase.position.y = 0.08;
+    const trPole = new THREE.Mesh(regPostGeo, regionalTimberMat);
+    trPole.position.y = 1.15;
+    const trCanopy = new THREE.Mesh(new THREE.ConeGeometry(1.08, 0.42, 8), regionalTealMat);
+    trCanopy.position.y = 2.28;
+    const trStripe = new THREE.Mesh(new THREE.ConeGeometry(0.72, 0.32, 8), regionalMarigoldMat);
+    trStripe.position.y = 2.38;
+    const trFlowerPot = new THREE.Mesh(regPotGeo, regionalTerracottaMat);
+    trFlowerPot.position.set(0.68, 0.22, 0.18);
+    const trFlower = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), regionalCoralMat);
+    trFlower.position.set(0.68, 0.54, 0.18);
+    tropicalG.add(trBase, trPole, trCanopy, trStripe, trFlowerPot, trFlower);
+    anchorGroup.add(tropicalG);
+    cityLandmarkBuckets.tropical.push(tropicalG);
+
+    // 7) Nordic (Múnich / Montreal / Estocolmo): poste alpino con tejado nevado + jardinera de pino
+    const nordicG = new THREE.Group();
+    nordicG.visible = false;
+    const nPost = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.2, 0.16), regionalTimberMat);
+    nPost.position.y = 1.1;
+    const nRoof = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.32, 4), regionalTimberMat);
+    nRoof.position.y = 2.32;
+    nRoof.rotation.y = Math.PI / 4;
+    const nSnow = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.16, 4), regionalSnowCapMat);
+    nSnow.position.y = 2.42;
+    nSnow.rotation.y = Math.PI / 4;
+    const nLantern = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.28, 0.22), regionalLanternMat);
+    nLantern.position.y = 2.02;
+    const nTrough = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.34, 0.42), regionalTimberMat);
+    nTrough.position.set(0.66, 0.17, 0);
+    const nPineA = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.58, 7), regionalAgaveMat);
+    nPineA.position.set(0.46, 0.56, 0);
+    const nPineB = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.52, 7), regionalAgaveMat);
+    nPineB.position.set(0.86, 0.54, 0);
+    nordicG.add(nPost, nRoof, nSnow, nLantern, nTrough, nPineA, nPineB);
+    anchorGroup.add(nordicG);
+    cityLandmarkBuckets.nordic.push(nordicG);
+  }
+
+  let activeVegStyle: CityVegetationStyle = 'broadleaf';
+  let activeLandmarkStyle: CityLandmarkStyle = 'fiesta';
+  const setCityEnvironmentStyle = (
+    vegStyle: CityVegetationStyle,
+    landmarkStyle: CityLandmarkStyle,
+  ) => {
+    if (activeVegStyle !== vegStyle) {
+      activeVegStyle = vegStyle;
+      (Object.keys(treeStyleBuckets) as CityVegetationStyle[]).forEach((styleKey) => {
+        const list = treeStyleBuckets[styleKey];
+        const show = styleKey === vegStyle;
+        for (let i = 0; i < list.length; i++) {
+          list[i].visible = show;
+        }
+      });
+    }
+    if (activeLandmarkStyle !== landmarkStyle) {
+      activeLandmarkStyle = landmarkStyle;
+      (Object.keys(cityLandmarkBuckets) as CityLandmarkStyle[]).forEach((styleKey) => {
+        const list = cityLandmarkBuckets[styleKey];
+        const show = styleKey === landmarkStyle;
+        for (let i = 0; i < list.length; i++) {
+          list[i].visible = show;
+        }
+      });
+    }
+  };
 
   // Detalles urbanos: Bancas de parque, bolardos clásicos, buzón postal y bicicleta de reparto
   const sharedBenchSeatGeo = new THREE.BoxGeometry(1.45, 0.07, 0.45);
@@ -3576,7 +3993,7 @@ export function buildBakeryWorld(
   bike.add(w1, w2, bar, handlebar, basket);
   scene.add(bike);
 
-  // 9h. Tráfico urbano muy ligero y sereno: 2 autos espaciados con pausas largas fuera de cámara
+  // 9h. Tráfico urbano muy ligero y sereno: 2 autos + 1 motocarro compacto con colores locales por ciudad
   const trafficWheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.16, 8);
   trafficWheelGeo.rotateZ(Math.PI / 2);
   const trafficWheelMat = new THREE.MeshStandardMaterial({ color: 0x1f2429, roughness: 0.8 });
@@ -3584,15 +4001,17 @@ export function buildBakeryWorld(
 
   interface TrafficCar {
     group: THREE.Group;
+    bodyMat: THREE.MeshStandardMaterial;
     direction: number;
-    speed: number;
+    baseSpeed: number;
     waitTimer: number;
   }
 
   const trafficCars: TrafficCar[] = [];
   const carConfigs = [
-    { color: 0xf5eedb, length: 2.75, width: 1.32, height: 0.95, z: 12.8, dir: 1, initX: -24, speed: 3.6, initWait: 0 },
-    { color: 0x38bdf8, length: 2.25, width: 1.24, height: 0.92, z: 10.4, dir: -1, initX: 40, speed: 3.9, initWait: 6.5 },
+    { color: 0xf5eedb, length: 2.75, width: 1.32, height: 0.95, z: 12.8, dir: 1, initX: -24, speed: 3.6, initWait: 0, isCompactVan: false },
+    { color: 0x38bdf8, length: 2.25, width: 1.24, height: 0.92, z: 10.4, dir: -1, initX: 40, speed: 3.9, initWait: 6.5, isCompactVan: false },
+    { color: 0xfbbf24, length: 1.72, width: 0.94, height: 0.98, z: 13.35, dir: 1, initX: -38, speed: 4.3, initWait: 13.5, isCompactVan: true },
   ];
 
   const carBeamGeo = new THREE.PlaneGeometry(2.4, 4.8);
@@ -3609,18 +4028,28 @@ export function buildBakeryWorld(
     const bodyMat = new THREE.MeshStandardMaterial({ color: cfg.color, roughness: 0.45, metalness: 0.15 });
     const chassis = new THREE.Mesh(new THREE.BoxGeometry(cfg.width, 0.42, cfg.length), bodyMat);
     chassis.position.y = 0.32;
-    chassis.castShadow = true;
+    chassis.castShadow = !cfg.isCompactVan;
     carGroup.add(chassis);
 
-    const cabinLen = cfg.length * 0.58;
+    const cabinLen = cfg.isCompactVan ? cfg.length * 0.44 : cfg.length * 0.58;
     const cabinH = cfg.height * 0.52;
+    const cabinOffsetZ = cfg.isCompactVan ? cfg.length * 0.14 : -cfg.length * 0.06;
     const cabin = new THREE.Mesh(new THREE.BoxGeometry(cfg.width * 0.88, cabinH, cabinLen), trafficWindowMat);
-    cabin.position.set(0, 0.32 + 0.21 + cabinH * 0.5, -cfg.length * 0.06);
+    cabin.position.set(0, 0.32 + 0.21 + cabinH * 0.5, cabinOffsetZ);
     carGroup.add(cabin);
 
     const roof = new THREE.Mesh(new THREE.BoxGeometry(cfg.width * 0.86, 0.05, cabinLen * 0.96), bodyMat);
-    roof.position.set(0, 0.32 + 0.21 + cabinH + 0.025, -cfg.length * 0.06);
+    roof.position.set(0, 0.32 + 0.21 + cabinH + 0.025, cabinOffsetZ);
     carGroup.add(roof);
+
+    if (cfg.isCompactVan) {
+      const cargoBox = new THREE.Mesh(
+        new THREE.BoxGeometry(cfg.width * 0.92, cabinH * 0.96, cfg.length * 0.46),
+        creamClothMat,
+      );
+      cargoBox.position.set(0, 0.32 + 0.21 + cabinH * 0.48, -cfg.length * 0.24);
+      carGroup.add(cargoBox);
+    }
 
     const wheelOffsetZ = cfg.length * 0.32;
     const wheelOffsetX = cfg.width * 0.52;
@@ -3653,34 +4082,138 @@ export function buildBakeryWorld(
     scene.add(carGroup);
     trafficCars.push({
       group: carGroup,
+      bodyMat,
       direction: cfg.dir,
-      speed: cfg.speed,
+      baseSpeed: cfg.speed,
       waitTimer: cfg.initWait,
     });
   }
 
+  let trafficPaceMult = 1.0;
+  const setCityTrafficStyle = (
+    vehicleColors: [number, number, number],
+    streetPace: number,
+  ) => {
+    trafficPaceMult = Math.max(0.75, Math.min(1.28, streetPace));
+    for (let i = 0; i < trafficCars.length; i++) {
+      trafficCars[i].bodyMat.color.setHex(vehicleColors[i % vehicleColors.length]);
+    }
+  };
+
   const updateTraffic = (dt: number, speedScale: number) => {
     const activeSpd = Math.max(0, speedScale);
     if (activeSpd === 0) return;
+    const effSpd = activeSpd * trafficPaceMult;
     for (let cIdx = 0; cIdx < trafficCars.length; cIdx++) {
       const car = trafficCars[cIdx];
       if (car.waitTimer > 0) {
-        car.waitTimer -= activeSpd * dt;
+        car.waitTimer -= effSpd * dt;
         if (car.waitTimer <= 0) {
           car.group.visible = true;
         }
         continue;
       }
-      car.group.position.x += car.direction * car.speed * activeSpd * dt;
+      car.group.position.x += car.direction * car.baseSpeed * effSpd * dt;
       if (car.direction > 0 && car.group.position.x > 42) {
         car.group.position.x = -42;
         car.group.visible = false;
-        car.waitTimer = 9 + Math.random() * 11;
+        car.waitTimer = (9 + Math.random() * 11) / Math.max(0.85, trafficPaceMult);
       } else if (car.direction < 0 && car.group.position.x < -42) {
         car.group.position.x = 42;
         car.group.visible = false;
-        car.waitTimer = 9 + Math.random() * 11;
+        car.waitTimer = (9 + Math.random() * 11) / Math.max(0.85, trafficPaceMult);
       }
+    }
+  };
+
+  // 9i. Aves lejanas planeando sobre el horizonte del barrio (ultraligeras, sin sombras, solo de día despejado)
+  const birdBodyGeo = new THREE.BoxGeometry(0.16, 0.05, 0.08);
+  const birdWingGeo = new THREE.BoxGeometry(0.06, 0.02, 0.24);
+  const birdFeatherMat = new THREE.MeshLambertMaterial({ color: 0xf8f6f0 });
+  const ambientBirds: Array<{
+    group: THREE.Group;
+    leftWing: THREE.Group;
+    rightWing: THREE.Group;
+    x: number;
+    baseY: number;
+    z: number;
+    dir: 1 | -1;
+    speed: number;
+    phase: number;
+  }> = [];
+
+  for (const bCfg of [
+    { x: -16, y: 9.2, z: -11.4, dir: 1 as const, speed: 2.05, phase: 0.4 },
+    { x: -13.6, y: 9.6, z: -12.2, dir: 1 as const, speed: 2.15, phase: 1.9 },
+    { x: 14.5, y: 10.3, z: -13.6, dir: -1 as const, speed: 1.85, phase: 3.2 },
+  ]) {
+    const birdG = new THREE.Group();
+    birdG.position.set(bCfg.x, bCfg.y, bCfg.z);
+    birdG.rotation.y = bCfg.dir > 0 ? 0 : Math.PI;
+    const body = new THREE.Mesh(birdBodyGeo, birdFeatherMat);
+    const lPivot = new THREE.Group();
+    lPivot.position.set(0, 0.01, -0.04);
+    const lWing = new THREE.Mesh(birdWingGeo, birdFeatherMat);
+    lWing.position.z = -0.11;
+    lPivot.add(lWing);
+    const rPivot = new THREE.Group();
+    rPivot.position.set(0, 0.01, 0.04);
+    const rWing = new THREE.Mesh(birdWingGeo, birdFeatherMat);
+    rWing.position.z = 0.11;
+    rPivot.add(rWing);
+    birdG.add(body, lPivot, rPivot);
+    scene.add(birdG);
+    ambientBirds.push({
+      group: birdG,
+      leftWing: lPivot,
+      rightWing: rPivot,
+      x: bCfg.x,
+      baseY: bCfg.y,
+      z: bCfg.z,
+      dir: bCfg.dir,
+      speed: bCfg.speed,
+      phase: bCfg.phase,
+    });
+  }
+
+  let ambientLifeClock = 0;
+  const updateAmbientLife = (
+    dt: number,
+    speedScale: number,
+    isNight: boolean,
+    isRain: boolean,
+  ) => {
+    const clampedScale = Math.max(0, Math.min(2.0, speedScale));
+    if (clampedScale === 0) return;
+    ambientLifeClock += dt * clampedScale;
+
+    for (let i = 0; i < ambientSwayProps.length; i++) {
+      const sp = ambientSwayProps[i];
+      if (!sp.group.visible) continue;
+      const sway = Math.sin(ambientLifeClock * 2.1 + sp.phase) * sp.amp;
+      if (sp.axis === 'x') {
+        sp.obj.rotation.x = sway;
+      } else {
+        sp.obj.rotation.z = sway;
+      }
+    }
+
+    const showBirds = !isNight && !isRain;
+    for (let i = 0; i < ambientBirds.length; i++) {
+      const bird = ambientBirds[i];
+      bird.group.visible = showBirds;
+      if (!showBirds) continue;
+      bird.x += bird.dir * bird.speed * dt * clampedScale;
+      if (bird.dir > 0 && bird.x > 24) bird.x = -24;
+      else if (bird.dir < 0 && bird.x < -24) bird.x = 24;
+      const flap = Math.sin(ambientLifeClock * 6.4 + bird.phase);
+      bird.leftWing.rotation.x = flap * 0.55;
+      bird.rightWing.rotation.x = -flap * 0.55;
+      bird.group.position.set(
+        bird.x,
+        bird.baseY + Math.sin(ambientLifeClock * 1.4 + bird.phase) * 0.22,
+        bird.z,
+      );
     }
   };
 
@@ -4838,6 +5371,15 @@ export function buildBakeryWorld(
     pastelSlateRoofMat,
     neighborWallMats,
     treeCrownMat,
+    treeAccentMat,
+    trunkMat,
+    groundMat,
+    sidewalkMat,
+    curbMat,
+    streetMat,
+    crosswalkStripeMat,
+    regionalLanternMat,
+    setCityEnvironmentStyle,
     cityShutterMat,
     cityTrimMat,
     marqueeBulbMat,
@@ -4849,7 +5391,9 @@ export function buildBakeryWorld(
     vehicleHeadlightMat: SHARED_VEHICLE_HEADLIGHT_MAT,
     vehicleHeadlightBeamMat: getSharedVehicleHeadlightBeamMat(),
     vehicleTaillightMat: SHARED_VEHICLE_TAILLIGHT_MAT,
+    setCityTrafficStyle,
     updateTraffic,
+    updateAmbientLife,
   };
 }
 

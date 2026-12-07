@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  getCityEnvironmentProfile,
   getRelocationCandidateCities,
   getWorldCityByCode,
   WorldCityEntry,
@@ -67,6 +68,10 @@ export const CityRelocationModal: React.FC<CityRelocationModalProps> = ({
 
   const selectedCity: WorldCityEntry =
     candidates.find((c) => c.code === selectedCode) ?? candidates[0] ?? currentCity;
+  const selectedCityEnv = useMemo(
+    () => getCityEnvironmentProfile(selectedCity.code),
+    [selectedCity.code],
+  );
   const selectedSavedProgress = snapshot.cityProgressSummary?.[selectedCity.code];
   const hasSavedDestination = Boolean(selectedSavedProgress?.hasSavedProgress);
 
@@ -74,6 +79,9 @@ export const CityRelocationModal: React.FC<CityRelocationModalProps> = ({
   const cityName = isEn ? selectedCity.cityEn : selectedCity.cityEs;
   const countryName = isEn ? selectedCity.countryEn : selectedCity.countryEs;
   const specialtyName = isEn ? selectedCity.specialtyEn : selectedCity.specialtyEs;
+  const architectureTag = isEn
+    ? selectedCityEnv.architectureTagEn
+    : selectedCityEnv.architectureTagEs;
 
   return (
     <div
@@ -181,6 +189,9 @@ export const CityRelocationModal: React.FC<CityRelocationModalProps> = ({
                 <h3 className="font-display text-sm font-extrabold text-[#361c10] sm:text-base">
                   {cityName}, {countryName}
                 </h3>
+                <p className="text-[10.5px] font-semibold text-[#5a351c]">
+                  {isEn ? selectedCity.climateEn : selectedCity.climateEs} · {architectureTag}
+                </p>
               </div>
 
               <div className="flex items-center gap-1">
@@ -270,8 +281,8 @@ export const CityRelocationModal: React.FC<CityRelocationModalProps> = ({
                       <Award className="h-3 w-3 shrink-0 text-[#d97706]" />
                       <span>
                         {isEn
-                          ? 'Keeps its own upgrades, staff & floor layout'
-                          : 'Conserva sus mejoras, empleados y distribución'}
+                          ? `Keeps ${selectedSavedProgress.staffCount ?? 0} staff, ${selectedSavedProgress.zonesCount ?? 0} zones & ${selectedSavedProgress.placedCount ?? 0} fixtures`
+                          : `Conserva ${selectedSavedProgress.staffCount ?? 0} empleados, ${selectedSavedProgress.zonesCount ?? 0} zonas y ${selectedSavedProgress.placedCount ?? 0} muebles`}
                       </span>
                     </li>
                     <li>
