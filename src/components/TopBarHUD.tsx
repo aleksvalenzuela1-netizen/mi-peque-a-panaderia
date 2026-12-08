@@ -183,9 +183,9 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   const scaleStyle: React.CSSProperties =
     hudScale !== 1
       ? {
-          top: 'max(2px, var(--sat))',
-          paddingLeft: 'max(4px, var(--sal))',
-          paddingRight: 'max(4px, var(--sar))',
+          top: 'max(4px, var(--sat))',
+          paddingLeft: 'max(6px, var(--sal))',
+          paddingRight: 'max(6px, var(--sar))',
           transform: `scale(${hudScale})`,
           transformOrigin: 'top center',
           width: `${(100 / hudScale).toFixed(2)}%`,
@@ -193,25 +193,25 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           right: 'auto',
         }
       : {
-          top: 'max(2px, var(--sat))',
-          paddingLeft: 'max(4px, var(--sal))',
-          paddingRight: 'max(4px, var(--sar))',
+          top: 'max(4px, var(--sat))',
+          paddingLeft: 'max(6px, var(--sal))',
+          paddingRight: 'max(6px, var(--sar))',
         };
 
   return (
     <header
       style={scaleStyle}
-      className="pointer-events-none fixed right-0 left-0 z-10 flex flex-col items-center gap-0.5"
+      className="pointer-events-none fixed right-0 left-0 z-10 flex flex-col items-center gap-1"
     >
       {/* FILA 1 (CORE): Nivel/XP, Dinero ($), Boletos/Migas de Oro, Reputación (⭐), Reloj 24h y Clima */}
-      <div className="bakery-scroll pointer-events-auto flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-[#eca646]/50 bg-[#fffcf5]/95 px-1 py-[1px] text-[9.5px] text-[#361c10] shadow-[0_2px_6px_rgba(62,28,12,0.12)] sm:gap-1.5 sm:px-2 sm:text-[10px]">
+      <div className="bakery-scroll pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-[#d9953e]/75 bg-[#fffcf5]/96 px-1.5 py-[2px] text-[10px] text-[#2e160b] shadow-[0_3px_10px_rgba(45,18,6,0.16)] sm:gap-1.5 sm:px-2.5 sm:text-[10.5px]">
         {/* Nivel + Barra XP compacta (+ Duelo / Nueva Ciudad) */}
         <div
-          className="flex min-h-[26px] shrink-0 items-center gap-1 whitespace-nowrap"
+          className="flex min-h-[28px] shrink-0 items-center gap-1 whitespace-nowrap sm:min-h-[26px]"
           title={`${c.level} ${snapshot.level} · ${snapshot.xp}/${snapshot.xpToNext} XP`}
         >
-          <span className="inline-flex items-center gap-0.5 rounded-md bg-[#f3e8ff] px-1 py-0.5 font-mono-tabular text-[9.5px] font-extrabold text-[#6d28d9]">
-            <Award strokeWidth={2.2} className="h-3 w-3 shrink-0 text-[#7c3aed]" />
+          <span className="inline-flex items-center gap-0.5 rounded-md border border-[#c4b5fd]/70 bg-[#f3e8ff] px-1.5 py-0.5 font-mono-tabular text-[10px] font-black text-[#5b21b6]">
+            <Award strokeWidth={2.2} className="h-3 w-3 shrink-0 text-[#6d28d9]" />
             {t.lvShort}
             {snapshot.level}
           </span>
@@ -275,17 +275,21 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
 
         <div className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
 
-        {/* Dinero en Caja ($) */}
+        {/* Dinero en Caja ($) — jerarquía principal */}
         <div
           ref={cashCounterRef}
-          className={`flex min-h-[26px] shrink-0 items-center gap-1 rounded-md px-1.5 transition-transform duration-150 whitespace-nowrap ${
-            cashHighlight ? 'scale-105 bg-[#d1fae5]' : 'bg-[#ecfdf5]'
+          className={`flex min-h-[28px] shrink-0 items-center gap-1 rounded-md border px-2 transition-transform duration-150 whitespace-nowrap sm:min-h-[26px] ${
+            cashHighlight
+              ? 'scale-105 border-[#10b981] bg-[#bbf7d0]'
+              : 'border-[#34d399]/60 bg-[#e6fbf2]'
           }`}
           title={t.cashTitle}
         >
-          <BakeryCoinIcon className="h-3 w-3 shrink-0 text-[#059669]" />
-          <span className="text-[9px] font-bold text-[#0f766e]">{t.cash}</span>
-          <span className="font-mono-tabular text-[10.5px] font-black text-[#047857] sm:text-[11.5px]">
+          <BakeryCoinIcon className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
+          <span className="hidden text-[9.5px] font-extrabold text-[#065f46] sm:inline">
+            {t.cash}
+          </span>
+          <span className="font-mono-tabular text-[11.5px] font-black text-[#065f46] sm:text-[12.5px]">
             {formatCompactCurrency(snapshot.money)}
           </span>
         </div>
@@ -412,10 +416,10 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
       </div>
 
       {/* FILA 2 (OPERACIÓN Y ACCESOS): Hornos, Harina, Vitrina, Racha, Ciudad/Sucursal, Nombre, Regalo, Crónicas, Guía */}
-      <div className="bakery-scroll pointer-events-auto flex w-full max-w-fit items-center gap-0.5 overflow-x-auto rounded-lg border border-[#eca646]/45 bg-[#fffaf0]/94 px-1 py-[1px] text-[9px] font-semibold text-[#5a2e16] shadow-2xs sm:gap-1.5 sm:px-2 sm:text-[9.5px]">
+      <div className="bakery-scroll pointer-events-auto flex w-full max-w-fit items-center gap-1 overflow-x-auto rounded-lg border border-[#e0a85b]/60 bg-[#fff9ec]/95 px-1.5 py-[2px] text-[9.5px] font-semibold text-[#4a2010] shadow-[0_2px_6px_rgba(45,18,6,0.1)] sm:gap-1.5 sm:px-2 sm:text-[10px]">
         {/* Hornos */}
         <div
-          className="flex min-h-[24px] shrink-0 items-center gap-0.5 whitespace-nowrap"
+          className="flex min-h-[26px] shrink-0 items-center gap-0.5 whitespace-nowrap sm:min-h-[24px]"
           title={`${lang === 'en' ? 'Ovens' : 'Hornos'}: ${snapshot.activeBatches.length}/${snapshot.maxOvenSlots}`}
         >
           <ArtisanOvenIcon
@@ -596,27 +600,27 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             }
           }}
           aria-expanded={quickTravelOpen}
-          className={`flex min-h-[24px] shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 font-extrabold transition-colors whitespace-nowrap ${
+          className={`flex min-h-[28px] shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 font-extrabold transition-colors focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[24px] sm:px-1.5 ${
             hasNewCity
-              ? 'bg-gradient-to-b from-[#20c5b0] to-[#0d9488] text-white shadow-2xs hover:from-[#26d6bf] hover:to-[#0f766e]'
+              ? 'bg-gradient-to-b from-[#1fc4b0] to-[#0f766e] text-white shadow-2xs hover:from-[#26d6bf] hover:to-[#0f766e]'
               : quickTravelOpen
-                ? 'border border-[#0d9488] bg-[#ccf7ef] text-[#0b5e58]'
-                : 'border border-[#14b8a6]/55 bg-[#e6fbf7] text-[#0f766e] hover:bg-[#ccf7ef]'
+                ? 'border border-[#0f766e] bg-[#ccf7ef] text-[#064e4b]'
+                : 'border border-[#14b8a6]/65 bg-[#e6fbf7] text-[#0b5e58] hover:bg-[#ccf7ef]'
           }`}
           title={`${cityLabel}, ${countryLabel} · ${cityFlavorSummary}`}
           aria-label={`${t.mapBtn}: ${cityLabel}, ${countryLabel}`}
         >
           <span
             aria-hidden="true"
-            className="h-2 w-2 shrink-0 rounded-full border border-black/15"
+            className="h-2 w-2 shrink-0 rounded-full border border-black/20"
             style={{ backgroundColor: hexToCss(worldCity.theme3D.roofMainHex) }}
           />
           <MapPin
             strokeWidth={2.2}
-            className={`h-3 w-3 shrink-0 ${hasNewCity ? 'text-[#ffe8a3]' : 'text-[#ee5a4f]'}`}
+            className={`h-3 w-3 shrink-0 ${hasNewCity ? 'text-[#ffe8a3]' : 'text-[#dc2626]'}`}
           />
           <span className="max-w-[126px] truncate sm:max-w-[175px]">{cityLabel}</span>
-          <span className="font-mono-tabular text-[8.5px] opacity-85">
+          <span className="font-mono-tabular text-[9px] opacity-90">
             {unlockedCount}/{TOTAL_WORLD_COUNTRIES}
           </span>
           {hasNewCity ? (
@@ -664,10 +668,10 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         <button
           type="button"
           onClick={onOpenDailyStreak}
-          className={`flex min-h-[24px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md px-1.5 font-bold transition-colors whitespace-nowrap ${
+          className={`flex min-h-[28px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md px-2 font-extrabold transition-colors focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[24px] sm:px-1.5 ${
             dailyStreakCanClaim
-              ? 'bg-gradient-to-b from-[#ff7a64] to-[#e04842] text-white shadow-2xs hover:from-[#ff8b78] hover:to-[#eb5750]'
-              : 'border border-[#e4b674]/40 bg-[#fff8ea] text-[#7c4620] hover:bg-[#ffefd4] hover:text-[#4a2010]'
+              ? 'bg-gradient-to-b from-[#ff7a64] to-[#dc2626] text-white shadow-2xs hover:from-[#ff8b78] hover:to-[#ef4444]'
+              : 'border border-[#d99d4e]/55 bg-[#fff6e3] text-[#5c2c10] hover:bg-[#ffebd0] hover:text-[#36180a]'
           }`}
           title={t.dailyGiftTitle}
         >
@@ -680,7 +684,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           <button
             type="button"
             onClick={onOpenStoryLog}
-            className="flex min-h-[24px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md border border-[#e4b674]/40 bg-[#fff5d6]/80 px-1.5 font-bold text-[#78350f] transition-colors hover:bg-[#ffecc0] whitespace-nowrap"
+            className="flex min-h-[28px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md border border-[#d99d4e]/55 bg-[#fff4d6] px-2 font-extrabold text-[#5c2c10] transition-colors hover:bg-[#ffe9b8] focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[24px] sm:px-1.5"
             title={lang === 'en' ? 'Bakery Chronicles & Story Log' : 'Crónicas e Historias del Obrador'}
           >
             <BookOpen strokeWidth={2} className="h-3 w-3 shrink-0 text-[#b45309]" />
@@ -692,7 +696,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         <button
           type="button"
           onClick={onOpenGuide}
-          className="flex min-h-[24px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md border border-[#eca646]/45 bg-[#fffcf5] px-1.5 font-bold text-[#4a2010] shadow-2xs transition-colors hover:bg-[#fff2dc] whitespace-nowrap"
+          className="flex min-h-[28px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md border border-[#d9953e]/60 bg-[#fffcf5] px-2 font-extrabold text-[#36180a] shadow-2xs transition-colors hover:bg-[#fff2dc] focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[24px] sm:px-1.5"
           title={lang === 'en' ? 'Guide' : 'Guía'}
           aria-label={lang === 'en' ? 'Guide' : 'Guía'}
         >

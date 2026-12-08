@@ -574,22 +574,29 @@ class WebAdManagerController {
       }
     }
 
-    // 2) Poki commercialBreak
+    // 2) Poki commercialBreak (con temporizador limpio para evitar fugas si resuelve pronto)
     if (
       (provider === 'auto' || provider === 'poki') &&
       typeof window.PokiSDK?.commercialBreak === 'function'
     ) {
       this.beginAdPresentation();
+      let timeoutId: number | null = null;
       try {
         await Promise.race([
           window.PokiSDK.commercialBreak(),
-          new Promise<void>((resolve) => window.setTimeout(resolve, 25_000)),
+          new Promise<void>((resolve) => {
+            timeoutId = window.setTimeout(resolve, 25_000);
+          }),
         ]);
-        this.endAdPresentation();
         return { shown: true, source: 'web_portal_sdk' };
       } catch {
-        this.endAdPresentation();
         return { shown: false, source: 'none', reason: 'poki_error' };
+      } finally {
+        if (timeoutId !== null) {
+          window.clearTimeout(timeoutId);
+          timeoutId = null;
+        }
+        this.endAdPresentation();
       }
     }
 
@@ -674,7 +681,28 @@ class WebAdManagerController {
         }
 
         let settled = false;
+        let safetyTimer: number | null = null;
+        const clearSafety = () => {
+          if (safetyTimer !== null && typeof window !== 'undefined') {
+            window.clearTimeout(safetyTimer);
+            safetyTimer = null;
+          }
+        };
+
         this.beginAdPresentation();
+        if (typeof window !== 'undefined') {
+          safetyTimer = window.setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            safetyTimer = null;
+            this.endAdPresentation();
+            if (this.isCrazyGamesPortal()) {
+              options?.onFailed?.('crazygames_rewarded_timeout');
+            } else {
+              this.runSimulatedFallback(onRewardCallback, options);
+            }
+          }, 35_000);
+        }
 
         try {
           window.CrazyGames.SDK.ad.requestAd('rewarded', {
@@ -684,12 +712,14 @@ class WebAdManagerController {
             adFinished: () => {
               if (settled) return;
               settled = true;
+              clearSafety();
               this.endAdPresentation();
               onRewardCallback('web_portal_sdk');
             },
             adError: (error) => {
               if (settled) return;
               settled = true;
+              clearSafety();
               this.endAdPresentation();
 
               // En portal real de CrazyGames respetamos el fallo/cierre del anuncio sin recompensa gratuita;
@@ -708,6 +738,7 @@ class WebAdManagerController {
         } catch {
           if (!settled) {
             settled = true;
+            clearSafety();
             this.endAdPresentation();
             if (this.isCrazyGamesPortal()) {
               options?.onFailed?.('crazygames_ad_exception');
@@ -731,16 +762,36 @@ class WebAdManagerController {
     const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
     const provider = AD_MANAGER_CONFIG.provider;
 
-    // 2) Poki Web Portal SDK (si está presente en el entorno)
+    // 2) Poki Web Portal SDK (si está presente en el entorno, con timeout de seguridad)
     if (
       isOnline &&
       (provider === 'auto' || provider === 'poki') &&
       typeof window !== 'undefined' &&
       typeof window.PokiSDK?.rewardedBreak === 'function'
     ) {
+      let settled = false;
+      let safetyTimer: number | null = null;
+      const clearSafety = () => {
+        if (safetyTimer !== null) {
+          window.clearTimeout(safetyTimer);
+          safetyTimer = null;
+        }
+      };
+
       this.beginAdPresentation();
+      safetyTimer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        safetyTimer = null;
+        this.endAdPresentation();
+        options?.onFailed?.('poki_rewarded_timeout');
+      }, 35_000);
+
       void window.PokiSDK.rewardedBreak()
         .then((success) => {
+          if (settled) return;
+          settled = true;
+          clearSafety();
           this.endAdPresentation();
           if (success) {
             onRewardCallback('web_portal_sdk');
@@ -749,6 +800,9 @@ class WebAdManagerController {
           }
         })
         .catch(() => {
+          if (settled) return;
+          settled = true;
+          clearSafety();
           this.endAdPresentation();
           this.runSimulatedFallback(onRewardCallback, options);
         });
@@ -767,6 +821,21 @@ class WebAdManagerController {
       if (typeof window.adBreak === 'function') {
         let settled = false;
         let rewardAccepted = false;
+        let safetyTimer: number | null = null;
+        const clearSafety = () => {
+          if (safetyTimer !== null) {
+            window.clearTimeout(safetyTimer);
+            safetyTimer = null;
+          }
+        };
+
+        safetyTimer = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          safetyTimer = null;
+          this.endAdPresentation();
+          this.runSimulatedFallback(onRewardCallback, options);
+        }, 18_000);
 
         try {
           window.adBreak({
@@ -785,17 +854,20 @@ class WebAdManagerController {
             adDismissed: () => {
               if (settled) return;
               settled = true;
+              clearSafety();
               this.endAdPresentation();
               options?.onDismissed?.();
             },
             adViewed: () => {
               if (settled) return;
               settled = true;
+              clearSafety();
               this.endAdPresentation();
               onRewardCallback('web_adsense_h5');
             },
             adBreakDone: (placementInfo) => {
               if (settled) return;
+              clearSafety();
               this.endAdPresentation();
               if (
                 !rewardAccepted ||
@@ -809,6 +881,7 @@ class WebAdManagerController {
           });
           return;
         } catch {
+          clearSafety();
           this.endAdPresentation();
         }
       }
@@ -816,6 +889,18 @@ class WebAdManagerController {
 
     // 4) Fallback limpio de 3 segundos (Vercel / preview local / sin clave / sin conexión)
     this.runSimulatedFallback(onRewardCallback, options);
+  }
+
+  /**
+   * Limpia temporizadores y estados transitorios ante recarga rápida o restauración bfcache.
+   */
+  public resetTransientState(): void {
+    this.clearAdTimers();
+    if (this.adPlaying) {
+      this.endAdPresentation();
+    }
+    this.loadingActive = false;
+    this.gameplayActive = false;
   }
 
   private clearAdTimers(): void {

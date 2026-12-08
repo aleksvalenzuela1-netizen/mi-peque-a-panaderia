@@ -5,9 +5,12 @@
  */
 
 import React from 'react';
-import { Bookmark, Check, Compass, Layers, Maximize2, Move, Paintbrush, Sparkles, Truck, X } from 'lucide-react';
+import { Bookmark, Check, Compass, Layers, Maximize2, Move, Paintbrush, Sparkles, Store, Truck, X } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { getWorldCityByCode } from '../data/worldCities';
 import {
+  AWNING_STYLES_CATALOG,
+  AwningStyleId,
   BakerySnapshot,
   EXPANSION_STAGES,
   FLOOR_STYLES_CATALOG,
@@ -29,6 +32,7 @@ interface BakeryDesignModalProps {
   onBuyParking: () => void;
   onSelectWallColor: (colorId: WallColorId) => void;
   onSelectFloorStyle: (styleId: FloorStyleId) => void;
+  onSelectAwningStyle: (styleId: AwningStyleId) => void;
   onSaveLayoutPreset: (slotId: LayoutPresetSlotId) => void;
   onApplyLayoutPreset: (slotId: LayoutPresetSlotId) => void;
   onOpenMoveMode: () => void;
@@ -42,6 +46,7 @@ export const BakeryDesignModal: React.FC<BakeryDesignModalProps> = ({
   onBuyParking,
   onSelectWallColor,
   onSelectFloorStyle,
+  onSelectAwningStyle,
   onSaveLayoutPreset,
   onApplyLayoutPreset,
   onOpenMoveMode,
@@ -50,6 +55,8 @@ export const BakeryDesignModal: React.FC<BakeryDesignModalProps> = ({
   const { lang, text } = useLanguage();
   const td = text.design;
   const tp = text.placement;
+  const cityInfo = getWorldCityByCode(snapshot.currentCountryCode);
+  const branchCityName = lang === 'en' ? cityInfo.cityEn : cityInfo.cityEs;
 
   const curStage = snapshot.expansionLevel;
   const maxStage = snapshot.maxExpansionLevel;
@@ -70,6 +77,7 @@ export const BakeryDesignModal: React.FC<BakeryDesignModalProps> = ({
     nextStageCfg !== null && snapshot.money >= nextStageCfg.costMoney;
   const unlockedSet = new Set<WallColorId>(snapshot.unlockedWallColors);
   const unlockedFloorsSet = new Set<FloorStyleId>(snapshot.unlockedFloorStyles);
+  const unlockedAwningsSet = new Set<AwningStyleId>(snapshot.unlockedAwningStyles);
 
   return (
     <div
@@ -84,9 +92,18 @@ export const BakeryDesignModal: React.FC<BakeryDesignModalProps> = ({
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-3.5 py-2 text-[#fff9ef] [@media(max-height:540px)]:py-1.5">
           <div className="flex min-w-0 items-center gap-2">
             <Paintbrush className="h-4 w-4 shrink-0 text-[#ffd24c]" />
-            <h2 className="font-display truncate text-sm font-bold sm:text-base">
-              {td.title}
-            </h2>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <h2 className="font-display truncate text-sm font-bold sm:text-base">
+                {td.title}
+              </h2>
+              <span className="hidden shrink-0 items-center gap-1 rounded-md border border-[#ffd894]/35 bg-[#3c190a]/65 px-1.5 py-0.5 text-[10px] font-bold text-[#ffe5b4] sm:inline-flex">
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: cityInfo.badgeColor }}
+                />
+                <span>{branchCityName}</span>
+              </span>
+            </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
@@ -413,6 +430,103 @@ export const BakeryDesignModal: React.FC<BakeryDesignModalProps> = ({
                             ? td.free
                             : td.owned
                           : `$${floor.costMoney}`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Bloque 2C: Diseño de toldo y letrero de fachada (guardado independiente por ciudad) */}
+          <div className="flex shrink-0 flex-col">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Store className="h-3.5 w-3.5 text-[#c85a32]" />
+                <span className="text-xs font-extrabold text-[#4e2612]">
+                  {lang === 'en' ? 'Awning & Storefront Sign' : 'Toldo y Letrero de Fachada'}
+                </span>
+              </div>
+              <span className="hidden text-[11px] font-medium text-[#784625] sm:inline">
+                {lang === 'en'
+                  ? `Saved for ${branchCityName}`
+                  : `Guardado para ${branchCityName}`}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              {AWNING_STYLES_CATALOG.map((style) => {
+                const isActive = snapshot.awningStyleId === style.id;
+                const isOwned = unlockedAwningsSet.has(style.id) || style.costMoney <= 0;
+                const canAfford = isOwned || snapshot.money >= style.costMoney;
+                const label = lang === 'en' ? style.nameEn : style.nameEs;
+
+                return (
+                  <button
+                    key={style.id}
+                    type="button"
+                    disabled={!canAfford && !isActive}
+                    onClick={() => onSelectAwningStyle(style.id)}
+                    className={`group flex cursor-pointer flex-col items-stretch rounded-xl border p-1 text-left transition-colors sm:p-1.5 [@media(max-height:540px)]:p-1 ${
+                      isActive
+                        ? 'border-2 border-[#0d9488] bg-[#ecfdf5] shadow-xs'
+                        : isOwned
+                          ? 'border-[#e6be86]/80 bg-[#fffaf0] hover:border-[#d97706] hover:bg-[#fff3dc]'
+                          : canAfford
+                            ? 'border-[#ecc38b]/65 bg-white hover:border-[#16be7e] hover:bg-[#f0fdf4]'
+                            : 'cursor-not-allowed border-[#e7d8c3] bg-[#faf4ea] opacity-55'
+                    }`}
+                  >
+                    <div className="relative overflow-hidden rounded-lg border border-black/15">
+                      {/* Franjas del toldo */}
+                      <div
+                        className="h-3.5 w-full"
+                        style={{
+                          backgroundImage: `repeating-linear-gradient(90deg, ${style.stripePrimaryHex} 0px, ${style.stripePrimaryHex} 8px, ${style.stripeSecondaryHex} 8px, ${style.stripeSecondaryHex} 16px)`,
+                        }}
+                      />
+                      {/* Cenefa + marquesina del letrero */}
+                      <div
+                        className="h-1 w-full"
+                        style={{ backgroundColor: style.trimHex }}
+                      />
+                      <div
+                        className="flex h-2.5 w-full items-center justify-center px-1"
+                        style={{ backgroundColor: style.signBgTopHex }}
+                      >
+                        <span
+                          className="h-[2px] w-7 rounded-full"
+                          style={{ backgroundColor: style.signBorderHex }}
+                        />
+                      </div>
+                      {isActive && (
+                        <span className="absolute right-1 top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#0d9488] text-white shadow-2xs">
+                          <Check className="h-2.5 w-2.5 stroke-[3]" />
+                        </span>
+                      )}
+                    </div>
+
+                    <span className="mt-1 truncate text-center text-[9.5px] font-bold leading-tight text-[#361c10] sm:text-[10px]">
+                      {label}
+                    </span>
+
+                    <span
+                      className={`font-mono-tabular text-center text-[9px] font-extrabold leading-tight ${
+                        isActive
+                          ? 'text-[#047857]'
+                          : isOwned
+                            ? 'text-[#784625]'
+                            : canAfford
+                              ? 'text-[#b45309]'
+                              : 'text-[#9a785c]'
+                      }`}
+                    >
+                      {isActive
+                        ? td.inUse
+                        : isOwned
+                          ? style.costMoney === 0
+                            ? td.free
+                            : td.owned
+                          : `$${style.costMoney}`}
                     </span>
                   </button>
                 );

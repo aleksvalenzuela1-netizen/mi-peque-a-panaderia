@@ -9,6 +9,8 @@
 
 import * as THREE from 'three';
 import {
+  AWNING_STYLES_CATALOG,
+  AwningStyleConfig,
   BAKERY_LAYOUT,
   BakeryFloorZoneId,
   CoreProductId,
@@ -41,6 +43,7 @@ import {
   createWindowWoodFrameTexture,
   createWindowPaneTexture,
   createWarmInteriorWindowTexture,
+  paintAwningCanvas,
   paintChalkboardCanvas,
   paintGlowingSignCanvas,
 } from './proceduralTextures';
@@ -138,6 +141,7 @@ export interface BakerySceneRefs {
   updateExpansion: (extraHalfW: number, extraBackZ: number) => void;
   setOutdoorZones: (patioLeft: boolean, patioRight: boolean, parking: boolean) => void;
   setFloorStyleMap: (tex: THREE.CanvasTexture) => void;
+  setAwningStyle: (style: AwningStyleConfig, bakeryName: string, lang?: 'es' | 'en') => void;
   floorGrimeSpots: THREE.Object3D[];
   updateBakerySignName: (bakeryName: string, lang?: 'es' | 'en') => void;
   floorZones: Record<BakeryFloorZoneId, FloorZoneSceneNode>;
@@ -1142,10 +1146,12 @@ export function buildBakeryWorld(
     wallGroup.add(pBase, pCollar);
   }
 
-  // Toldo rayado vivo exterior sobre entrada amplia
+  // Toldo rayado vivo exterior sobre entrada amplia (personalizable por sucursal)
+  let activeAwningStyle: AwningStyleConfig = AWNING_STYLES_CATALOG[0];
+  const awningMat = new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.72 });
   const awning = new THREE.Mesh(
     new THREE.BoxGeometry(5.5, 0.09, 1.24),
-    new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.72 }),
+    awningMat,
   );
   awning.position.set(0, 2.32, 5.08);
   awning.rotation.x = 0.28;
@@ -1160,7 +1166,11 @@ export function buildBakeryWorld(
     '★ HORNO ARTESANAL ★',
     maxAnisotropy,
   );
-  const facadeSignFrame = new THREE.Mesh(new THREE.BoxGeometry(3.76, 0.92, 0.16), darkWoodMat);
+  const facadeSignFrameMat = darkWoodMat.clone();
+  const facadeSignFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(3.76, 0.92, 0.16),
+    facadeSignFrameMat,
+  );
   facadeSignFrame.castShadow = true;
   const facadeSignBrass = new THREE.Mesh(new THREE.BoxGeometry(3.86, 1.0, 0.1), brassMat);
   facadeSignBrass.position.z = -0.03;
@@ -5348,6 +5358,21 @@ export function buildBakeryWorld(
       floorMat.map = activeFloorMap;
       floorMat.needsUpdate = true;
     },
+    setAwningStyle: (style: AwningStyleConfig, bakeryName: string, lang: 'es' | 'en' = 'es') => {
+      activeAwningStyle = style;
+      if (awningTex.image instanceof HTMLCanvasElement) {
+        paintAwningCanvas(awningTex.image, style);
+        awningTex.needsUpdate = true;
+      }
+      facadeSignFrameMat.color.setHex(style.signFrameHexNum);
+      const displayTitle = (bakeryName.trim() || 'Miga Mía').toUpperCase();
+      const facadeSubtitle =
+        lang === 'en' ? '★ ARTISAN BAKERY ★' : '★ HORNO ARTESANAL ★';
+      if (facadeSignTex.image instanceof HTMLCanvasElement) {
+        paintGlowingSignCanvas(facadeSignTex.image, displayTitle, facadeSubtitle, style);
+        facadeSignTex.needsUpdate = true;
+      }
+    },
     floorGrimeSpots,
     updateBakerySignName: (bakeryName: string, lang: 'es' | 'en' = 'es') => {
       const displayTitle = (bakeryName.trim() || 'Miga Mía').toUpperCase();
@@ -5359,7 +5384,7 @@ export function buildBakeryWorld(
           : ['Baguette · Croissant', 'Hogaza Masa Madre', 'Horneado Cada Día'];
 
       if (facadeSignTex.image instanceof HTMLCanvasElement) {
-        paintGlowingSignCanvas(facadeSignTex.image, displayTitle, facadeSubtitle);
+        paintGlowingSignCanvas(facadeSignTex.image, displayTitle, facadeSubtitle, activeAwningStyle);
         facadeSignTex.needsUpdate = true;
       }
       if (menuTex.image instanceof HTMLCanvasElement) {
@@ -5648,6 +5673,9 @@ export interface CustomerRig {
   torso: THREE.Mesh;
   carriedBread: THREE.Group;
   bakeryBag: THREE.Group;
+  dineInTray: THREE.Group;
+  visitModeBadge: THREE.Sprite;
+  visitModeKind: 'express_takeaway' | 'dine_in' | null;
   moodBadge: THREE.Mesh;
   moodMat: THREE.MeshBasicMaterial;
   patienceGroup: THREE.Group;
@@ -5855,6 +5883,118 @@ const CUST_HAT_MATS = HAT_COLORS.map((c) => new THREE.MeshStandardMaterial({ col
 const CUST_HAIR_MAT_CACHE = new Map<number, THREE.MeshStandardMaterial>();
 const CUST_SHADOW_MAT_CACHE = new WeakMap<THREE.CanvasTexture, THREE.MeshBasicMaterial>();
 
+// Recursos compartidos para bandeja de consumo en local (charola + taza + pastel) y distintivo Llevar vs Salón
+const DINE_TRAY_BASE_GEO = new THREE.BoxGeometry(0.36, 0.024, 0.24);
+const DINE_TRAY_RIM_GEO = new THREE.BoxGeometry(0.38, 0.036, 0.02);
+const DINE_CUP_GEO = new THREE.CylinderGeometry(0.044, 0.034, 0.085, 8);
+const DINE_COFFEE_GEO = new THREE.CylinderGeometry(0.038, 0.038, 0.012, 8);
+const DINE_SAUCER_GEO = new THREE.CylinderGeometry(0.068, 0.056, 0.014, 8);
+const DINE_PASTRY_GEO = new THREE.BoxGeometry(0.11, 0.068, 0.09);
+const DINE_ICING_GEO = new THREE.BoxGeometry(0.114, 0.018, 0.094);
+
+const DINE_TRAY_WOOD_MAT = new THREE.MeshStandardMaterial({ color: 0x8b5228, roughness: 0.45 });
+const DINE_CUP_PORCELAIN_MAT = new THREE.MeshStandardMaterial({ color: 0xfffaf2, roughness: 0.22 });
+const DINE_COFFEE_MAT = new THREE.MeshStandardMaterial({ color: 0x3b1f10, roughness: 0.25 });
+const DINE_PASTRY_MAT = new THREE.MeshStandardMaterial({ color: 0xe7a34f, roughness: 0.56 });
+const DINE_ICING_MAT = new THREE.MeshStandardMaterial({ color: 0xfff3d6, roughness: 0.35 });
+
+function createVisitModeBadgeSpriteMaterial(
+  mode: 'express_takeaway' | 'dine_in',
+): THREE.SpriteMaterial {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 64, 64);
+    // Sombra base suave
+    ctx.fillStyle = 'rgba(20, 12, 6, 0.26)';
+    ctx.beginPath();
+    ctx.arc(32, 34, 22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Medallón limpio de alto contraste
+    const grad = ctx.createLinearGradient(12, 10, 52, 54);
+    if (mode === 'express_takeaway') {
+      grad.addColorStop(0, '#10b981');
+      grad.addColorStop(1, '#047857');
+    } else {
+      grad.addColorStop(0, '#f59e0b');
+      grad.addColorStop(1, '#b45309');
+    }
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(32, 31, 21, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#fff9ec';
+    ctx.stroke();
+
+    if (mode === 'express_takeaway') {
+      // Bolsa kraft rápida con asa
+      ctx.strokeStyle = '#fff9ec';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(32, 23, 6.5, Math.PI, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#fde68a';
+      ctx.fillRect(21, 24, 22, 20);
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(21, 24, 22, 20);
+      // Rayo rápido sutil
+      ctx.fillStyle = '#047857';
+      ctx.beginPath();
+      ctx.moveTo(33, 27);
+      ctx.lineTo(28, 35);
+      ctx.lineTo(32, 35);
+      ctx.lineTo(30, 41);
+      ctx.lineTo(36, 33);
+      ctx.lineTo(32, 33);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // Taza caliente con platillo para consumo en local
+      ctx.fillStyle = '#fff9ec';
+      ctx.beginPath();
+      ctx.roundRect(21, 25, 19, 14, [2, 2, 7, 7]);
+      ctx.fill();
+      ctx.strokeStyle = '#fff9ec';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(41, 31, 4.5, -Math.PI * 0.45, Math.PI * 0.45);
+      ctx.stroke();
+      // Platillo
+      ctx.fillStyle = '#fef3c7';
+      ctx.beginPath();
+      ctx.roundRect(18, 40, 26, 4.5, 2);
+      ctx.fill();
+      // Vapor suave
+      ctx.strokeStyle = 'rgba(255, 249, 236, 0.9)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(27, 22);
+      ctx.quadraticCurveTo(25, 18, 28, 15);
+      ctx.moveTo(34, 22);
+      ctx.quadraticCurveTo(32, 18, 35, 15);
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+}
+
+export const EXPRESS_TAKEAWAY_BADGE_MAT = createVisitModeBadgeSpriteMaterial('express_takeaway');
+export const DINE_IN_BADGE_MAT = createVisitModeBadgeSpriteMaterial('dine_in');
+
 const SHARED_CUSTOMER_GEOS = new Set<THREE.BufferGeometry>([
   PATIENCE_BAR_BG_GEO,
   PATIENCE_BAR_FILL_GEO,
@@ -5863,6 +6003,13 @@ const SHARED_CUSTOMER_GEOS = new Set<THREE.BufferGeometry>([
   BAG_STICKER_GEO,
   BAG_HANDLE_GEO,
   BAG_MINI_BAGUETTE_GEO,
+  DINE_TRAY_BASE_GEO,
+  DINE_TRAY_RIM_GEO,
+  DINE_CUP_GEO,
+  DINE_COFFEE_GEO,
+  DINE_SAUCER_GEO,
+  DINE_PASTRY_GEO,
+  DINE_ICING_GEO,
   CUST_SHADOW_GEO,
   CUST_LEG_GEO,
   CUST_SHOE_GEO,
@@ -5907,6 +6054,13 @@ const SHARED_CUSTOMER_MATS = new Set<THREE.Material>([
   REACTION_PLACEHOLDER_MAT,
   VIP_BADGE_STAR_MAT,
   CRITIC_BADGE_HAT_MAT,
+  EXPRESS_TAKEAWAY_BADGE_MAT,
+  DINE_IN_BADGE_MAT,
+  DINE_TRAY_WOOD_MAT,
+  DINE_CUP_PORCELAIN_MAT,
+  DINE_COFFEE_MAT,
+  DINE_PASTRY_MAT,
+  DINE_ICING_MAT,
   BAG_KRAFT_MAT,
   BAG_CUFF_MAT,
   BAG_STICKER_MAT,
@@ -6184,6 +6338,44 @@ export function createCustomerRig(
   carriedBread.visible = false;
   bodyPivot.add(carriedBread);
 
+  // Bandeja de Consumo en Local (charola de madera + taza de café + pastel glaseado)
+  const dineInTray = new THREE.Group();
+  const trayBase = new THREE.Mesh(DINE_TRAY_BASE_GEO, DINE_TRAY_WOOD_MAT);
+  const trayRimFront = new THREE.Mesh(DINE_TRAY_RIM_GEO, DINE_TRAY_WOOD_MAT);
+  trayRimFront.position.set(0, 0.012, 0.115);
+  const trayRimBack = new THREE.Mesh(DINE_TRAY_RIM_GEO, DINE_TRAY_WOOD_MAT);
+  trayRimBack.position.set(0, 0.012, -0.115);
+  const traySaucer = new THREE.Mesh(DINE_SAUCER_GEO, DINE_CUP_PORCELAIN_MAT);
+  traySaucer.position.set(-0.085, 0.02, 0.0);
+  const trayCup = new THREE.Mesh(DINE_CUP_GEO, DINE_CUP_PORCELAIN_MAT);
+  trayCup.position.set(-0.085, 0.068, 0.0);
+  const trayCoffee = new THREE.Mesh(DINE_COFFEE_GEO, DINE_COFFEE_MAT);
+  trayCoffee.position.set(-0.085, 0.108, 0.0);
+  const trayPastry = new THREE.Mesh(DINE_PASTRY_GEO, DINE_PASTRY_MAT);
+  trayPastry.position.set(0.08, 0.048, 0.005);
+  const trayIcing = new THREE.Mesh(DINE_ICING_GEO, DINE_ICING_MAT);
+  trayIcing.position.set(0.08, 0.088, 0.005);
+  dineInTray.add(
+    trayBase,
+    trayRimFront,
+    trayRimBack,
+    traySaucer,
+    trayCup,
+    trayCoffee,
+    trayPastry,
+    trayIcing,
+  );
+  dineInTray.position.set(0, 0.22, 0.34);
+  dineInTray.visible = false;
+  bodyPivot.add(dineInTray);
+
+  // Indicador ligero de modo de visita (Bolsa Rápida vs Taza de Salón)
+  const visitModeBadge = new THREE.Sprite(EXPRESS_TAKEAWAY_BADGE_MAT);
+  visitModeBadge.position.set(0.24, tier === 'regular' ? 1.54 : 1.9, 0);
+  visitModeBadge.scale.set(0.28, 0.28, 1);
+  visitModeBadge.renderOrder = 15;
+  visitModeBadge.visible = false;
+
   const moodBadge = new THREE.Mesh(CUST_MOOD_GEO, CUST_MOOD_MAT);
   moodBadge.position.y = tier === 'regular' ? 1.72 : 2.1;
   moodBadge.visible = false;
@@ -6219,7 +6411,17 @@ export function createCustomerRig(
   payBadge.add(coinMesh, ringMesh);
   payBadge.visible = false;
 
-  group.add(shadow, leftLeg, rightLeg, bodyPivot, moodBadge, patienceGroup, reactionBubble, payBadge);
+  group.add(
+    shadow,
+    leftLeg,
+    rightLeg,
+    bodyPivot,
+    moodBadge,
+    patienceGroup,
+    reactionBubble,
+    payBadge,
+    visitModeBadge,
+  );
 
   return {
     group,
@@ -6232,6 +6434,9 @@ export function createCustomerRig(
     torso,
     carriedBread,
     bakeryBag,
+    dineInTray,
+    visitModeBadge,
+    visitModeKind: 'express_takeaway',
     moodBadge,
     moodMat: CUST_MOOD_MAT,
     patienceGroup,

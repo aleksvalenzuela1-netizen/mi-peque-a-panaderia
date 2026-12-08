@@ -83,6 +83,7 @@ class PlatformBridgeController {
 
   private suspended = false;
   private gameplayActive = false;
+  private lastUnloadFlushAt = 0;
   private lastNotifiedSessionKey: string | null = null;
   private lastNotifiedCityCode: string | null = null;
   private lastNotifiedCityLevel = new Map<string, number>();
@@ -211,15 +212,11 @@ class PlatformBridgeController {
     }
   };
 
-  private handlePageHide = (): void => {
-    this.subscribers.forEach((sub) => {
-      try {
-        sub.onVisibilityHidden?.(true);
-      } catch {
-        // Aislar errores
-      }
-    });
-    this.handleSuspend();
+  private flushUnloadOnce = (): void => {
+    const now = Date.now();
+    // Evita doble guardado consecutivo cuando el navegador dispara beforeunload + pagehide juntos
+    if (now - this.lastUnloadFlushAt < 600) return;
+    this.lastUnloadFlushAt = now;
     this.subscribers.forEach((sub) => {
       try {
         sub.onBeforeUnload?.();
@@ -229,8 +226,26 @@ class PlatformBridgeController {
     });
   };
 
+  private handlePageHide = (): void => {
+    this.subscribers.forEach((sub) => {
+      try {
+        sub.onVisibilityHidden?.(true);
+      } catch {
+        // Aislar errores
+      }
+    });
+    this.handleSuspend();
+    AdService.resetTransientOnUnload();
+    this.flushUnloadOnce();
+  };
+
   private handlePageShow = (e: PageTransitionEvent): void => {
     if (e.persisted || (typeof document !== 'undefined' && !document.hidden)) {
+      if (e.persisted) {
+        // Restauración limpia desde bfcache (recarga/vuelta rápida en móvil o Safari)
+        AdService.resetTransientOnUnload();
+        this.notifyViewportChange();
+      }
       this.subscribers.forEach((sub) => {
         try {
           sub.onVisibilityHidden?.(false);
@@ -244,13 +259,8 @@ class PlatformBridgeController {
 
   private handleBeforeUnload = (): void => {
     this.notifyGameplayState(false);
-    this.subscribers.forEach((sub) => {
-      try {
-        sub.onBeforeUnload?.();
-      } catch {
-        // Aislar errores
-      }
-    });
+    AdService.resetTransientOnUnload();
+    this.flushUnloadOnce();
   };
 
   private handleUserReturn = (): void => {
@@ -289,7 +299,8 @@ class PlatformBridgeController {
     this.listenersAttached = true;
 
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
-    // Eventos nativos de pausa/reanudación usados por Capacitor/Cordova Android WebView
+    // Page Lifecycle API (Chrome Android / TWA / WebView) y eventos nativos Capacitor/Cordova
+    document.addEventListener('freeze', this.handleSuspend);
     document.addEventListener('pause', this.handleSuspend);
     document.addEventListener('resume', this.handleResume);
 
@@ -317,6 +328,7 @@ class PlatformBridgeController {
     }
 
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    document.removeEventListener('freeze', this.handleSuspend);
     document.removeEventListener('pause', this.handleSuspend);
     document.removeEventListener('resume', this.handleResume);
 

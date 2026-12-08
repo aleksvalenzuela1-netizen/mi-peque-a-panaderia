@@ -410,24 +410,56 @@ export function createCobbleTexture(maxAnisotropy: number): THREE.CanvasTexture 
   return finalizeColorTexture(canvas, 8, 8, maxAnisotropy);
 }
 
-/** Toldo rayado vivo coral-fresa, crema y cenefa dorada */
-export function createAwningTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
+export interface AwningPaletteSpec {
+  stripePrimaryHex: string;
+  stripeSecondaryHex: string;
+  trimHex: string;
+  trimShadowHex: string;
+}
 
+export interface GlowingSignPaletteSpec {
+  signBgTopHex: string;
+  signBgBottomHex: string;
+  signBorderHex: string;
+  signSubtitleHex: string;
+}
+
+/** Pinta el toldo rayado sobre un canvas existente según el estilo visual de la sucursal */
+export function paintAwningCanvas(
+  canvas: HTMLCanvasElement,
+  palette?: AwningPaletteSpec,
+): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const primary = palette?.stripePrimaryHex ?? '#ef4d42';
+  const secondary = palette?.stripeSecondaryHex ?? '#fffaf0';
+  const trim = palette?.trimHex ?? '#f8bd34';
+  const trimShadow = palette?.trimShadowHex ?? '#d97706';
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
   const stripes = 8;
   const sw = canvas.width / stripes;
   for (let i = 0; i < stripes; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#ef4d42' : '#fffaf0';
+    ctx.fillStyle = i % 2 === 0 ? primary : secondary;
     ctx.fillRect(i * sw, 0, sw, canvas.height);
   }
-  // Ribete dorado inferior
-  ctx.fillStyle = '#f8bd34';
+  // Ribete decorativo inferior
+  ctx.fillStyle = trim;
   ctx.fillRect(0, canvas.height - 14, canvas.width, 14);
-  ctx.fillStyle = '#d97706';
+  ctx.fillStyle = trimShadow;
   ctx.fillRect(0, canvas.height - 17, canvas.width, 3);
+}
+
+/** Toldo rayado vivo personalizable con cenefa decorativa */
+export function createAwningTexture(
+  maxAnisotropy: number,
+  palette?: AwningPaletteSpec,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  paintAwningCanvas(canvas, palette);
 
   return finalizeColorTexture(canvas, 2, 1, maxAnisotropy);
 }
@@ -456,6 +488,7 @@ export function paintGlowingSignCanvas(
   canvas: HTMLCanvasElement,
   title: string,
   subtitle: string,
+  palette?: GlowingSignPaletteSpec,
 ): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -464,18 +497,23 @@ export function paintGlowingSignCanvas(
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
 
+  const bgTop = palette?.signBgTopHex ?? '#4f1e0c';
+  const bgBottom = palette?.signBgBottomHex ?? '#260b04';
+  const borderCol = palette?.signBorderHex ?? '#ffe066';
+  const subtitleCol = palette?.signSubtitleHex ?? '#6ef2de';
+
   const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-  bgGrad.addColorStop(0, '#4f1e0c');
-  bgGrad.addColorStop(0.5, '#371307');
-  bgGrad.addColorStop(1, '#260b04');
+  bgGrad.addColorStop(0, bgTop);
+  bgGrad.addColorStop(0.55, bgTop);
+  bgGrad.addColorStop(1, bgBottom);
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Marco luminoso doble en dorado miel
-  ctx.strokeStyle = '#ffe066';
+  // Marco luminoso doble coordinado con el estilo del toldo
+  ctx.strokeStyle = borderCol;
   ctx.lineWidth = 8;
   ctx.strokeRect(7, 7, w - 14, h - 14);
-  ctx.strokeStyle = 'rgba(255, 236, 172, 0.65)';
+  ctx.strokeStyle = 'rgba(255, 246, 214, 0.58)';
   ctx.lineWidth = 2.5;
   ctx.strokeRect(17, 17, w - 34, h - 34);
 
@@ -489,17 +527,17 @@ export function paintGlowingSignCanvas(
     titleSize -= 2;
     ctx.font = `bold ${titleSize}px Georgia, serif`;
   }
-  ctx.shadowColor = '#ffb72b';
+  ctx.shadowColor = borderCol;
   ctx.shadowBlur = 12;
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#1e0802';
+  ctx.strokeStyle = bgBottom;
   ctx.lineWidth = 6;
   ctx.strokeText(title, w / 2, 56, w - 56);
   ctx.fillStyle = '#fff8dc';
   ctx.fillText(title, w / 2, 56, w - 56);
 
   ctx.shadowBlur = 5;
-  ctx.fillStyle = '#6ef2de';
+  ctx.fillStyle = subtitleCol;
   drawFittedText(
     ctx,
     subtitle,

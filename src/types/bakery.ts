@@ -288,6 +288,28 @@ export interface CustomerEntity {
   hasSalonCombo?: boolean;
   salonDrinkId?: ProductId | null;
   personality?: CustomerPersonality | null;
+  /** Modo de visita: Caja Rápida / Llevar en bolsa o Consumo en Local en mesa */
+  visitMode?: CustomerVisitMode;
+}
+
+export type CustomerVisitMode = 'express_takeaway' | 'dine_in';
+
+export type ShiftMiniGoalKind =
+  | 'sell_pieces'
+  | 'keep_stocked'
+  | 'serve_express'
+  | 'serve_dine_in'
+  | 'clean_streak';
+
+export interface ShiftMiniGoal {
+  id: string;
+  kind: ShiftMiniGoalKind;
+  target: number;
+  progress: number;
+  completed: boolean;
+  rewardMoney: number;
+  rewardXp: number;
+  completedAtMs?: number;
 }
 
 export type PatioSide = 'left' | 'right';
@@ -950,6 +972,159 @@ export const FLOOR_STYLES_CATALOG: FloorStyleConfig[] = [
 
 export function getFloorStyleConfig(id?: string | null): FloorStyleConfig {
   return FLOOR_STYLES_CATALOG.find((f) => f.id === id) ?? FLOOR_STYLES_CATALOG[0];
+}
+
+export type AwningStyleId =
+  | 'classic_boulangerie'
+  | 'paris_navy_gold'
+  | 'mint_pistachio'
+  | 'terracotta_artisan'
+  | 'lavender_provence'
+  | 'espresso_amber'
+  | 'kyoto_matcha'
+  | 'fiesta_marigold';
+
+export interface AwningStyleConfig {
+  id: AwningStyleId;
+  stripePrimaryHex: string;
+  stripeSecondaryHex: string;
+  trimHex: string;
+  trimShadowHex: string;
+  signBgTopHex: string;
+  signBgBottomHex: string;
+  signBorderHex: string;
+  signSubtitleHex: string;
+  signFrameHexNum: number;
+  nameEs: string;
+  nameEn: string;
+  costMoney: number;
+}
+
+export const AWNING_STYLES_CATALOG: AwningStyleConfig[] = [
+  {
+    id: 'classic_boulangerie',
+    stripePrimaryHex: '#ef4d42',
+    stripeSecondaryHex: '#fffaf0',
+    trimHex: '#f8bd34',
+    trimShadowHex: '#d97706',
+    signBgTopHex: '#4f1e0c',
+    signBgBottomHex: '#260b04',
+    signBorderHex: '#ffe066',
+    signSubtitleHex: '#6ef2de',
+    signFrameHexNum: 0x6b3a1d,
+    nameEs: 'Rojo Clásico',
+    nameEn: 'Classic Crimson',
+    costMoney: 0,
+  },
+  {
+    id: 'paris_navy_gold',
+    stripePrimaryHex: '#1e3a5f',
+    stripeSecondaryHex: '#fcf6e8',
+    trimHex: '#f2c14e',
+    trimShadowHex: '#b47b14',
+    signBgTopHex: '#132642',
+    signBgBottomHex: '#0a1526',
+    signBorderHex: '#f8d57e',
+    signSubtitleHex: '#93c5fd',
+    signFrameHexNum: 0x1e293b,
+    nameEs: 'París Azul Oro',
+    nameEn: 'Paris Navy Gold',
+    costMoney: 110,
+  },
+  {
+    id: 'mint_pistachio',
+    stripePrimaryHex: '#159a87',
+    stripeSecondaryHex: '#f5fffb',
+    trimHex: '#fcd34d',
+    trimShadowHex: '#0f766e',
+    signBgTopHex: '#103b35',
+    signBgBottomHex: '#07221f',
+    signBorderHex: '#86efac',
+    signSubtitleHex: '#fde68a',
+    signFrameHexNum: 0x115e59,
+    nameEs: 'Menta Pistache',
+    nameEn: 'Mint Pistachio',
+    costMoney: 175,
+  },
+  {
+    id: 'terracotta_artisan',
+    stripePrimaryHex: '#c85a32',
+    stripeSecondaryHex: '#f9ecd9',
+    trimHex: '#e6a945',
+    trimShadowHex: '#9a3412',
+    signBgTopHex: '#4c2113',
+    signBgBottomHex: '#2b1008',
+    signBorderHex: '#fdba74',
+    signSubtitleHex: '#fef08a',
+    signFrameHexNum: 0x7c2d12,
+    nameEs: 'Terracota Sol',
+    nameEn: 'Sun Terracotta',
+    costMoney: 240,
+  },
+  {
+    id: 'lavender_provence',
+    stripePrimaryHex: '#7c5aa6',
+    stripeSecondaryHex: '#faf5ff',
+    trimHex: '#f4c95d',
+    trimShadowHex: '#5b3c85',
+    signBgTopHex: '#2f1c47',
+    signBgBottomHex: '#1b0f2c',
+    signBorderHex: '#e9d5ff',
+    signSubtitleHex: '#f9a8d4',
+    signFrameHexNum: 0x4c1d95,
+    nameEs: 'Lavanda Provenza',
+    nameEn: 'Provence Lavender',
+    costMoney: 320,
+  },
+  {
+    id: 'espresso_amber',
+    stripePrimaryHex: '#3b2417',
+    stripeSecondaryHex: '#f3dfbe',
+    trimHex: '#f59e0b',
+    trimShadowHex: '#92400e',
+    signBgTopHex: '#26140b',
+    signBgBottomHex: '#120804',
+    signBorderHex: '#fbbf24',
+    signSubtitleHex: '#fdba74',
+    signFrameHexNum: 0x3f2314,
+    nameEs: 'Bistró Espresso',
+    nameEn: 'Espresso Bistro',
+    costMoney: 410,
+  },
+  {
+    id: 'kyoto_matcha',
+    stripePrimaryHex: '#4f7738',
+    stripeSecondaryHex: '#f8f5e6',
+    trimHex: '#d99b38',
+    trimShadowHex: '#365314',
+    signBgTopHex: '#1d2f17',
+    signBgBottomHex: '#0f1a0c',
+    signBorderHex: '#bef264',
+    signSubtitleHex: '#fde047',
+    signFrameHexNum: 0x365314,
+    nameEs: 'Matcha Kioto',
+    nameEn: 'Kyoto Matcha',
+    costMoney: 520,
+  },
+  {
+    id: 'fiesta_marigold',
+    stripePrimaryHex: '#c81d4e',
+    stripeSecondaryHex: '#ffcf48',
+    trimHex: '#14b8a6',
+    trimShadowHex: '#881337',
+    signBgTopHex: '#4a0d24',
+    signBgBottomHex: '#290613',
+    signBorderHex: '#fde047',
+    signSubtitleHex: '#5eead4',
+    signFrameHexNum: 0x881337,
+    nameEs: 'Fiesta Cempasúchil',
+    nameEn: 'Marigold Fiesta',
+    costMoney: 640,
+  },
+];
+
+export function getAwningStyleConfig(id?: string | null): AwningStyleConfig {
+  return AWNING_STYLES_CATALOG.find((a) => a.id === id) ?? AWNING_STYLES_CATALOG[0];
 }
 
 export interface BakeryExpansionMetrics {
@@ -1903,6 +2078,7 @@ export interface FurnitureLayoutPreset {
   storedMovableObjects?: MovableObjectId[];
   wallColorId?: WallColorId;
   floorStyleId?: FloorStyleId;
+  awningStyleId?: AwningStyleId;
 }
 
 /**
@@ -1968,6 +2144,9 @@ export interface CityPlacementSaveState {
   unlockedWallColors?: WallColorId[];
   floorStyleId?: FloorStyleId;
   unlockedFloorStyles?: FloorStyleId[];
+  awningStyleId?: AwningStyleId;
+  unlockedAwningStyles?: AwningStyleId[];
+  shiftMiniGoals?: ShiftMiniGoal[];
   expansionLevel?: number;
   patioLeftUnlocked?: boolean;
   patioRightUnlocked?: boolean;
@@ -1989,6 +2168,9 @@ export interface BakerySaveData {
   unlockedWallColors?: WallColorId[];
   floorStyleId?: FloorStyleId;
   unlockedFloorStyles?: FloorStyleId[];
+  awningStyleId?: AwningStyleId;
+  unlockedAwningStyles?: AwningStyleId[];
+  shiftMiniGoals?: ShiftMiniGoal[];
   cleanliness?: number;
   isOpen: boolean;
   money: number;
@@ -2143,7 +2325,8 @@ export interface SimEvent {
     | 'review_bubble'
     | 'cash_pickup'
     | 'floor_zone_unlock'
-    | 'bread_place';
+    | 'bread_place'
+    | 'shift_goal_complete';
   x: number;
   y: number;
   z: number;
@@ -2216,6 +2399,11 @@ export interface BakerySnapshot {
   unlockedWallColors: WallColorId[];
   floorStyleId: FloorStyleId;
   unlockedFloorStyles: FloorStyleId[];
+  awningStyleId: AwningStyleId;
+  unlockedAwningStyles: AwningStyleId[];
+  shiftMiniGoals: ShiftMiniGoal[];
+  expressCustomerCount: number;
+  dineInCustomerCount: number;
   cleanliness: number; // 0..100
   cleanlinessDecayPerSec: number;
   isOpen: boolean;

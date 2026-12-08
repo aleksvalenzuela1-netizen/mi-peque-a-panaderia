@@ -16,6 +16,8 @@ import {
   AchievementItem,
   ActiveBoosts,
   AdRewardType,
+  AWNING_STYLES_CATALOG,
+  AwningStyleId,
   BAKERY_LAYOUT,
   BakeryExpansionMetrics,
   BakeryFloorZoneId,
@@ -49,6 +51,7 @@ import {
   CustomerState,
   CustomerPersonality,
   CustomerTier,
+  CustomerVisitMode,
   DEFAULT_CORE_PLACEMENTS,
   DEFAULT_MOVABLE_PLACEMENTS,
   DEFAULT_SHOP_ITEM_PLACEMENTS,
@@ -119,6 +122,8 @@ import {
   STATION_STAR_RECIPES,
   SecurityUpgradeId,
   SessionMissionItem,
+  ShiftMiniGoal,
+  ShiftMiniGoalKind,
   ShopItemId,
   SHOP_ITEMS_CATALOG,
   SIDE_MISSIONS_TEMPLATES,
@@ -231,6 +236,9 @@ export class BakerySimulation {
   unlockedWallColors: Set<WallColorId> = new Set(['cream_vanilla']);
   floorStyleId: FloorStyleId = 'classic_checker';
   unlockedFloorStyles: Set<FloorStyleId> = new Set(['classic_checker']);
+  awningStyleId: AwningStyleId = 'classic_boulangerie';
+  unlockedAwningStyles: Set<AwningStyleId> = new Set(['classic_boulangerie']);
+  shiftMiniGoals: ShiftMiniGoal[] = [];
   cleanliness = 100;
   unlockedFloorZones: Set<BakeryFloorZoneId> = new Set();
   cashPiles: CashPileEntity[] = [];
@@ -1112,6 +1120,7 @@ export class BakerySimulation {
       claimed: false,
     }));
     this.initDailyMissionsForDay(this.dayNumber);
+    this.initShiftMiniGoalsForDay(this.dayNumber);
     this.achievements = ACHIEVEMENTS_CATALOG.map((a) => ({
       ...a,
       progress: 0,
@@ -1140,6 +1149,124 @@ export class BakerySimulation {
         completed: false,
       },
     ];
+  }
+
+  private initShiftMiniGoalsForDay(day: number): void {
+    const safeDay = Math.max(1, Math.floor(day));
+    const lvl = Math.max(1, Math.floor(this.level));
+    const cityHash = (this.currentCountryCode || 'mx')
+      .split('')
+      .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+    const rot = (safeDay + cityHash) % 4;
+    const hasTables = this.hasAnySalonTables();
+
+    const makeGoal = (kind: ShiftMiniGoalKind, slot: number): ShiftMiniGoal => {
+      switch (kind) {
+        case 'sell_pieces': {
+          const target = Math.min(30, 12 + (lvl - 1) * 3);
+          return {
+            id: `shift_${safeDay}_${slot}_sell`,
+            kind,
+            target,
+            progress: 0,
+            completed: false,
+            rewardMoney: 45 + lvl * 15,
+            rewardXp: 8,
+          };
+        }
+        case 'keep_stocked':
+          return {
+            id: `shift_${safeDay}_${slot}_stocked`,
+            kind,
+            target: 30,
+            progress: 0,
+            completed: false,
+            rewardMoney: 40 + lvl * 12,
+            rewardXp: 7,
+          };
+        case 'serve_express': {
+          const target = Math.min(12, 5 + Math.floor(lvl * 0.8));
+          return {
+            id: `shift_${safeDay}_${slot}_express`,
+            kind,
+            target,
+            progress: 0,
+            completed: false,
+            rewardMoney: 50 + lvl * 14,
+            rewardXp: 8,
+          };
+        }
+        case 'serve_dine_in': {
+          const target = Math.min(8, 3 + Math.floor(lvl * 0.6));
+          return {
+            id: `shift_${safeDay}_${slot}_dinein`,
+            kind,
+            target,
+            progress: 0,
+            completed: false,
+            rewardMoney: 60 + lvl * 16,
+            rewardXp: 10,
+          };
+        }
+        case 'clean_streak':
+        default:
+          return {
+            id: `shift_${safeDay}_${slot}_clean`,
+            kind: 'clean_streak',
+            target: 25,
+            progress: 0,
+            completed: false,
+            rewardMoney: 38 + lvl * 10,
+            rewardXp: 6,
+          };
+      }
+    };
+
+    const primaryKind: ShiftMiniGoalKind =
+      rot === 0 || rot === 2
+        ? 'sell_pieces'
+        : hasTables && rot === 3
+          ? 'serve_dine_in'
+          : 'serve_express';
+    const secondaryPool: ShiftMiniGoalKind[] = hasTables
+      ? ['keep_stocked', 'serve_dine_in', 'clean_streak', 'serve_express']
+      : ['keep_stocked', 'serve_express', 'clean_streak'];
+    const secondaryKind =
+      secondaryPool.find((k, idx) => k !== primaryKind && idx === rot % secondaryPool.length) ??
+      secondaryPool.find((k) => k !== primaryKind) ??
+      'keep_stocked';
+
+    this.shiftMiniGoals = [makeGoal(primaryKind, 0), makeGoal(secondaryKind, 1)];
+  }
+
+  private advanceShiftMiniGoal(kind: ShiftMiniGoalKind, delta: number): void {
+    if (delta <= 0 || this.shiftMiniGoals.length === 0) return;
+    for (let i = 0; i < this.shiftMiniGoals.length; i++) {
+      const g = this.shiftMiniGoals[i];
+      if (g.completed || g.kind !== kind) continue;
+      g.progress = Math.min(g.target, g.progress + delta);
+      if (g.progress >= g.target) {
+        g.progress = g.target;
+        g.completed = true;
+        g.completedAtMs = Date.now();
+        this.money = Math.round((this.money + g.rewardMoney) * 100) / 100;
+        this.dayTipsEarned += g.rewardMoney;
+        this.economy.totalRevenue += g.rewardMoney;
+        this.lifetimeRevenueAllCycles += g.rewardMoney;
+        this.addXp(g.rewardXp);
+        const cashSpot = this.getRegisterCashSpot();
+        this.pendingEvents.push({
+          id: `shift_goal_${g.id}_${Date.now()}`,
+          type: 'shift_goal_complete',
+          x: cashSpot.x,
+          y: 1.9,
+          z: cashSpot.z,
+          amount: g.rewardMoney,
+          eventKey: g.kind,
+          eventParams: { xp: g.rewardXp },
+        });
+      }
+    }
   }
 
   private initDailyMissionsForDay(day: number): void {
@@ -2086,6 +2213,233 @@ export class BakerySimulation {
     this.staff.guardOnDuty = this.staff.guardActive && (hour >= 21 || hour < 5);
   }
 
+  /**
+   * Avanza hacia (tx, tz) limitando el paso a la distancia restante para evitar
+   * rebotes u oscilaciones en velocidades 2x/3x o con personal de alta velocidad.
+   */
+  private moveTowardPoint(
+    x: number,
+    z: number,
+    tx: number,
+    tz: number,
+    maxStep: number,
+    arrivalThreshold = 0.16,
+  ): { x: number; z: number; rotY: number; arrived: boolean } {
+    const dx = tx - x;
+    const dz = tz - z;
+    const dist = Math.hypot(dx, dz);
+    if (dist <= arrivalThreshold || maxStep >= dist) {
+      return {
+        x: tx,
+        z: tz,
+        rotY: dist > 0.001 ? Math.atan2(dx, dz) : 0,
+        arrived: true,
+      };
+    }
+    const ratio = maxStep / dist;
+    return {
+      x: x + dx * ratio,
+      z: z + dz * ratio,
+      rotY: Math.atan2(dx, dz),
+      arrived: false,
+    };
+  }
+
+  private getRegisterCustomerPaySpot(): { x: number; z: number; rotY: number } {
+    const regTf = this.placedObjects.get('station_register');
+    if (regTf) {
+      const rad = (regTf.rotSteps * Math.PI) / 2;
+      // Lado de atención al cliente frente a la caja
+      const frontX = regTf.gx + Math.sin(rad) * 1.12;
+      const frontZ = regTf.gz + Math.cos(rad) * 1.12;
+      return {
+        x: Math.max(-4.35, Math.min(4.35, frontX)),
+        z: Math.max(-2.1, Math.min(3.85, frontZ)),
+        rotY: Math.atan2(regTf.gx - frontX, regTf.gz - frontZ),
+      };
+    }
+    return {
+      x: BAKERY_LAYOUT.registerPaySpot.x,
+      z: BAKERY_LAYOUT.registerPaySpot.z,
+      rotY: Math.PI,
+    };
+  }
+
+  private getQueueSlotPosition(rank: number): { x: number; z: number; rotY: number } {
+    const paySpot = this.getRegisterCustomerPaySpot();
+    if (rank <= 0) return paySpot;
+    const regTf = this.placedObjects.get('station_register');
+    const isDefaultRegister =
+      !regTf ||
+      (Math.abs(regTf.gx - BAKERY_LAYOUT.registerPaySpot.x) < 0.85 &&
+        Math.abs(regTf.gz - (BAKERY_LAYOUT.registerPaySpot.z - 1.15)) < 0.95);
+    if (isDefaultRegister && rank - 1 < BAKERY_LAYOUT.queueSlots.length) {
+      const slot = BAKERY_LAYOUT.queueSlots[rank - 1];
+      return {
+        x: slot.x,
+        z: slot.z,
+        rotY: Math.atan2(paySpot.x - slot.x, paySpot.z - slot.z),
+      };
+    }
+    // Fila orgánica en arco suave hacia el centro del local sin tapar la puerta
+    const spacing = 0.72;
+    const stepBack = Math.min(rank, 5);
+    const dirX = paySpot.x >= 0 ? -0.45 : 0.45;
+    const qx = Math.max(-4.2, Math.min(4.2, paySpot.x + dirX * Math.max(0, stepBack - 1) * spacing));
+    const qz = Math.max(-1.8, Math.min(3.85, paySpot.z + Math.min(stepBack, 2) * 0.68));
+    return {
+      x: qx,
+      z: qz,
+      rotY: Math.atan2(paySpot.x - qx, paySpot.z - qz),
+    };
+  }
+
+  private resolveBestBrowseTarget(
+    desiredProduct: ProductId,
+    excludeCustomerId?: string,
+  ): { x: number; z: number; rotY: number } {
+    const isBeverage = Boolean(PRODUCTS_CATALOG[desiredProduct]?.isBeverage);
+    const isColdSweet =
+      desiredProduct === 'tarta' ||
+      desiredProduct === 'canela' ||
+      desiredProduct === 'brioche' ||
+      desiredProduct === 'pan_chocolate' ||
+      desiredProduct.startsWith('recipe_');
+
+    const candidates: Array<{ x: number; z: number; lookX: number; lookZ: number; priority: number }> =
+      [];
+
+    // 1) Estación de café de olla / espresso para bebidas
+    if (isBeverage && (this.unlockedFloorZones.has('coffee_bar') || this.hasEspressoMachinePlaced())) {
+      const coffeeSpot = this.getEspressoMachineStandSpot();
+      const offsets = [0, -0.58, 0.58];
+      for (const ox of offsets) {
+        const cx = Math.max(-4.3, Math.min(4.3, coffeeSpot.x + ox));
+        const cz = Math.max(-1.8, Math.min(3.6, coffeeSpot.z + 1.25));
+        candidates.push({ x: cx, z: cz, lookX: coffeeSpot.x, lookZ: coffeeSpot.z - 0.5, priority: 0 });
+      }
+    }
+
+    // 2) Vitrina de pasteles fríos para postres/pan dulce cuando está desbloqueada
+    if (isColdSweet && this.unlockedFloorZones.has('cold_pastry_case')) {
+      const coldCenter = { x: 4.15, z: -1.85 };
+      const coldOffsets = [
+        { x: 3.15, z: -1.85 },
+        { x: 3.15, z: -1.15 },
+        { x: 3.35, z: -2.45 },
+      ];
+      for (const pt of coldOffsets) {
+        candidates.push({
+          x: pt.x,
+          z: pt.z,
+          lookX: coldCenter.x,
+          lookZ: coldCenter.z,
+          priority: 0,
+        });
+      }
+    }
+
+    // 3) Vitrinas colocadas en la panadería (respetando su posición real en modo edición)
+    const placedDisplays = this.getOwnedArtisanDisplayIds().filter((id) =>
+      this.placedObjects.has(id),
+    );
+    if (placedDisplays.length > 0) {
+      const spreadOffsets = [-0.62, 0, 0.62];
+      for (let di = 0; di < placedDisplays.length; di++) {
+        const disp = this.getDisplayWorldPos(di);
+        for (const ox of spreadOffsets) {
+          const cx = Math.max(-4.3, Math.min(4.3, disp.x + ox));
+          const cz = Math.max(-2.1, Math.min(3.75, disp.z + 0.98));
+          candidates.push({
+            x: cx,
+            z: cz,
+            lookX: disp.x,
+            lookZ: disp.z,
+            priority: isBeverage && candidates.length > 0 ? 1.2 : 0.2,
+          });
+        }
+      }
+    }
+
+    // Respaldo al layout clásico si no hubo candidatos colocados
+    if (candidates.length === 0) {
+      const fallback = getDisplaySpotForProduct(desiredProduct);
+      const offsets = [0, -0.52, 0.52];
+      for (const ox of offsets) {
+        candidates.push({
+          x: Math.max(-4.3, Math.min(4.3, fallback.x + ox)),
+          z: fallback.z,
+          lookX: fallback.x,
+          lookZ: fallback.z - 0.9,
+          priority: 0,
+        });
+      }
+    }
+
+    let best = candidates[0];
+    let bestScore = Infinity;
+    for (let ci = 0; ci < candidates.length; ci++) {
+      const cand = candidates[ci];
+      let crowdPenalty = 0;
+      for (let i = 0; i < this.customers.length; i++) {
+        const other = this.customers[i];
+        if (other.id === excludeCustomerId) continue;
+        if (other.state !== 'entering' && other.state !== 'browsing') continue;
+        const ox = other.state === 'entering' ? other.targetX : other.x;
+        const oz = other.state === 'entering' ? other.targetZ : other.z;
+        const d = Math.hypot(ox - cand.x, oz - cand.z);
+        if (d < 0.72) {
+          crowdPenalty += 3.5 - d * 2.5;
+        }
+      }
+      // Preferir posiciones libres y de mayor afinidad a la estación del producto
+      const score = cand.priority + crowdPenalty + (ci % 3) * 0.08;
+      if (score < bestScore) {
+        bestScore = score;
+        best = cand;
+      }
+    }
+
+    return {
+      x: best.x,
+      z: best.z,
+      rotY: Math.atan2(best.lookX - best.x, best.lookZ - best.z),
+    };
+  }
+
+  private pickBestAlternativeProduct(c: CustomerEntity, maxPriceRatio = 1.45): ProductId | null {
+    let bestId: ProductId | null = null;
+    let bestScore = -Infinity;
+    const orderables = this.getOrderableProductIds();
+    for (let i = 0; i < orderables.length; i++) {
+      const pid = orderables[i];
+      if (pid === c.desiredProduct) continue;
+      const st = this.products[pid];
+      const cfg = PRODUCTS_CATALOG[pid];
+      if (!st || !cfg || st.stock <= 0) continue;
+      const ratio = st.price / Math.max(0.5, cfg.fairPrice);
+      if (ratio > maxPriceRatio) continue;
+      let score = Math.min(12, st.stock) * 1.4 - (ratio - 1) * 4;
+      if (c.personality === 'coffee_lover' && cfg.isBeverage) score += 6;
+      if (
+        (c.personality === 'sweet_craving' || c.personality === 'birthday') &&
+        (pid === 'croissant' ||
+          pid === 'canela' ||
+          pid === 'brioche' ||
+          pid === 'tarta' ||
+          pid === 'pan_chocolate' ||
+          pid.startsWith('recipe_'))
+      ) {
+        score += 5;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestId = pid;
+      }
+    }
+    return bestId;
+  }
+
   private updateStaff(dt: number): void {
     this.syncStaffVisuals();
     const timeScale = this.speed;
@@ -2116,7 +2470,7 @@ export class BakerySimulation {
 
     const moraleMult = this.getStaffSpeedMultiplier();
 
-    // 1) PANADERO DE HORNOS NPC: prioriza demanda real de clientes, encadena 2º horno y surte vitrina fría
+    // 1) PANADERO DE HORNOS NPC: elige el horno libre más cercano, prioriza demanda real y surte la vitrina más útil
     if (this.staff.bakerActive) {
       const bakerMembers = this.hiredStaff.filter((s) => s.role === 'baker');
       const bakerSkillSpeed = Math.max(
@@ -2144,18 +2498,50 @@ export class BakerySimulation {
         this.bakerWaitTimer = Math.max(0, this.bakerWaitTimer - dt * timeScale);
       } else if (this.bakerAiPhase === 'to_display' || this.bakerPendingRestock) {
         this.bakerAiPhase = 'to_display';
+        // Elegir la vitrina más útil (vitrina fría si está desbloqueada y conviene, o la vitrina colocada más cercana)
+        const sweetStockLow =
+          (this.products.tarta?.stock ?? 0) <= 3 ||
+          (this.products.canela?.stock ?? 0) <= 3 ||
+          (this.products.brioche?.stock ?? 0) <= 3;
         const targetColdCase =
-          this.unlockedFloorZones.has('cold_pastry_case') && this.economy.batchesBaked % 2 === 1;
-        const disp = targetColdCase ? { x: 3.95, z: -2.1 } : this.getDisplayWorldPos(0);
+          this.unlockedFloorZones.has('cold_pastry_case') &&
+          (sweetStockLow || this.economy.batchesBaked % 3 === 1);
+        let disp: { x: number; z: number };
+        if (targetColdCase) {
+          disp = { x: 3.95, z: -2.1 };
+        } else {
+          const placedDisplays = this.getOwnedArtisanDisplayIds().filter((id) =>
+            this.placedObjects.has(id),
+          );
+          let bestDisp = this.getDisplayWorldPos(0);
+          let bestDist = Math.hypot(
+            bestDisp.x - this.staff.bakerX,
+            bestDisp.z - 0.85 - this.staff.bakerZ,
+          );
+          for (let di = 1; di < placedDisplays.length; di++) {
+            const cand = this.getDisplayWorldPos(di);
+            const d = Math.hypot(cand.x - this.staff.bakerX, cand.z - 0.85 - this.staff.bakerZ);
+            if (d < bestDist) {
+              bestDist = d;
+              bestDisp = cand;
+            }
+          }
+          disp = bestDisp;
+        }
         const tx = disp.x;
         const tz = disp.z - (targetColdCase ? 0.0 : 0.85);
-        const dx = tx - this.staff.bakerX;
-        const dz = tz - this.staff.bakerZ;
-        const dist = Math.hypot(dx, dz);
-        if (dist > 0.24) {
-          this.staff.bakerX += (dx / dist) * walkSpeed * dt * timeScale;
-          this.staff.bakerZ += (dz / dist) * walkSpeed * dt * timeScale;
-          this.staff.bakerRotY = Math.atan2(dx, dz);
+        const stepRes = this.moveTowardPoint(
+          this.staff.bakerX,
+          this.staff.bakerZ,
+          tx,
+          tz,
+          walkSpeed * dt * timeScale,
+          0.22,
+        );
+        this.staff.bakerX = stepRes.x;
+        this.staff.bakerZ = stepRes.z;
+        if (!stepRes.arrived) {
+          this.staff.bakerRotY = stepRes.rotY;
           this.staff.bakerTask = 'restocking';
           this.staff.bakerWalkPhase += dt * (6.8 + (bakerSkillSpeed - 1) * 0.45) * timeScale;
         } else {
@@ -2175,13 +2561,18 @@ export class BakerySimulation {
         const ovenPos = this.getOvenWorldPos(this.bakerTargetOvenIdx);
         const tx = ovenPos.x;
         const tz = ovenPos.z + 0.85;
-        const dx = tx - this.staff.bakerX;
-        const dz = tz - this.staff.bakerZ;
-        const dist = Math.hypot(dx, dz);
-        if (dist > 0.24) {
-          this.staff.bakerX += (dx / dist) * walkSpeed * dt * timeScale;
-          this.staff.bakerZ += (dz / dist) * walkSpeed * dt * timeScale;
-          this.staff.bakerRotY = Math.atan2(dx, dz);
+        const stepRes = this.moveTowardPoint(
+          this.staff.bakerX,
+          this.staff.bakerZ,
+          tx,
+          tz,
+          walkSpeed * dt * timeScale,
+          0.22,
+        );
+        this.staff.bakerX = stepRes.x;
+        this.staff.bakerZ = stepRes.z;
+        if (!stepRes.arrived) {
+          this.staff.bakerRotY = stepRes.rotY;
           this.staff.bakerTask = 'baking';
           this.staff.bakerWalkPhase += dt * (6.8 + (bakerSkillSpeed - 1) * 0.45) * timeScale;
         } else {
@@ -2197,11 +2588,16 @@ export class BakerySimulation {
         const maxStock = this.getMaxStockPerProduct();
         if (this.activeBatches.length < maxSlots) {
           const busySet = new Set(this.activeBatches.map((b) => b.ovenIndex));
+          // Elegir el horno libre más cercano al panadero para eliminar caminatas innecesarias
           let freeOvenIdx = -1;
+          let freeOvenDist = Infinity;
           for (let idx = 0; idx < maxSlots; idx++) {
-            if (!busySet.has(idx)) {
+            if (busySet.has(idx)) continue;
+            const pos = this.getOvenWorldPos(idx);
+            const d = Math.hypot(pos.x - this.staff.bakerX, pos.z + 0.85 - this.staff.bakerZ);
+            if (d < freeOvenDist) {
+              freeOvenDist = d;
               freeOvenIdx = idx;
-              break;
             }
           }
           if (freeOvenIdx >= 0) {
@@ -2267,19 +2663,36 @@ export class BakerySimulation {
         }
 
         if (this.bakerAiPhase === 'idle') {
-          const home = this.getOvenWorldPos(0);
-          const hx = home.x + 0.65;
-          const hz = home.z + 0.95;
-          const dx = hx - this.staff.bakerX;
-          const dz = hz - this.staff.bakerZ;
-          const dist = Math.hypot(dx, dz);
-          if (dist > 0.28) {
-            this.staff.bakerX += (dx / dist) * (walkSpeed * 0.78) * dt * timeScale;
-            this.staff.bakerZ += (dz / dist) * (walkSpeed * 0.78) * dt * timeScale;
-            this.staff.bakerRotY = Math.atan2(dx, dz);
+          // Si una tanda está por salir pronto, esperar junto a ese horno en lugar de regresar al horno 0
+          let stageOvenIdx = 0;
+          let soonestRem = Infinity;
+          for (let bi = 0; bi < this.activeBatches.length; bi++) {
+            const b = this.activeBatches[bi];
+            const rem = b.duration - b.elapsed;
+            if (rem < soonestRem) {
+              soonestRem = rem;
+              stageOvenIdx = b.ovenIndex;
+            }
+          }
+          const home = this.getOvenWorldPos(stageOvenIdx);
+          const hx = home.x + (soonestRem <= 2.8 ? 0 : 0.65);
+          const hz = home.z + 0.92;
+          const stepRes = this.moveTowardPoint(
+            this.staff.bakerX,
+            this.staff.bakerZ,
+            hx,
+            hz,
+            walkSpeed * 0.78 * dt * timeScale,
+            0.24,
+          );
+          this.staff.bakerX = stepRes.x;
+          this.staff.bakerZ = stepRes.z;
+          if (!stepRes.arrived) {
+            this.staff.bakerRotY = stepRes.rotY;
             this.staff.bakerTask = 'baking';
             this.staff.bakerWalkPhase += dt * 5.8 * timeScale;
           } else {
+            this.staff.bakerRotY = Math.PI;
             this.staff.bakerTask = 'idle';
           }
         }
@@ -2307,44 +2720,60 @@ export class BakerySimulation {
       // Atiende a clientes que ya están en caja incluso si la panadería acaba de cerrar
       const payingCustomer = this.customers.find((c) => c.state === 'paying');
 
-      const dx = cashierHome.x - this.staff.cashierX;
-      const dz = cashierHome.z - this.staff.cashierZ;
-      const dist = Math.hypot(dx, dz);
-
       if (payingCustomer) {
         this.cashierTargetCustomerId = payingCustomer.id;
-        if (dist > 0.22) {
-          this.staff.cashierX += (dx / dist) * walkSpeed * dt * timeScale;
-          this.staff.cashierZ += (dz / dist) * walkSpeed * dt * timeScale;
-          this.staff.cashierRotY = Math.atan2(dx, dz);
+        const stepRes = this.moveTowardPoint(
+          this.staff.cashierX,
+          this.staff.cashierZ,
+          cashierHome.x,
+          cashierHome.z,
+          walkSpeed * dt * timeScale,
+          0.18,
+        );
+        this.staff.cashierX = stepRes.x;
+        this.staff.cashierZ = stepRes.z;
+        if (!stepRes.arrived) {
+          this.staff.cashierRotY = stepRes.rotY;
           this.staff.cashierWalkPhase += dt * (7 + (cashierSkillSpeed - 1) * 0.4) * timeScale;
         } else {
-          this.staff.cashierX = cashierHome.x;
-          this.staff.cashierZ = cashierHome.z;
           this.staff.cashierRotY = cashierHome.rotY;
         }
         this.staff.cashierTask = 'counter';
         this.staff.cashierWorking = true;
       } else {
         this.cashierTargetCustomerId = null;
-        if (dist > 0.2) {
-          this.staff.cashierX += (dx / dist) * (walkSpeed * 0.85) * dt * timeScale;
-          this.staff.cashierZ += (dz / dist) * (walkSpeed * 0.85) * dt * timeScale;
-          this.staff.cashierRotY = Math.atan2(dx, dz);
+        const stepRes = this.moveTowardPoint(
+          this.staff.cashierX,
+          this.staff.cashierZ,
+          cashierHome.x,
+          cashierHome.z,
+          walkSpeed * 0.85 * dt * timeScale,
+          0.16,
+        );
+        this.staff.cashierX = stepRes.x;
+        this.staff.cashierZ = stepRes.z;
+        if (!stepRes.arrived) {
+          this.staff.cashierRotY = stepRes.rotY;
           this.staff.cashierWalkPhase += dt * 5.8 * timeScale;
           this.staff.cashierTask = 'counter';
           this.staff.cashierWorking = false;
         } else {
-          this.staff.cashierX = cashierHome.x;
-          this.staff.cashierZ = cashierHome.z;
           this.staff.cashierRotY = cashierHome.rotY;
           this.staff.cashierTask = 'idle';
           this.staff.cashierWorking = false;
+          // Recoger inmediatamente billetes acumulados en mostrador mientras no hay cola
+          const nowMs = Date.now();
+          const registerPile = this.cashPiles.find(
+            (p) => p.source === 'register' && nowMs - p.createdAt >= 480,
+          );
+          if (registerPile) {
+            this.collectCashPile(registerPile.id, this.staff.cashierX, this.staff.cashierZ);
+          }
         }
       }
     }
 
-    // 2.5) BARISTA / ENCARGADO DE CAFETERÍA NPC: atiende la barra de café de olla/espresso y prepara lotes según capacidad
+    // 2.5) BARISTA / ENCARGADO DE CAFETERÍA NPC: atiende la barra de café priorizando pedidos activos de clientes
     if (this.staff.baristaActive) {
       const baristaMember = this.hiredStaff.find((s) => s.role === 'barista');
       const baristaLv = baristaMember?.level ?? 1;
@@ -2358,22 +2787,42 @@ export class BakerySimulation {
       );
       const walkSpeed = (2.0 + (baristaLv - 1) * 0.14 + (baristaSpeedLv - 1) * 0.2) * moraleMult;
       const spot = this.getEspressoMachineStandSpot();
-      const dx = spot.x - this.staff.baristaX;
-      const dz = spot.z - this.staff.baristaZ;
-      const dist = Math.hypot(dx, dz);
+      const stepRes = this.moveTowardPoint(
+        this.staff.baristaX,
+        this.staff.baristaZ,
+        spot.x,
+        spot.z,
+        walkSpeed * dt * timeScale,
+        0.18,
+      );
+      this.staff.baristaX = stepRes.x;
+      this.staff.baristaZ = stepRes.z;
 
-      if (dist > 0.24) {
-        this.staff.baristaX += (dx / dist) * walkSpeed * dt * timeScale;
-        this.staff.baristaZ += (dz / dist) * walkSpeed * dt * timeScale;
-        this.staff.baristaRotY = Math.atan2(dx, dz);
+      if (!stepRes.arrived) {
+        this.staff.baristaRotY = stepRes.rotY;
         this.staff.baristaWalkPhase += dt * (7 + (baristaSpeedLv - 1) * 0.4) * timeScale;
         this.staff.baristaTask = 'brewing';
       } else {
-        this.staff.baristaX = spot.x;
-        this.staff.baristaZ = spot.z;
         this.staff.baristaRotY = spot.rotY;
         const maxStock = this.getMaxStockPerProduct();
         const coffeeIds: ProductId[] = ['cafe_espresso', 'cappuccino', 'matcha_latte'];
+        const coffeeDemand = new Map<ProductId, number>();
+        for (let ci = 0; ci < this.customers.length; ci++) {
+          const cust = this.customers[ci];
+          if (
+            cust.state === 'entering' ||
+            cust.state === 'browsing' ||
+            cust.state === 'queuing' ||
+            cust.state === 'paying'
+          ) {
+            if (PRODUCTS_CATALOG[cust.desiredProduct]?.isBeverage) {
+              coffeeDemand.set(
+                cust.desiredProduct,
+                (coffeeDemand.get(cust.desiredProduct) ?? 0) + 1,
+              );
+            }
+          }
+        }
         const brewable = coffeeIds
           .filter((pid) => {
             const st = this.products[pid];
@@ -2383,7 +2832,17 @@ export class BakerySimulation {
               (pid === 'cafe_espresso' && (this.hasEspressoMachinePlaced() || this.hasBaristaStaff()));
             return unlocked && clampStockValue(st.stock, maxStock) < maxStock;
           })
-          .sort((a, b) => (this.products[a]?.stock ?? 0) - (this.products[b]?.stock ?? 0));
+          .sort((a, b) => {
+            const stockA = this.products[a]?.stock ?? 0;
+            const stockB = this.products[b]?.stock ?? 0;
+            const demA = coffeeDemand.get(a) ?? 0;
+            const demB = coffeeDemand.get(b) ?? 0;
+            const urgA = stockA <= 1 && demA > 0 ? 1 : 0;
+            const urgB = stockB <= 1 && demB > 0 ? 1 : 0;
+            if (urgA !== urgB) return urgB - urgA;
+            if (demA !== demB && (stockA <= 3 || stockB <= 3)) return demB - demA;
+            return stockA - stockB;
+          });
 
         if (brewable.length > 0 && this.hasEspressoMachinePlaced()) {
           this.staff.baristaTask = 'brewing';
@@ -2433,30 +2892,54 @@ export class BakerySimulation {
       }
     }
 
-    // 3) MESERO DE SALÓN NPC: prioriza mesas VIP, atiende mesas sentadas y recoge billetes apilados
+    // 3) MESERO DE SALÓN NPC: mantiene objetivo firme sin titubear, prioriza VIP/mesa más cercana y recoge billetes
     if (this.staff.serverActive) {
       const serverMember = this.hiredStaff.find((s) => s.role === 'server');
       const serverLv = serverMember?.level ?? 1;
       const serverSpeedLv = serverMember?.speedLevel ?? serverLv;
       const serverCapLv = serverMember?.capacityLevel ?? serverLv;
       const serverWalkSpeed = (2.0 + (serverLv - 1) * 0.16 + (serverSpeedLv - 1) * 0.24) * moraleMult;
-      // Prioriza clientes VIP sentados (apoyo directo a la zona de mesas VIP) y luego mesas regulares
+
       const waitingSeated = this.customers.filter(
         (c) =>
           c.state === 'sitting' &&
           c.seatedTableId &&
           !c.hasWaitedInSeat &&
-          Math.hypot(c.targetX - c.x, c.targetZ - c.z) <= 0.35,
+          Math.hypot(c.targetX - c.x, c.targetZ - c.z) <= 0.42,
       );
-      const seatedNeedingDelivery =
-        waitingSeated.find((c) => c.isSpecialVip || c.tier === 'critic') ?? waitingSeated[0];
-      const nowMs = Date.now();
-      const pendingTableCash = !seatedNeedingDelivery
-        ? this.cashPiles.find((p) => p.source === 'table' && nowMs - p.createdAt >= 550) ??
-          this.cashPiles.find(
-            (p) => p.source === 'register' && (!this.staff.cashierActive || nowMs - p.createdAt >= 1200),
-          )
+      // Conservar objetivo ya en curso para evitar cambios bruscos a mitad de camino
+      let seatedNeedingDelivery = this.serverTargetCustomerId
+        ? waitingSeated.find((c) => c.id === this.serverTargetCustomerId)
         : undefined;
+      if (!seatedNeedingDelivery && waitingSeated.length > 0) {
+        seatedNeedingDelivery = [...waitingSeated].sort((a, b) => {
+          const vipA = a.isSpecialVip || a.tier === 'critic' ? 1 : 0;
+          const vipB = b.isSpecialVip || b.tier === 'critic' ? 1 : 0;
+          if (vipA !== vipB) return vipB - vipA;
+          const distA = Math.hypot(a.targetX - this.staff.serverX, a.targetZ - this.staff.serverZ);
+          const distB = Math.hypot(b.targetX - this.staff.serverX, b.targetZ - this.staff.serverZ);
+          return distA - distB;
+        })[0];
+      }
+
+      const nowMs = Date.now();
+      let pendingTableCash: CashPileEntity | undefined;
+      if (!seatedNeedingDelivery) {
+        const eligiblePiles = this.cashPiles.filter(
+          (p) =>
+            (p.source === 'table' && nowMs - p.createdAt >= 480) ||
+            (p.source === 'register' && (!this.staff.cashierActive || nowMs - p.createdAt >= 1200)),
+        );
+        let bestPileDist = Infinity;
+        for (let pi = 0; pi < eligiblePiles.length; pi++) {
+          const p = eligiblePiles[pi];
+          const d = Math.hypot(p.x - this.staff.serverX, p.z - this.staff.serverZ);
+          if (d < bestPileDist) {
+            bestPileDist = d;
+            pendingTableCash = p;
+          }
+        }
+      }
 
       if (seatedNeedingDelivery) {
         if (this.serverTargetCustomerId !== seatedNeedingDelivery.id) {
@@ -2468,15 +2951,30 @@ export class BakerySimulation {
         );
         const vipWalkBoost =
           this.unlockedFloorZones.has('vip_tables_zone') && isVipTarget ? 1.12 : 1.0;
-        const tx = seatedNeedingDelivery.targetX;
-        const tz = seatedNeedingDelivery.targetZ + 0.68;
-        const dx = tx - this.staff.serverX;
-        const dz = tz - this.staff.serverZ;
-        const dist = Math.hypot(dx, dz);
-        if (dist > 0.28) {
-          this.staff.serverX += (dx / dist) * (serverWalkSpeed * vipWalkBoost) * dt * timeScale;
-          this.staff.serverZ += (dz / dist) * (serverWalkSpeed * vipWalkBoost) * dt * timeScale;
-          this.staff.serverRotY = Math.atan2(dx, dz);
+        // Acercarse por el lado interior caminable de la mesa (evita quedar pegado a muros)
+        const toCenterX = 0 - seatedNeedingDelivery.targetX;
+        const toCenterZ = 1.1 - seatedNeedingDelivery.targetZ;
+        const toCenterLen = Math.hypot(toCenterX, toCenterZ) || 1;
+        const tx = Math.max(
+          -4.35,
+          Math.min(4.35, seatedNeedingDelivery.targetX + (toCenterX / toCenterLen) * 0.72),
+        );
+        const tz = Math.max(
+          -2.1,
+          Math.min(3.85, seatedNeedingDelivery.targetZ + (toCenterZ / toCenterLen) * 0.72),
+        );
+        const stepRes = this.moveTowardPoint(
+          this.staff.serverX,
+          this.staff.serverZ,
+          tx,
+          tz,
+          serverWalkSpeed * vipWalkBoost * dt * timeScale,
+          0.24,
+        );
+        this.staff.serverX = stepRes.x;
+        this.staff.serverZ = stepRes.z;
+        if (!stepRes.arrived) {
+          this.staff.serverRotY = stepRes.rotY;
           this.staff.serverWalkPhase += dt * (7 + (serverSpeedLv - 1) * 0.45) * timeScale;
           this.staff.serverTask = 'walking';
         } else {
@@ -2500,14 +2998,19 @@ export class BakerySimulation {
       } else if (pendingTableCash) {
         this.serverTargetCustomerId = null;
         this.serverWorkTimer = 0;
-        const dx = pendingTableCash.x - this.staff.serverX;
-        const dz = pendingTableCash.z - this.staff.serverZ;
-        const dist = Math.hypot(dx, dz);
-        const grabRadius = 0.65 + (serverCapLv - 1) * 0.12;
-        if (dist > grabRadius) {
-          this.staff.serverX += (dx / dist) * (serverWalkSpeed * 1.08) * dt * timeScale;
-          this.staff.serverZ += (dz / dist) * (serverWalkSpeed * 1.08) * dt * timeScale;
-          this.staff.serverRotY = Math.atan2(dx, dz);
+        const grabRadius = 0.68 + (serverCapLv - 1) * 0.12;
+        const stepRes = this.moveTowardPoint(
+          this.staff.serverX,
+          this.staff.serverZ,
+          pendingTableCash.x,
+          pendingTableCash.z,
+          serverWalkSpeed * 1.08 * dt * timeScale,
+          grabRadius,
+        );
+        this.staff.serverX = stepRes.x;
+        this.staff.serverZ = stepRes.z;
+        if (!stepRes.arrived) {
+          this.staff.serverRotY = stepRes.rotY;
           this.staff.serverWalkPhase += dt * (7.5 + (serverSpeedLv - 1) * 0.4) * timeScale;
           this.staff.serverTask = 'walking';
         } else {
@@ -2519,18 +3022,21 @@ export class BakerySimulation {
         this.serverWorkTimer = 0;
         const serverHomeX = this.unlockedFloorZones.has('vip_tables_zone') ? -1.4 : 1.85;
         const serverHomeZ = 1.35;
-        const dx = serverHomeX - this.staff.serverX;
-        const dz = serverHomeZ - this.staff.serverZ;
-        const dist = Math.hypot(dx, dz);
-        if (dist > 0.22) {
-          this.staff.serverX += (dx / dist) * (serverWalkSpeed * 0.8) * dt * timeScale;
-          this.staff.serverZ += (dz / dist) * (serverWalkSpeed * 0.8) * dt * timeScale;
-          this.staff.serverRotY = Math.atan2(dx, dz);
+        const stepRes = this.moveTowardPoint(
+          this.staff.serverX,
+          this.staff.serverZ,
+          serverHomeX,
+          serverHomeZ,
+          serverWalkSpeed * 0.8 * dt * timeScale,
+          0.18,
+        );
+        this.staff.serverX = stepRes.x;
+        this.staff.serverZ = stepRes.z;
+        if (!stepRes.arrived) {
+          this.staff.serverRotY = stepRes.rotY;
           this.staff.serverWalkPhase += dt * 5.5 * timeScale;
           this.staff.serverTask = 'walking';
         } else {
-          this.staff.serverX = serverHomeX;
-          this.staff.serverZ = serverHomeZ;
           this.staff.serverRotY = 0;
           this.staff.serverTask = 'idle';
         }
@@ -2540,7 +3046,7 @@ export class BakerySimulation {
     // Recolección física por proximidad de pilas de efectivo en mostrador y mesas
     this.updateCashPilesProximity();
 
-    // 4) PERSONAL DE ASEO NPC: patrulla suelo, mesas y estaciones manteniendo limpieza impecable
+    // 4) PERSONAL DE ASEO NPC: patrulla el punto libre menos congestionado manteniendo limpieza impecable
     if (this.staff.cleanerActive) {
       const cleanerMember = this.hiredStaff.find((s) => s.role === 'cleaner');
       const cleanerLv = cleanerMember?.level ?? 1;
@@ -2550,10 +3056,10 @@ export class BakerySimulation {
         (1.75 + (cleanerLv - 1) * 0.14 + (cleanerSpeedLv - 1) * 0.2) * moraleMult;
       const patrolPoints: Array<{ x: number; z: number }> = [
         { x: -1.4, z: 2.3 },
-        { x: 1.6, z: 2.4 },
-        { x: 2.4, z: -0.2 },
+        { x: 1.5, z: 2.4 },
+        { x: 2.3, z: -0.35 },
         { x: -1.8, z: -1.2 },
-        { x: 0.2, z: 3.1 },
+        { x: -0.3, z: 3.15 },
       ];
 
       if (this.cleanerCooldown > 0) {
@@ -2562,13 +3068,18 @@ export class BakerySimulation {
 
       if (this.cleanliness < 97 && this.cleanerCooldown <= 0) {
         const pt = patrolPoints[this.cleanerPatrolIdx % patrolPoints.length];
-        const dx = pt.x - this.staff.cleanerX;
-        const dz = pt.z - this.staff.cleanerZ;
-        const dist = Math.hypot(dx, dz);
-        if (dist > 0.25) {
-          this.staff.cleanerX += (dx / dist) * cleanerSpeed * dt * timeScale;
-          this.staff.cleanerZ += (dz / dist) * cleanerSpeed * dt * timeScale;
-          this.staff.cleanerRotY = Math.atan2(dx, dz);
+        const stepRes = this.moveTowardPoint(
+          this.staff.cleanerX,
+          this.staff.cleanerZ,
+          pt.x,
+          pt.z,
+          cleanerSpeed * dt * timeScale,
+          0.22,
+        );
+        this.staff.cleanerX = stepRes.x;
+        this.staff.cleanerZ = stepRes.z;
+        if (!stepRes.arrived) {
+          this.staff.cleanerRotY = stepRes.rotY;
           this.staff.cleanerWalkPhase += dt * (6.5 + (cleanerSpeedLv - 1) * 0.35) * timeScale;
           this.staff.cleanerTask = 'patrolling';
         } else {
@@ -2577,7 +3088,24 @@ export class BakerySimulation {
           const sweepDur = Math.max(0.45, (1.55 - (cleanerSpeedLv - 1) * 0.12) / moraleMult);
           if (this.cleanerSweepTimer >= sweepDur) {
             this.cleanerSweepTimer = 0;
-            this.cleanerPatrolIdx = (this.cleanerPatrolIdx + 1) % patrolPoints.length;
+            // Elegir siguiente punto de patrulla más cercano y con menos clientes alrededor
+            let nextIdx = (this.cleanerPatrolIdx + 1) % patrolPoints.length;
+            let bestScore = Infinity;
+            for (let pi = 0; pi < patrolPoints.length; pi++) {
+              if (pi === this.cleanerPatrolIdx % patrolPoints.length) continue;
+              const cand = patrolPoints[pi];
+              let crowd = 0;
+              for (let ci = 0; ci < this.customers.length; ci++) {
+                const cust = this.customers[ci];
+                if (Math.hypot(cust.x - cand.x, cust.z - cand.z) < 1.15) crowd += 2.2;
+              }
+              const score = Math.hypot(cand.x - this.staff.cleanerX, cand.z - this.staff.cleanerZ) + crowd;
+              if (score < bestScore) {
+                bestScore = score;
+                nextIdx = pi;
+              }
+            }
+            this.cleanerPatrolIdx = nextIdx;
             this.cleanerCooldown = Math.max(0.85, 3.4 - (cleanerSpeedLv - 1) * 0.28);
             const restored = 14 + cleanerLv * 3 + (cleanerCapLv - 1) * 4;
             this.cleanliness = Math.min(100, this.cleanliness + restored);
@@ -2596,13 +3124,18 @@ export class BakerySimulation {
         this.cleanerSweepTimer = 0;
         const homeX = -2.95;
         const homeZ = 1.85;
-        const dx = homeX - this.staff.cleanerX;
-        const dz = homeZ - this.staff.cleanerZ;
-        const dist = Math.hypot(dx, dz);
-        if (dist > 0.24) {
-          this.staff.cleanerX += (dx / dist) * (cleanerSpeed * 0.75) * dt * timeScale;
-          this.staff.cleanerZ += (dz / dist) * (cleanerSpeed * 0.75) * dt * timeScale;
-          this.staff.cleanerRotY = Math.atan2(dx, dz);
+        const stepRes = this.moveTowardPoint(
+          this.staff.cleanerX,
+          this.staff.cleanerZ,
+          homeX,
+          homeZ,
+          cleanerSpeed * 0.75 * dt * timeScale,
+          0.2,
+        );
+        this.staff.cleanerX = stepRes.x;
+        this.staff.cleanerZ = stepRes.z;
+        if (!stepRes.arrived) {
+          this.staff.cleanerRotY = stepRes.rotY;
           this.staff.cleanerWalkPhase += dt * 5 * timeScale;
           this.staff.cleanerTask = 'patrolling';
         } else {
@@ -2638,17 +3171,22 @@ export class BakerySimulation {
           );
 
         if (this.activeThief && this.activeThief.state === 'stealing') {
-          const dx = this.activeThief.x - this.staff.guardX;
-          const dz = this.activeThief.z - this.staff.guardZ;
-          const dist = Math.hypot(dx, dz);
+          const sprintSpeed = 3.25 * guardBoost;
+          const stepRes = this.moveTowardPoint(
+            this.staff.guardX,
+            this.staff.guardZ,
+            this.activeThief.x,
+            this.activeThief.z,
+            sprintSpeed * dt * timeScale,
+            1.08,
+          );
           this.staff.guardTask = 'intercepting';
-          if (dist <= 1.08) {
+          if (stepRes.arrived) {
             this.catchThief(true);
           } else {
-            const sprintSpeed = 3.25 * guardBoost;
-            this.staff.guardX += (dx / dist) * sprintSpeed * dt * timeScale;
-            this.staff.guardZ += (dz / dist) * sprintSpeed * dt * timeScale;
-            this.staff.guardRotY = Math.atan2(dx, dz);
+            this.staff.guardX = stepRes.x;
+            this.staff.guardZ = stepRes.z;
+            this.staff.guardRotY = stepRes.rotY;
             this.staff.guardWalkPhase += dt * 10 * timeScale;
           }
         } else {
@@ -2984,6 +3522,7 @@ export class BakerySimulation {
     this.pendingEvents = [];
 
     this.initDailyMissionsForDay(this.dayNumber);
+    this.initShiftMiniGoalsForDay(this.dayNumber);
     this.updateDailyFeaturedProduct();
     this.syncLeaderboard(false);
     this.setNotice(`¡Fin del Día ${this.dayNumber - 1}! Ganancia neta: $${netProfit.toFixed(2)}`);
@@ -3888,6 +4427,7 @@ export class BakerySimulation {
       storedMovableObjects: [...this.storedMovableObjects],
       wallColorId: this.wallColorId,
       floorStyleId: this.floorStyleId,
+      awningStyleId: this.awningStyleId,
     };
     this.activeLayoutPreset = slotId;
     this.setNotice(`Diseño #${slotId} guardado con éxito.`);
@@ -3912,6 +4452,9 @@ export class BakerySimulation {
     }
     if (cloned.floorStyleId) {
       this.floorStyleId = cloned.floorStyleId;
+    }
+    if (cloned.awningStyleId && this.unlockedAwningStyles.has(cloned.awningStyleId)) {
+      this.awningStyleId = cloned.awningStyleId;
     }
 
     this.activeLayoutPreset = slotId;
@@ -4005,6 +4548,25 @@ export class BakerySimulation {
     this.unlockedFloorStyles.add(styleId);
     this.floorStyleId = styleId;
     this.setNoticeSpec('floor_style_bought', { styleId });
+    return true;
+  }
+
+  selectOrBuyAwningStyle(styleId: AwningStyleId): boolean {
+    const cfg = AWNING_STYLES_CATALOG.find((a) => a.id === styleId);
+    if (!cfg) return false;
+    if (this.unlockedAwningStyles.has(styleId)) {
+      this.awningStyleId = styleId;
+      this.setNotice(`Toldo y letrero "${cfg.nameEs}" aplicado a esta sucursal.`);
+      return true;
+    }
+    if (this.money < cfg.costMoney) {
+      this.setNotice(`Requiere $${cfg.costMoney} para el estilo "${cfg.nameEs}".`);
+      return false;
+    }
+    this.money -= cfg.costMoney;
+    this.unlockedAwningStyles.add(styleId);
+    this.awningStyleId = styleId;
+    this.setNotice(`¡Toldo y letrero "${cfg.nameEs}" desbloqueado!`);
     return true;
   }
 
@@ -4232,6 +4794,10 @@ export class BakerySimulation {
     if (Array.isArray(legacySaved?.unlockedFloorStyles) && legacySaved.unlockedFloorStyles.length > 0) {
       this.unlockedFloorStyles = new Set(['classic_checker', ...legacySaved.unlockedFloorStyles]);
     }
+    this.awningStyleId = legacySaved?.awningStyleId ?? 'classic_boulangerie';
+    if (Array.isArray(legacySaved?.unlockedAwningStyles) && legacySaved.unlockedAwningStyles.length > 0) {
+      this.unlockedAwningStyles = new Set(['classic_boulangerie', ...legacySaved.unlockedAwningStyles]);
+    }
     this.layoutPresets = JSON.parse(JSON.stringify(legacySaved?.layoutPresets ?? {}));
     this.activeLayoutPreset = legacySaved?.activeLayoutPreset ?? null;
 
@@ -4276,6 +4842,7 @@ export class BakerySimulation {
     this.syncUnlockedCoreObjects();
     this.syncLevelUnlocks();
     this.initDailyMissionsForDay(1);
+    this.initShiftMiniGoalsForDay(1);
     this.updateDailyFeaturedProduct();
     this.sanitizeStorageConsistency();
     this.placementVersion++;
@@ -4438,6 +5005,9 @@ export class BakerySimulation {
       unlockedWallColors: Array.from(this.unlockedWallColors),
       floorStyleId: this.floorStyleId,
       unlockedFloorStyles: Array.from(this.unlockedFloorStyles),
+      awningStyleId: this.awningStyleId,
+      unlockedAwningStyles: Array.from(this.unlockedAwningStyles),
+      shiftMiniGoals: this.shiftMiniGoals.map((g) => ({ ...g })),
       expansionLevel: this.expansionLevel,
       patioLeftUnlocked: this.patioLeftUnlocked,
       patioRightUnlocked: this.patioRightUnlocked,
@@ -4540,6 +5110,15 @@ export class BakerySimulation {
     this.floorStyleId = saved.floorStyleId ?? 'classic_checker';
     if (Array.isArray(saved.unlockedFloorStyles) && saved.unlockedFloorStyles.length > 0) {
       this.unlockedFloorStyles = new Set(['classic_checker', ...saved.unlockedFloorStyles]);
+    }
+    this.awningStyleId = saved.awningStyleId ?? 'classic_boulangerie';
+    if (Array.isArray(saved.unlockedAwningStyles) && saved.unlockedAwningStyles.length > 0) {
+      this.unlockedAwningStyles = new Set(['classic_boulangerie', ...saved.unlockedAwningStyles]);
+    }
+    if (Array.isArray(saved.shiftMiniGoals) && saved.shiftMiniGoals.length > 0) {
+      this.shiftMiniGoals = saved.shiftMiniGoals.slice(0, 2).map((g) => ({ ...g }));
+    } else {
+      this.initShiftMiniGoalsForDay(saved.dayNumber ?? 1);
     }
     this.expansionLevel = Math.max(
       0,
@@ -5062,9 +5641,19 @@ export class BakerySimulation {
    * Cobra manualmente al cliente en caja (o al siguiente en espera) cuando no hay Cajero NPC.
    */
   serveCounterCustomer(customerId?: string): boolean {
-    const idx = customerId
+    let idx = customerId
       ? this.customers.findIndex((c) => c.id === customerId && c.state === 'paying')
       : this.customers.findIndex((c) => c.state === 'paying');
+    if (idx === -1) {
+      // Si el siguiente cliente ya está casi frente a caja en fila, permitir cobro ágil al instante
+      const paySpot = this.getRegisterCustomerPaySpot();
+      idx = this.customers.findIndex(
+        (c) =>
+          (!customerId || c.id === customerId) &&
+          c.state === 'queuing' &&
+          Math.hypot(c.x - paySpot.x, c.z - paySpot.z) <= 1.35,
+      );
+    }
     if (idx === -1) return false;
     return this.completeCustomerSale(this.customers[idx], idx);
   }
@@ -5231,9 +5820,18 @@ export class BakerySimulation {
     let bakeryPortion = primaryIsBeverage ? 0 : salePrice;
     let cafePortion = primaryIsBeverage ? salePrice : 0;
 
-    // Evaluar mesa de salón libre (desde Nivel 2+) y "Combo de Salón" (pan + bebida)
+    // Modo 'Caja Rápida / Llevar' vs 'Consumo en Local': solo quienes vienen a consumir en local ocupan mesa
+    const wantsDineIn = c.visitMode === 'dine_in';
     const freeTable =
-      this.level >= SALON_SEATING_UNLOCK_LEVEL ? this.findFreeSalonTable() : null;
+      wantsDineIn && this.level >= SALON_SEATING_UNLOCK_LEVEL
+        ? this.findFreeSalonTable(c)
+        : null;
+    if (wantsDineIn && !freeTable) {
+      // Si el salón está lleno al pagar, pasa suavemente a bolsa para llevar sin trabar la fila
+      c.visitMode = 'express_takeaway';
+    }
+    const isExpressOrder = c.visitMode !== 'dine_in' || !freeTable;
+    let totalUnitsInSale = primaryUnits;
     let salonComboTip = 0;
     let salonExtraXp = 0;
     let comboTriggered = false;
@@ -5254,6 +5852,7 @@ export class BakerySimulation {
           const pairUnits = Math.abs(pairSale.actualDelta);
           pairedProduct.totalSold += pairUnits;
           this.dayUnitsSold += pairUnits;
+          totalUnitsInSale += pairUnits;
           this.addRecipeMastery(pairedProduct.id, 5);
           let pairPrice = pairedProduct.price * (1 + saleValueBonusPct / 100);
           if (this.activeBoosts.doubleRevenue > 0) pairPrice *= 2;
@@ -5263,13 +5862,17 @@ export class BakerySimulation {
           } else {
             bakeryPortion += pairPrice;
           }
-          const comboTipRate = this.unlockedFloorZones.has('coffee_bar') ? 0.35 : 0.2;
+          const comboTipRate = this.unlockedFloorZones.has('coffee_bar') ? 0.35 : 0.22;
           salonComboTip = Math.round(salePrice * comboTipRate * 100) / 100;
           salonExtraXp = 5;
           comboTriggered = true;
           c.hasSalonCombo = true;
           c.salonDrinkId = orderedIsDrink ? c.desiredProduct : pairedProduct.id;
         }
+      } else {
+        // Consumo en local sin par disponible igual agradece mesa limpia con propina de salón
+        salonComboTip = Math.round(salePrice * 0.12 * 100) / 100;
+        salonExtraXp = 2;
       }
     }
 
@@ -5391,10 +5994,12 @@ export class BakerySimulation {
     const lateShiftBonusTip = this.isExtendedShiftWindowActive()
       ? Math.round((1.5 + this.level * 0.35) * 100) / 100
       : 0;
+    const expressQuickTip = isExpressOrder && waitRatio < 0.42 ? 0.5 : 0;
     const bonusTip =
       (effectiveTipPct > 0 ? Math.round(salePrice * (effectiveTipPct / 100) * 100) / 100 : 0) +
       lateShiftBonusTip +
-      personalityFlatTip;
+      personalityFlatTip +
+      expressQuickTip;
     const totalEarned = Math.round((salePrice + bonusTip + salonComboTip) * 100) / 100;
 
     if (totalEarned > 0) {
@@ -5500,6 +6105,14 @@ export class BakerySimulation {
     this.checkSecretRecipeUnlocks();
     this.syncLeaderboard(false);
 
+    // Progreso inmediato de mini-metas opcionales del turno
+    this.advanceShiftMiniGoal('sell_pieces', totalUnitsInSale);
+    if (freeTable) {
+      this.advanceShiftMiniGoal('serve_dine_in', 1);
+    } else {
+      this.advanceShiftMiniGoal('serve_express', 1);
+    }
+
     c.carriedProduct = c.desiredProduct;
     c.waitTimer = 0;
     if (freeTable) {
@@ -5509,7 +6122,7 @@ export class BakerySimulation {
       c.targetX = freeTable.x;
       c.targetZ = freeTable.z;
       c.actionTimer = 0;
-      c.actionDuration = comboTriggered ? 4.8 : 3.4;
+      c.actionDuration = comboTriggered ? 5.2 : 3.9;
       c.mood = 'happy';
     } else {
       c.state = 'leaving_happy';
@@ -5639,6 +6252,25 @@ export class BakerySimulation {
       ? Math.max(0.32, (getCashierServeSeconds(cashierEffectiveSpeedLv) * queueRushFocusMult) / moraleMult)
       : 0;
 
+    // Ordenar la fila de caja para evitar amontonamientos: cada cliente ocupa un espacio limpio
+    const paySpot = this.getRegisterCustomerPaySpot();
+    const payingCount = this.customers.reduce(
+      (acc, cust) => acc + (cust.state === 'paying' ? 1 : 0),
+      0,
+    );
+    const queuedSorted = this.customers
+      .filter((cust) => cust.state === 'queuing')
+      .sort(
+        (a, b) =>
+          Math.hypot(a.x - paySpot.x, a.z - paySpot.z) -
+          Math.hypot(b.x - paySpot.x, b.z - paySpot.z),
+      );
+    const queueRankById = new Map<string, number>();
+    for (let qi = 0; qi < queuedSorted.length; qi++) {
+      // Si nadie está en caja (payingCount === 0), el primero de la fila avanza directo al puesto 0
+      queueRankById.set(queuedSorted[qi].id, payingCount === 0 ? qi : qi + payingCount);
+    }
+
     // Actualizar cada cliente
     for (let i = this.customers.length - 1; i >= 0; i--) {
       const c = this.customers[i];
@@ -5655,25 +6287,40 @@ export class BakerySimulation {
             break;
           }
 
-          // Desplazamiento hacia el mostrador o vitrina a través de la entrada
-          const target = getDisplaySpotForProduct(c.desiredProduct);
-          const dx = target.x - c.x;
-          const dz = target.z - c.z;
-          const dist = Math.hypot(dx, dz);
-          if (dist > 0.2) {
-            c.x += (dx / dist) * c.speed * dt * timeScale;
-            c.z += (dz / dist) * c.speed * dt * timeScale;
-            c.rotY = Math.atan2(dx, dz);
+          // Garantizar un punto de vitrina/barra libre asignado (sin recalcular ni amontonarse)
+          if (Math.abs(c.targetX) < 0.001 && Math.abs(c.targetZ) < 0.001) {
+            const assigned = this.resolveBestBrowseTarget(c.desiredProduct, c.id);
+            c.targetX = assigned.x;
+            c.targetZ = assigned.z;
+          }
+
+          const stepRes = this.moveTowardPoint(
+            c.x,
+            c.z,
+            c.targetX,
+            c.targetZ,
+            c.speed * dt * timeScale,
+            0.18,
+          );
+          c.x = stepRes.x;
+          c.z = stepRes.z;
+          if (!stepRes.arrived) {
+            c.rotY = stepRes.rotY;
           } else {
+            const lookTarget = this.resolveBestBrowseTarget(c.desiredProduct, c.id);
+            c.rotY = lookTarget.rotY;
             c.state = 'browsing';
             c.actionTimer = 0;
-            c.actionDuration = 2.0;
+            c.actionDuration = 1.35;
           }
           break;
         }
 
         case 'browsing': {
-          if (c.actionTimer >= c.actionDuration) {
+          const pStateNow = this.products[c.desiredProduct];
+          // Si estaba esperando horneo y el pan acaba de salir, pasar de inmediato a caja sin seguir esperando
+          const readyEarly = Boolean(c.waitingForBake && pStateNow && pStateNow.stock > 0);
+          if (readyEarly || c.actionTimer >= c.actionDuration) {
             // Verificar stock y sensibilidad al precio del producto deseado
             const pState = this.products[c.desiredProduct];
             const cfg = PRODUCTS_CATALOG[c.desiredProduct];
@@ -5688,16 +6335,13 @@ export class BakerySimulation {
                   Math.max(0.03, (ratio - 1.1) * 0.62 - ratingTolerance - secretTolerance),
                 );
                 if (Math.random() < rejectChance) {
-                  const cheaperAlt = Object.values(this.products).find((p) => {
-                    if (!this.isProductOrderable(p.id) || p.stock <= 0) return false;
-                    const altCfg = PRODUCTS_CATALOG[p.id];
-                    return altCfg ? p.price / Math.max(0.5, altCfg.fairPrice) <= 1.12 : false;
-                  });
-                  if (cheaperAlt) {
-                    c.desiredProduct = cheaperAlt.id;
+                  const cheaperAltId = this.pickBestAlternativeProduct(c, 1.12);
+                  if (cheaperAltId) {
+                    c.desiredProduct = cheaperAltId;
                     c.state = 'queuing';
-                    c.targetX = BAKERY_LAYOUT.registerPaySpot.x;
-                    c.targetZ = BAKERY_LAYOUT.registerPaySpot.z;
+                    const nextSlot = this.getQueueSlotPosition(payingCount + queuedSorted.length);
+                    c.targetX = nextSlot.x;
+                    c.targetZ = nextSlot.z;
                     break;
                   }
                   c.state = 'leaving_angry';
@@ -5719,19 +6363,21 @@ export class BakerySimulation {
                 this.popularity = Math.min(100, this.popularity + 1);
               }
 
+              c.waitingForBake = false;
               c.state = 'queuing';
-              c.targetX = BAKERY_LAYOUT.registerPaySpot.x;
-              c.targetZ = BAKERY_LAYOUT.registerPaySpot.z;
+              const nextSlot = this.getQueueSlotPosition(payingCount + queuedSorted.length);
+              c.targetX = nextSlot.x;
+              c.targetZ = nextSlot.z;
             } else {
-              // Intenta otro producto elegible y con stock; si hay pan saliendo pronto del horno, espera un momento antes de irse
-              const alt = Object.values(this.products).find(
-                (p) => this.isProductOrderable(p.id) && p.stock > 0,
-              );
-              if (alt) {
-                c.desiredProduct = alt.id;
+              // Elegir inteligentemente otro producto con mejor stock/afinidad antes de impacientarse
+              const altId = this.pickBestAlternativeProduct(c, 1.45);
+              if (altId) {
+                c.desiredProduct = altId;
+                c.waitingForBake = false;
                 c.state = 'queuing';
-                c.targetX = BAKERY_LAYOUT.registerPaySpot.x;
-                c.targetZ = BAKERY_LAYOUT.registerPaySpot.z;
+                const nextSlot = this.getQueueSlotPosition(payingCount + queuedSorted.length);
+                c.targetX = nextSlot.x;
+                c.targetZ = nextSlot.z;
               } else {
                 const ovenFinishingSoon = this.activeBatches.some(
                   (b) => b.duration - b.elapsed <= 8.5,
@@ -5756,27 +6402,56 @@ export class BakerySimulation {
         }
 
         case 'queuing': {
-          const dx = c.targetX - c.x;
-          const dz = c.targetZ - c.z;
-          const dist = Math.hypot(dx, dz);
-          if (dist > 0.2) {
-            c.x += (dx / dist) * c.speed * dt * timeScale;
-            c.z += (dz / dist) * c.speed * dt * timeScale;
-            c.rotY = Math.atan2(dx, dz);
-          } else {
+          const rank = queueRankById.get(c.id) ?? 1;
+          const slotPos = this.getQueueSlotPosition(rank);
+          c.targetX = slotPos.x;
+          c.targetZ = slotPos.z;
+          const stepRes = this.moveTowardPoint(
+            c.x,
+            c.z,
+            slotPos.x,
+            slotPos.z,
+            c.speed * 1.06 * dt * timeScale,
+            0.18,
+          );
+          c.x = stepRes.x;
+          c.z = stepRes.z;
+          if (!stepRes.arrived) {
+            c.rotY = stepRes.rotY;
+          } else if (rank === 0) {
+            c.rotY = paySpot.rotY;
             c.state = 'paying';
             c.actionTimer = 0;
             c.waitTimer = 0;
-            c.actionDuration = autoServeDuration;
+            c.actionDuration =
+              c.visitMode === 'express_takeaway' ? autoServeDuration * 0.78 : autoServeDuration;
+          } else {
+            // Mirar hacia la caja mientras aguarda ordenadamente su turno en la fila
+            c.rotY = slotPos.rotY;
           }
           break;
         }
 
         case 'paying': {
+          // Mantener alineado al cliente frente a la caja aunque se haya movido en modo edición
+          const payAlign = this.moveTowardPoint(
+            c.x,
+            c.z,
+            paySpot.x,
+            paySpot.z,
+            c.speed * dt * timeScale,
+            0.16,
+          );
+          c.x = payAlign.x;
+          c.z = payAlign.z;
+          c.rotY = paySpot.rotY;
+
           if (hasCashier) {
-            // Cobro automático por el Cajero / Recepcionista contratado
+            // Cobro automático por el Cajero / Recepcionista contratado (más ágil en Caja Rápida / Llevar)
             c.mood = 'happy';
-            if (c.actionTimer >= autoServeDuration) {
+            const effectiveServeDuration =
+              c.visitMode === 'express_takeaway' ? autoServeDuration * 0.78 : autoServeDuration;
+            if (c.actionTimer >= effectiveServeDuration) {
               this.completeCustomerSale(c, i);
             }
           } else {
@@ -5798,13 +6473,18 @@ export class BakerySimulation {
         }
 
         case 'sitting': {
-          const dx = c.targetX - c.x;
-          const dz = c.targetZ - c.z;
-          const dist = Math.hypot(dx, dz);
-          if (dist > 0.22) {
-            c.x += (dx / dist) * c.speed * dt * timeScale;
-            c.z += (dz / dist) * c.speed * dt * timeScale;
-            c.rotY = Math.atan2(dx, dz);
+          const stepRes = this.moveTowardPoint(
+            c.x,
+            c.z,
+            c.targetX,
+            c.targetZ,
+            c.speed * dt * timeScale,
+            0.2,
+          );
+          c.x = stepRes.x;
+          c.z = stepRes.z;
+          if (!stepRes.arrived) {
+            c.rotY = stepRes.rotY;
             c.actionTimer = 0;
           } else if (c.actionTimer >= c.actionDuration) {
             this.economy.patioGuestsServed = (this.economy.patioGuestsServed ?? 0) + 1;
@@ -5818,13 +6498,18 @@ export class BakerySimulation {
 
         case 'leaving_happy':
         case 'leaving_angry': {
-          const dx = BAKERY_LAYOUT.entranceOutside.x - c.x;
-          const dz = BAKERY_LAYOUT.entranceOutside.z - c.z;
-          const dist = Math.hypot(dx, dz);
-          if (dist > 0.3) {
-            c.x += (dx / dist) * c.speed * dt * timeScale;
-            c.z += (dz / dist) * c.speed * dt * timeScale;
-            c.rotY = Math.atan2(dx, dz);
+          const stepRes = this.moveTowardPoint(
+            c.x,
+            c.z,
+            BAKERY_LAYOUT.entranceOutside.x,
+            BAKERY_LAYOUT.entranceOutside.z,
+            c.speed * dt * timeScale,
+            0.26,
+          );
+          c.x = stepRes.x;
+          c.z = stepRes.z;
+          if (!stepRes.arrived) {
+            c.rotY = stepRes.rotY;
           } else {
             this.customers.splice(i, 1);
           }
@@ -5851,16 +6536,19 @@ export class BakerySimulation {
     return count > 0 ? sum / count : 1;
   }
 
-  private findFreeSalonTable(): { id: MovableObjectId; x: number; z: number } | null {
+  private findFreeSalonTable(
+    customer?: CustomerEntity,
+  ): { id: MovableObjectId; x: number; z: number } | null {
     const occupied = new Set<MovableObjectId>();
     for (let i = 0; i < this.customers.length; i++) {
       const tid = this.customers[i].seatedTableId;
       if (tid) occupied.add(tid);
     }
 
-    const candidates: Array<{ id: MovableObjectId; x: number; z: number }> = [];
+    const seenIds = new Set<MovableObjectId>();
+    const candidates: Array<{ id: MovableObjectId; x: number; z: number; isVip: boolean }> = [];
     for (const [id, tf] of this.placedObjects.entries()) {
-      if (occupied.has(id)) continue;
+      if (occupied.has(id) || seenIds.has(id)) continue;
       const base = getBaseMovableId(id);
       if (
         base === 'objCafeTable' ||
@@ -5872,19 +6560,63 @@ export class BakerySimulation {
         base === 'station_table_2'
       ) {
         const center = getObjectWorldCenter(id, tf);
-        candidates.push({ id, x: center.x, z: center.z });
+        seenIds.add(id);
+        candidates.push({
+          id,
+          x: center.x,
+          z: center.z,
+          isVip:
+            base === 'station_table_1' ||
+            base === 'station_table_2' ||
+            base === 'objCushionedBooth',
+        });
       }
     }
     if (this.unlockedFloorZones.has('vip_tables_zone')) {
-      if (!occupied.has('station_table_1')) {
-        candidates.push({ id: 'station_table_1', x: -4.05, z: 1.45 });
+      if (!occupied.has('station_table_1') && !seenIds.has('station_table_1')) {
+        seenIds.add('station_table_1');
+        candidates.push({ id: 'station_table_1', x: -4.05, z: 1.45, isVip: true });
       }
-      if (!occupied.has('station_table_2')) {
-        candidates.push({ id: 'station_table_2', x: -3.55, z: 2.05 });
+      if (!occupied.has('station_table_2') && !seenIds.has('station_table_2')) {
+        seenIds.add('station_table_2');
+        candidates.push({ id: 'station_table_2', x: -3.55, z: 2.05, isVip: true });
       }
     }
     if (candidates.length === 0) return null;
-    return candidates[Math.floor(Math.random() * candidates.length)];
+
+    const wantsVip = Boolean(customer && (customer.isSpecialVip || customer.tier === 'critic'));
+    const refX = customer?.x ?? BAKERY_LAYOUT.registerPaySpot.x;
+    const refZ = customer?.z ?? BAKERY_LAYOUT.registerPaySpot.z;
+
+    candidates.sort((a, b) => {
+      if (wantsVip && a.isVip !== b.isVip) return a.isVip ? -1 : 1;
+      const da = Math.hypot(a.x - refX, a.z - refZ);
+      const db = Math.hypot(b.x - refX, b.z - refZ);
+      return da - db;
+    });
+
+    const best = candidates[0];
+    return { id: best.id, x: best.x, z: best.z };
+  }
+
+  private hasAnySalonTables(): boolean {
+    if (this.level < SALON_SEATING_UNLOCK_LEVEL) return false;
+    if (this.unlockedFloorZones.has('vip_tables_zone')) return true;
+    for (const id of this.placedObjects.keys()) {
+      const base = getBaseMovableId(id);
+      if (
+        base === 'objCafeTable' ||
+        base === 'objOakBistroTable' ||
+        base === 'objRoundCafeTable' ||
+        base === 'objCushionedBooth' ||
+        base === 'station_table_0' ||
+        base === 'station_table_1' ||
+        base === 'station_table_2'
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private spawnCustomer(): void {
@@ -5971,14 +6703,44 @@ export class BakerySimulation {
     const cityCoatPick =
       cityMarket.pedestrianCoats[Math.floor(Math.random() * cityMarket.pedestrianCoats.length)];
 
+    // Decidir si el cliente viene en modo 'Caja Rápida / Llevar' o 'Consumo en Local'
+    let visitMode: CustomerVisitMode = 'express_takeaway';
+    if (this.hasAnySalonTables()) {
+      const isDrinkOrder = Boolean(PRODUCTS_CATALOG[desired]?.isBeverage);
+      const isPastryOrder =
+        desired === 'tarta' ||
+        desired === 'brioche' ||
+        desired === 'canela' ||
+        desired === 'croissant' ||
+        desired === 'pan_chocolate';
+      let dineInChance = 0.36;
+      if (isDrinkOrder || personality === 'coffee_lover') dineInChance += 0.34;
+      if (isPastryOrder || personality === 'birthday' || personality === 'sweet_craving') {
+        dineInChance += 0.2;
+      }
+      if (resolvedTier === 'critic' || promotedVip) dineInChance += 0.16;
+      if (this.unlockedFloorZones.has('coffee_bar') || this.unlockedFloorZones.has('vip_tables_zone')) {
+        dineInChance += 0.1;
+      }
+      if (this.rushHourActive) dineInChance -= 0.16;
+      dineInChance = Math.max(0.22, Math.min(0.82, dineInChance));
+      visitMode = Math.random() < dineInChance ? 'dine_in' : 'express_takeaway';
+    }
+
+    const browseSpot = this.resolveBestBrowseTarget(desired);
+    const modeSpeedFactor = visitMode === 'express_takeaway' ? 1.09 : 0.96;
+
     this.customers.push({
       id: `cust_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       x: BAKERY_LAYOUT.entranceOutside.x + (Math.random() - 0.5) * 0.8,
       z: BAKERY_LAYOUT.entranceOutside.z,
-      targetX: 0,
-      targetZ: 0,
+      targetX: browseSpot.x,
+      targetZ: browseSpot.z,
       rotY: 0,
-      speed: (1.2 + Math.random() * 0.3) * Math.min(1.12, Math.max(0.94, cityMarket.streetPace)),
+      speed:
+        (1.2 + Math.random() * 0.3) *
+        Math.min(1.12, Math.max(0.94, cityMarket.streetPace)) *
+        modeSpeedFactor,
       state: 'entering',
       mood: 'neutral',
       tier: resolvedTier,
@@ -5990,7 +6752,7 @@ export class BakerySimulation {
         (32 + cafePatienceBonusSec) * (1 + (itemPatiencePct + cashierQueuePatiencePct) / 100),
       ),
       actionTimer: 0,
-      actionDuration: 1.5,
+      actionDuration: visitMode === 'express_takeaway' ? 0.88 : 1.48,
       seatIndex: -1,
       coatColor: personality === 'birthday' ? 0xf59e0b : cityCoatPick,
       hairColor: 0x27272a,
@@ -5998,6 +6760,7 @@ export class BakerySimulation {
       castNameEs: cast.nameEs,
       castNameEn: cast.nameEn,
       personality,
+      visitMode,
     });
   }
 
@@ -6018,6 +6781,15 @@ export class BakerySimulation {
     this.updateGlobalExportOrders(dt);
     if (this.festiveStreakRemaining > 0 && this.speed > 0) {
       this.festiveStreakRemaining = Math.max(0, this.festiveStreakRemaining - dt);
+    }
+    // Progreso pasivo de mini-metas del turno (vitrina surtida y limpieza activa)
+    if (this.isOpen && this.speed > 0 && this.shiftMiniGoals.length > 0) {
+      if (this.getTotalOrderableStock() >= 4) {
+        this.advanceShiftMiniGoal('keep_stocked', dt);
+      }
+      if (this.cleanliness >= 80) {
+        this.advanceShiftMiniGoal('clean_streak', dt);
+      }
     }
     if (
       this.serviceStreak > 0 &&
@@ -7250,6 +8022,7 @@ export class BakerySimulation {
     this.syncUnlockedCoreObjects();
     this.syncLevelUnlocks();
     this.initDailyMissionsForDay(1);
+    this.initShiftMiniGoalsForDay(1);
     this.updateDailyFeaturedProduct();
     this.checkSecretRecipeUnlocks();
     this.saveCurrentCityState();
@@ -7314,6 +8087,9 @@ export class BakerySimulation {
       unlockedWallColors: Array.from(this.unlockedWallColors),
       floorStyleId: this.floorStyleId,
       unlockedFloorStyles: Array.from(this.unlockedFloorStyles),
+      awningStyleId: this.awningStyleId,
+      unlockedAwningStyles: Array.from(this.unlockedAwningStyles),
+      shiftMiniGoals: this.shiftMiniGoals.map((g) => ({ ...g })),
       cleanliness: Math.round(Math.max(0, Math.min(100, this.cleanliness))),
       upgrades: { ...this.upgrades },
       unlockedRewards: Array.from(this.unlockedRewards),
@@ -7454,6 +8230,15 @@ export class BakerySimulation {
     if (data.floorStyleId) this.floorStyleId = data.floorStyleId;
     if (Array.isArray(data.unlockedFloorStyles)) {
       this.unlockedFloorStyles = new Set(['classic_checker', ...data.unlockedFloorStyles]);
+    }
+    if (data.awningStyleId) this.awningStyleId = data.awningStyleId;
+    if (Array.isArray(data.unlockedAwningStyles)) {
+      this.unlockedAwningStyles = new Set(['classic_boulangerie', ...data.unlockedAwningStyles]);
+    }
+    if (Array.isArray(data.shiftMiniGoals) && data.shiftMiniGoals.length > 0) {
+      this.shiftMiniGoals = data.shiftMiniGoals.slice(0, 2).map((g) => ({ ...g }));
+    } else if (this.shiftMiniGoals.length === 0) {
+      this.initShiftMiniGoalsForDay(this.dayNumber);
     }
     if (typeof data.cleanliness === 'number' && Number.isFinite(data.cleanliness)) {
       this.cleanliness = Math.max(0, Math.min(100, Math.round(data.cleanliness)));
@@ -7882,6 +8667,21 @@ export class BakerySimulation {
       unlockedWallColors: Array.from(this.unlockedWallColors),
       floorStyleId: this.floorStyleId,
       unlockedFloorStyles: Array.from(this.unlockedFloorStyles),
+      awningStyleId: this.awningStyleId,
+      unlockedAwningStyles: Array.from(this.unlockedAwningStyles),
+      shiftMiniGoals: this.shiftMiniGoals.map((g) => ({ ...g })),
+      expressCustomerCount: this.customers.filter(
+        (c) =>
+          c.visitMode !== 'dine_in' &&
+          c.state !== 'leaving_happy' &&
+          c.state !== 'leaving_angry',
+      ).length,
+      dineInCustomerCount: this.customers.filter(
+        (c) =>
+          c.visitMode === 'dine_in' &&
+          c.state !== 'leaving_happy' &&
+          c.state !== 'leaving_angry',
+      ).length,
       cleanliness: Math.round(Math.max(0, Math.min(100, this.cleanliness))),
       cleanlinessDecayPerSec: this.getCleanlinessDecayPerSec(),
       isOpen: this.isOpen,

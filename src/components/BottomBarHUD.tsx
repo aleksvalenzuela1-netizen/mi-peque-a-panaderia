@@ -108,9 +108,9 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
   const scaleStyle: React.CSSProperties =
     hudScale !== 1
       ? {
-          bottom: 'max(4px, var(--sab))',
-          paddingLeft: 'max(4px, var(--sal))',
-          paddingRight: 'max(4px, var(--sar))',
+          bottom: 'max(6px, var(--sab))',
+          paddingLeft: 'max(6px, var(--sal))',
+          paddingRight: 'max(6px, var(--sar))',
           transform: `scale(${hudScale})`,
           transformOrigin: 'bottom center',
           width: `${(100 / hudScale).toFixed(2)}%`,
@@ -118,20 +118,20 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
           right: 'auto',
         }
       : {
-          bottom: 'max(4px, var(--sab))',
-          paddingLeft: 'max(4px, var(--sal))',
-          paddingRight: 'max(4px, var(--sar))',
+          bottom: 'max(6px, var(--sab))',
+          paddingLeft: 'max(6px, var(--sal))',
+          paddingRight: 'max(6px, var(--sar))',
         };
 
   return (
     <div
       style={scaleStyle}
-      className="pointer-events-none fixed right-0 left-0 z-10 flex flex-wrap-reverse items-end justify-between gap-1"
+      className="pointer-events-none fixed right-0 left-0 z-10 flex flex-wrap-reverse items-end justify-between gap-1.5"
     >
       {/* Esquina inferior izquierda: Velocidad (Pausa, 1x, 2x, 3x) + controles rápidos de cámara */}
       <div className="pointer-events-auto flex items-center gap-1">
         <div
-          className="flex items-center gap-[2px] rounded-md border border-[#eca646]/45 bg-[#fffcf5]/92 p-[2px] text-[#3a1d10] shadow-xs"
+          className="flex items-center gap-[3px] rounded-lg border border-[#d9953e]/70 bg-[#fffcf5]/96 p-[3px] text-[#2e160b] shadow-[0_4px_12px_rgba(45,18,6,0.18)]"
           role="group"
           aria-label={t.speedAria}
         >
@@ -140,21 +140,21 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
               key={spd}
               type="button"
               onClick={() => onSetSpeed(spd)}
-              className={`flex min-h-[30px] cursor-pointer items-center justify-center rounded px-1.5 py-1 text-[9.5px] font-bold transition-all active:scale-95 whitespace-nowrap sm:min-h-[24px] sm:px-1.5 sm:py-[2px] sm:text-[9px] ${
+              className={`flex min-h-[34px] cursor-pointer items-center justify-center rounded-md px-2 py-1 text-[10px] font-extrabold transition-all active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[26px] sm:px-2 sm:py-[2px] sm:text-[9.5px] ${
                 snapshot.speed === spd
-                  ? 'bg-gradient-to-b from-[#1fc4b0] to-[#0d9488] text-white shadow-2xs'
-                  : 'text-[#6c3d20] hover:bg-[#ffefd4] hover:text-[#3a1d10]'
+                  ? 'bg-gradient-to-b from-[#1fc4b0] to-[#0f766e] text-white shadow-2xs'
+                  : 'text-[#522a13] hover:bg-[#ffefd4] hover:text-[#2e160b]'
               }`}
               title={spd === 0 ? t.pauseTitle : `${t.speedTitle} ${spd}x`}
             >
               {spd === 0 ? (
                 <span className="flex items-center gap-0.5">
-                  <Pause strokeWidth={2} className="h-3 w-3 shrink-0 sm:h-2.5 sm:w-2.5" />
+                  <Pause strokeWidth={2.2} className="h-3 w-3 shrink-0 sm:h-2.5 sm:w-2.5" />
                   <span>{t.pause}</span>
                 </span>
               ) : spd === 1 ? (
                 <span className="flex items-center gap-0.5">
-                  <Play strokeWidth={2} className="h-3 w-3 shrink-0 sm:h-2.5 sm:w-2.5" />
+                  <Play strokeWidth={2.2} className="h-3 w-3 shrink-0 sm:h-2.5 sm:w-2.5" />
                   <span>1x</span>
                 </span>
               ) : (
@@ -213,12 +213,12 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
         </div>
       </div>
 
-      {/* Barra inferior delgada: Iconos de acción con respuesta táctil precisa + Gestionar panadería */}
-      <div className="bakery-scroll pointer-events-auto flex max-w-full items-center gap-[2px] overflow-x-auto rounded-md border border-[#eca646]/45 bg-[#fffcf5]/92 p-[2px] text-[#3a1d10] shadow-[0_2px_7px_rgba(62,28,12,0.12)]">
+      {/* Barra inferior limpia: Iconos de acción con contraste nítido + Gestionar panadería */}
+      <div className="bakery-scroll pointer-events-auto flex max-w-full items-center gap-[3px] overflow-x-auto rounded-lg border border-[#d9953e]/70 bg-[#fffcf5]/96 p-[3px] text-[#2e160b] shadow-[0_4px_12px_rgba(45,18,6,0.18)]">
         <button
           type="button"
           onClick={onOpenMissions}
-          className="relative flex min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center rounded text-[#7c3aed] transition-all hover:bg-[#f3e8ff] active:scale-95 sm:min-h-[26px] sm:min-w-[26px]"
+          className="relative flex min-h-[34px] min-w-[34px] shrink-0 cursor-pointer items-center justify-center rounded-md text-[#6d28d9] transition-all hover:bg-[#f3e8ff] active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0d9488] sm:min-h-[28px] sm:min-w-[28px]"
           title={t.missions}
           aria-label={t.missions}
         >
@@ -336,12 +336,12 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
               type="button"
               onClick={onToggleFirstPerson}
               disabled={!canToggleFp}
-              className={`flex min-h-[32px] shrink-0 items-center justify-center gap-0.5 rounded px-2 text-[9.5px] font-extrabold transition-all whitespace-nowrap sm:min-h-[26px] sm:px-1.5 sm:text-[9px] ${
+              className={`flex min-h-[34px] shrink-0 items-center justify-center gap-1 rounded-md px-2 text-[10px] font-extrabold transition-all focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[28px] sm:px-2 sm:text-[9.5px] ${
                 firstPersonMode
                   ? 'cursor-pointer bg-gradient-to-b from-[#f59e0b] to-[#d97706] text-white shadow-2xs hover:from-[#fbbf24] hover:to-[#b45309] active:scale-95'
                   : isSpeed1x
-                    ? 'cursor-pointer bg-[#fef3c7]/90 text-[#92400e] ring-1 ring-[#f59e0b]/45 hover:bg-[#fde68a] active:scale-95'
-                    : 'cursor-not-allowed bg-[#f1f5f9]/70 text-[#94a3b8] opacity-55'
+                    ? 'cursor-pointer border border-[#f59e0b]/60 bg-[#fef3c7] text-[#78350f] hover:bg-[#fde68a] active:scale-95'
+                    : 'cursor-not-allowed border border-[#cbd5e1] bg-[#e2e8f0]/85 text-[#475569] opacity-80'
               }`}
               title={
                 firstPersonMode
@@ -385,10 +385,10 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
         <button
           type="button"
           onClick={onToggleOpen}
-          className={`flex min-h-[32px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded px-2 text-white shadow-2xs transition-all active:scale-95 whitespace-nowrap sm:min-h-[26px] sm:px-1.5 ${
+          className={`flex min-h-[34px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md px-2 text-white shadow-2xs transition-all active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[28px] sm:px-2 ${
             snapshot.isOpen
               ? 'bg-gradient-to-b from-[#16be7e] to-[#047857] hover:from-[#1ed08c] hover:to-[#058c65]'
-              : 'bg-gradient-to-b from-[#dc2626] to-[#991b1b] ring-1 ring-[#fca5a5]/80 hover:from-[#ef4444] hover:to-[#b91c1c]'
+              : 'bg-gradient-to-b from-[#dc2626] to-[#991b1b] ring-1 ring-[#fca5a5]/85 hover:from-[#ef4444] hover:to-[#b91c1c]'
           }`}
           title={
             snapshot.isOpen
@@ -400,11 +400,11 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
           aria-label={snapshot.isOpen ? t.openTitle : t.closedTitle}
         >
           {snapshot.isOpen ? (
-            <DoorOpen strokeWidth={2} className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
+            <DoorOpen strokeWidth={2.1} className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
           ) : (
-            <DoorClosed strokeWidth={2} className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
+            <DoorClosed strokeWidth={2.1} className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
           )}
-          <span className="text-[9px] font-black uppercase tracking-tight sm:text-[8.5px]">
+          <span className="text-[9.5px] font-black uppercase tracking-tight sm:text-[9px]">
             {snapshot.isOpen
               ? (lang === 'en' ? 'Open' : 'Abierta')
               : (lang === 'en' ? 'Closed' : 'Cerrada')}
@@ -414,9 +414,9 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
         <button
           type="button"
           onClick={onToggleMusicMute}
-          className={`relative flex min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center rounded transition-all active:scale-95 sm:min-h-[26px] sm:min-w-[26px] ${
+          className={`relative flex min-h-[34px] min-w-[34px] shrink-0 cursor-pointer items-center justify-center rounded-md transition-all active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0d9488] sm:min-h-[28px] sm:min-w-[28px] ${
             musicMuted || muted
-              ? 'bg-[#f3e8ff]/70 text-[#8b7a99] opacity-70 hover:bg-[#ffefd4] hover:text-[#6d28d9] hover:opacity-100'
+              ? 'bg-[#ede9fe] text-[#5b4b6e] hover:bg-[#ffefd4] hover:text-[#6d28d9]'
               : 'text-[#6d28d9] hover:bg-[#f3e8ff]'
           }`}
           title={musicMuted ? c.musicUnmuteAria : c.musicMuteAria}
@@ -435,10 +435,10 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
         <button
           type="button"
           onClick={onToggleMute}
-          className={`flex min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center rounded transition-all active:scale-95 sm:min-h-[26px] sm:min-w-[26px] ${
+          className={`flex min-h-[34px] min-w-[34px] shrink-0 cursor-pointer items-center justify-center rounded-md transition-all active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0d9488] sm:min-h-[28px] sm:min-w-[28px] ${
             muted
-              ? 'bg-[#fee2e2]/70 text-[#b91c1c] hover:bg-[#fee2e2]'
-              : 'text-[#7a4526] hover:bg-[#ffefd4] hover:text-[#3a1d10]'
+              ? 'bg-[#fee2e2] text-[#991b1b] hover:bg-[#fecaca]'
+              : 'text-[#5c2c10] hover:bg-[#ffefd4] hover:text-[#2e160b]'
           }`}
           title={muted ? c.unmuteAria : c.muteAria}
           aria-label={muted ? c.unmuteAria : c.muteAria}
@@ -454,7 +454,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
           <button
             type="button"
             onClick={onToggleCleanView}
-            className="flex min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center rounded text-[#38bdf8] transition-all hover:bg-[#e0f2fe] active:scale-95 sm:min-h-[26px] sm:min-w-[26px]"
+            className="flex min-h-[34px] min-w-[34px] shrink-0 cursor-pointer items-center justify-center rounded-md text-[#0284c7] transition-all hover:bg-[#e0f2fe] active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0d9488] sm:min-h-[28px] sm:min-w-[28px]"
             title={lang === 'es' ? 'Vista Limpia (Ocultar HUD para capturas)' : 'Clean View (Hide HUD for screenshots)'}
             aria-label={lang === 'es' ? 'Vista Limpia' : 'Clean View'}
           >
@@ -465,29 +465,29 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
         <button
           type="button"
           onClick={onOpenPauseModal}
-          className="flex min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center rounded text-[#7a4526] transition-all hover:bg-[#ffefd4] hover:text-[#3a1d10] active:scale-95 sm:min-h-[26px] sm:min-w-[26px]"
+          className="flex min-h-[34px] min-w-[34px] shrink-0 cursor-pointer items-center justify-center rounded-md text-[#5c2c10] transition-all hover:bg-[#ffefd4] hover:text-[#2e160b] active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0d9488] sm:min-h-[28px] sm:min-w-[28px]"
           title={t.settings}
           aria-label={t.settings}
         >
           <Settings strokeWidth={2} className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
         </button>
 
-        <div className="mx-0.5 h-3.5 w-px bg-[#e4b674]/45" />
+        <div className="mx-0.5 h-4 w-px bg-[#d9953e]/55" />
 
         <button
           type="button"
           onClick={onToggleDock}
-          className={`flex min-h-[32px] shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded px-2 text-[10px] font-bold transition-all active:scale-95 whitespace-nowrap sm:min-h-[26px] sm:px-1.5 sm:text-[9.5px] ${
+          className={`flex min-h-[34px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md px-2.5 text-[10.5px] font-extrabold transition-all active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[28px] sm:px-2.5 sm:text-[10px] ${
             dockCollapsed
               ? 'bg-gradient-to-b from-[#6b3117] to-[#4b1f0d] text-[#fff8ec] shadow-2xs hover:from-[#7c3a1d] hover:to-[#5b2610]'
-              : 'bg-gradient-to-b from-[#ffe270] to-[#f7b128] text-[#451d08] shadow-2xs hover:from-[#ffea91] hover:to-[#fbbe3c]'
+              : 'border border-[#d97706]/50 bg-gradient-to-b from-[#ffe270] to-[#f7b128] text-[#3a1605] shadow-2xs hover:from-[#ffea91] hover:to-[#fbbe3c]'
           }`}
           title={dockCollapsed ? t.openDockTitle : t.hideDockTitle}
         >
           {dockCollapsed ? (
-            <ChevronUp strokeWidth={2} className="h-3 w-3 text-[#ffd24c] sm:h-2.5 sm:w-2.5" />
+            <ChevronUp strokeWidth={2.2} className="h-3.5 w-3.5 text-[#ffd24c] sm:h-3 sm:w-3" />
           ) : (
-            <ChevronDown strokeWidth={2} className="h-3 w-3 text-[#8c3d0c] sm:h-2.5 sm:w-2.5" />
+            <ChevronDown strokeWidth={2.2} className="h-3.5 w-3.5 text-[#7c2d12] sm:h-3 sm:w-3" />
           )}
           <span>{t.manage}</span>
         </button>

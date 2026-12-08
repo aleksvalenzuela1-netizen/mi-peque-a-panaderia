@@ -527,6 +527,7 @@ class RewardedAdService {
 
     // 2) Web / CrazyGames / Poki / AdSense H5 (si no hay SDK cargado, resuelve al instante)
     this.interstitialBusy = true;
+    this.emitState();
     try {
       const res = await AdManager.showInterstitialAd(placement);
       if (res.shown) {
@@ -537,7 +538,23 @@ class RewardedAdService {
       return { shown: false, source: 'none', reason: 'web_interstitial_exception' };
     } finally {
       this.interstitialBusy = false;
+      this.emitState();
     }
+  }
+
+  /**
+   * Libera cualquier bloqueo de anuncio transitorio durante recarga rápida o cambio de página (bfcache).
+   */
+  public resetTransientOnUnload(): void {
+    this.interstitialBusy = false;
+    this.isNativeAdActive = false;
+    if (this.activeSession) {
+      this.activeSession.settled = true;
+      this.activeSession = null;
+    }
+    this.webAdRequest = null;
+    AdManager.resetTransientState();
+    this.emitState();
   }
 
   /**
@@ -555,7 +572,11 @@ class RewardedAdService {
     options?: ShowRewardedAdOptions,
   ): boolean {
     const now = Date.now();
-    if (this.activeSession !== null || now - this.lastFinishedAt < AD_COOLDOWN_MS) {
+    if (
+      this.isBusy() ||
+      AdManager.isAdPlaying() ||
+      now - this.lastFinishedAt < AD_COOLDOWN_MS
+    ) {
       return false;
     }
 

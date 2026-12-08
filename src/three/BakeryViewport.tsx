@@ -35,6 +35,7 @@ import {
   FloatingLabelScale,
   FloorStyleId,
   GamePhase,
+  getAwningStyleConfig,
   getBakeryExpansionMetrics,
   getBaseMovableId,
   getFloatingLabelScaleMultiplier,
@@ -63,6 +64,8 @@ import {
   createDeliveryRiderRig,
   CustomerRig,
   DeliveryRiderRig,
+  DINE_IN_BADGE_MAT,
+  EXPRESS_TAKEAWAY_BADGE_MAT,
   disposeCustomerRig,
   disposeDeliveryRiderRig,
   syncObjectVisualEvolution,
@@ -2860,6 +2863,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     let lastRenderedSignKey = '';
     let lastAppliedWallColor = '';
     let lastAppliedFloorStyle = '';
+    let lastAppliedAwningKey = '';
     let lastGridSignature = '';
     let worldCuesWereVisible = false;
     const floorTexCache = new Map<FloorStyleId, THREE.CanvasTexture>();
@@ -3324,6 +3328,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           lastAppliedUniformKey = '';
           lastAppliedWallColor = '';
           lastAppliedFloorStyle = '';
+          lastAppliedAwningKey = '';
           lastRenderedSignKey = '';
 
           // Reencuadrar de inmediato la cámara de entrada limpia hacia la sucursal destino (sin parpadeo ni inercia)
@@ -4030,6 +4035,16 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           floorTexCache.set(floorStyleId, floorTex);
         }
         world.setFloorStyleMap(floorTex);
+      }
+
+      const awningKey = `${sim.awningStyleId}:${sim.bakeryName}:${langRef.current}`;
+      if (awningKey !== lastAppliedAwningKey) {
+        lastAppliedAwningKey = awningKey;
+        world.setAwningStyle(
+          getAwningStyleConfig(sim.awningStyleId),
+          sim.bakeryName,
+          langRef.current,
+        );
       }
 
       const visibleGrimeCount =
@@ -5275,6 +5290,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             rig.payBadge.visible = false;
             rig.patienceGroup.visible = false;
             rig.reactionBubble.visible = false;
+            rig.visitModeBadge.visible = false;
             if (rig.vipStar) rig.vipStar.visible = false;
             if (rig.vipBadge) rig.vipBadge.visible = false;
           }
@@ -5294,18 +5310,27 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         const isPayingAtCounter = c.state === 'paying' && distToTarget <= 0.16;
         const isWaitingInQueue = c.state === 'queuing' && !isMoving;
         const isBrowsing = c.state === 'browsing' && !isMoving;
-        const hasPaidBag =
-          c.carriedProduct !== null &&
-          (c.state === 'leaving_happy' || c.state === 'sitting');
-        const holdsUnpackedBread = c.carriedProduct !== null && !hasPaidBag;
+        const visitMode = c.visitMode === 'dine_in' ? 'dine_in' : 'express_takeaway';
+        const isDineInGuest = visitMode === 'dine_in';
+        const carriesDineInTray =
+          isDineInGuest && c.carriedProduct !== null && c.state === 'sitting';
+        const carriesTakeawayBag =
+          c.carriedProduct !== null && c.state === 'leaving_happy';
+        const holdsUnpackedBread =
+          c.carriedProduct !== null && !carriesTakeawayBag && !carriesDineInTray;
 
         rig.walkAmp = THREE.MathUtils.damp(rig.walkAmp, isMoving ? 1 : 0, 10, rawDt);
         const stride = Math.sin(c.walkPhase) * rig.walkAmp;
         const strideBounce = Math.abs(Math.sin(c.walkPhase)) * 0.042 * rig.walkAmp;
         const idleBreath = Math.sin(nowSec * 2.6 + rig.animSeed) * 0.01;
 
-        rig.carriedBread.visible = holdsUnpackedBread || (isSitting && !c.waitingForBake);
-        rig.bakeryBag.visible = hasPaidBag && !isSitting;
+        rig.carriedBread.visible = holdsUnpackedBread;
+        rig.bakeryBag.visible = carriesTakeawayBag && !isSitting;
+        rig.dineInTray.visible = carriesDineInTray;
+        if (carriesDineInTray) {
+          rig.dineInTray.position.y = isSitting ? 0.18 : 0.23;
+          rig.dineInTray.position.z = isSitting ? 0.36 : 0.33;
+        }
 
         // Piernas: caminata suave desde la cadera, postura sentada o golpecito impaciente
         if (isSitting) {
@@ -5319,18 +5344,18 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           rig.rightLeg.rotation.x = -stride * 0.5;
         }
 
-        // Brazos: balanceo natural al caminar, degustando sentado, sosteniendo pan o llevando bolsa kraft
+        // Brazos: balanceo natural al caminar, degustando sentado, llevando bandeja de salón o bolsa kraft rápida
         if (isSitting) {
           const eatMotion = c.waitingForBake
             ? -0.35 + Math.sin(nowSec * 2.2 + rig.animSeed) * 0.05
             : -0.78 + Math.sin(nowSec * 4.2 + rig.animSeed) * 0.12;
           rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -0.42, 9, rawDt);
           rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, eatMotion, 9, rawDt);
-        } else if (holdsUnpackedBread) {
-          const carryAngle = -0.68 + Math.sin(nowSec * 3.5 + rig.animSeed) * 0.04;
+        } else if (carriesDineInTray || holdsUnpackedBread) {
+          const carryAngle = -0.72 + Math.sin(nowSec * 3.5 + rig.animSeed) * 0.03;
           rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, carryAngle, 9, rawDt);
           rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, carryAngle, 9, rawDt);
-        } else if (hasPaidBag) {
+        } else if (carriesTakeawayBag) {
           rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -stride * 0.38, 10, rawDt);
           rig.rightArm.rotation.x = THREE.MathUtils.damp(
             rig.rightArm.rotation.x,
@@ -5401,6 +5426,28 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           if (!hideFloatingOverlays) {
             rig.vipBadge.position.y = 2.58 + Math.sin(nowSec * 3.4 + rig.animSeed) * 0.045;
           }
+        }
+
+        // Distintivo ligero de 'Caja Rápida / Llevar' vs 'Consumo en Local' (sin encimar alertas ni caja)
+        const showVisitBadge =
+          !hideFloatingOverlays &&
+          (c.state === 'entering' ||
+            c.state === 'browsing' ||
+            c.state === 'queuing' ||
+            c.state === 'paying' ||
+            c.state === 'sitting');
+        rig.visitModeBadge.visible = showVisitBadge;
+        if (showVisitBadge) {
+          if (rig.visitModeKind !== visitMode) {
+            rig.visitModeKind = visitMode;
+            rig.visitModeBadge.material =
+              visitMode === 'dine_in' ? DINE_IN_BADGE_MAT : EXPRESS_TAKEAWAY_BADGE_MAT;
+          }
+          const badgeScale = 0.27 * getFloatingLabelScaleMultiplier(floatingLabelScaleRef.current);
+          rig.visitModeBadge.scale.set(badgeScale, badgeScale, 1);
+          const baseBadgeY = c.tier === 'regular' ? 1.54 : 1.9;
+          rig.visitModeBadge.position.y =
+            baseBadgeY + Math.sin(nowSec * 2.8 + rig.animSeed) * 0.025;
         }
 
         // Indicador ligero de paciencia sobre clientes con pedido activo (browsing / queuing / paying)
@@ -5747,6 +5794,18 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             spawnFloatingBadge(zoneBadge, '#047857', '#ecfdf5', evt.x, evt.y + 0.2, evt.z);
           }
           if (isPlayingNow) soundEngine.playZoneUnlock();
+        } else if (evt.type === 'shift_goal_complete') {
+          emitSparkBurst(evt.x, evt.y, evt.z, 0xfbbf24, 10);
+          const xpBonus = Number(evt.eventParams?.xp ?? 0);
+          const amtText =
+            evt.amount && evt.amount > 0 ? `+$${Math.round(evt.amount)}` : '';
+          const xpText = xpBonus > 0 ? ` · +${xpBonus} XP` : '';
+          const goalBadge =
+            curLang === 'en'
+              ? `✓ Shift Goal ${amtText}${xpText}`
+              : `✓ Meta del turno ${amtText}${xpText}`;
+          spawnFloatingBadge(goalBadge, '#047857', '#ecfdf5', evt.x, evt.y + 0.15, evt.z);
+          if (isPlayingNow) soundEngine.playPerfectBake();
         } else if (evt.type === 'angry') {
           const angryLabel =
             evt.eventKey === 'no_stock'

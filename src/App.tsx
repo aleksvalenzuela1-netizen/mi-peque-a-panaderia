@@ -86,6 +86,7 @@ import { PrivacyAboutModal } from './components/PrivacyAboutModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { RewardsModal } from './components/RewardsModal';
 import { SessionMissionsPanel } from './components/SessionMissionsPanel';
+import { ShiftMiniGoalsBar } from './components/ShiftMiniGoalsBar';
 import { StatsModal } from './components/StatsModal';
 import { StoryIntroOverlay } from './components/StoryIntroOverlay';
 import { StoryLogModal } from './components/StoryLogModal';
@@ -139,6 +140,7 @@ import {
 import {
   AccessibilitySettings,
   AdRewardType,
+  AwningStyleId,
   BakeryFloorZoneId,
   BakerySnapshot,
   CityDuelConfig,
@@ -2352,6 +2354,18 @@ function AppContent() {
     [persistNow, syncHud],
   );
 
+  const handleSelectAwningStyle = useCallback(
+    (styleId: AwningStyleId) => {
+      const ok = simRef.current.selectOrBuyAwningStyle(styleId);
+      if (ok) {
+        soundEngine.playUpgrade();
+        persistNow();
+      }
+      syncHud();
+    },
+    [persistNow, syncHud],
+  );
+
   const handleCleanBakery = useCallback(() => {
     const res = simRef.current.cleanBakery();
     if (res.cleanedAmount > 0) {
@@ -3905,7 +3919,7 @@ function AppContent() {
             <div
               key={actionConfirmBadge.id}
               className="pointer-events-none fixed left-1/2 z-[55] flex max-w-[calc(100vw-1rem)] -translate-x-1/2 justify-center px-2"
-              style={{ top: 'calc(52px + var(--sat))' }}
+              style={{ top: 'calc(68px + var(--sat))' }}
               role="status"
               aria-live="polite"
             >
@@ -3949,7 +3963,7 @@ function AppContent() {
           {phase === 'playing' && storageToast && (
             <div
               className="pointer-events-none fixed left-1/2 z-30 flex -translate-x-1/2 justify-center px-2"
-              style={{ top: 'calc(58px + var(--sat))' }}
+              style={{ top: 'calc(70px + var(--sat))' }}
             >
               <div className="pointer-events-auto flex items-center gap-2 rounded-xl border-2 border-[#f4ba54] bg-[#3b190b]/96 px-3 py-1.5 text-[#fff9ef] shadow-xl">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#059669] text-white">
@@ -4010,18 +4024,18 @@ function AppContent() {
 
               return (
                 <div
-                  className="pointer-events-none fixed z-20 flex flex-col items-start gap-1"
+                  className="pointer-events-none fixed z-20 flex flex-col items-start gap-1.5"
                   style={
                     hudScale !== 1
                       ? {
-                          bottom: `calc(${Math.round(36 * hudScale)}px + var(--sab))`,
-                          left: 'max(0.375rem, var(--sal))',
+                          bottom: `calc(${Math.round(48 * hudScale)}px + var(--sab))`,
+                          left: 'max(0.5rem, var(--sal))',
                           transform: `scale(${hudScale})`,
                           transformOrigin: 'bottom left',
                         }
                       : {
-                          bottom: 'calc(2.25rem + var(--sab))',
-                          left: 'max(0.375rem, var(--sal))',
+                          bottom: 'calc(48px + var(--sab))',
+                          left: 'max(0.5rem, var(--sal))',
                         }
                   }
                 >
@@ -4160,24 +4174,28 @@ function AppContent() {
             ((!snapshot.hasCashierStaff && snapshot.waitingCounterCount > 0) ||
               (!snapshot.hasServerStaff && snapshot.waitingTableServiceCount > 0)) && (
               <div
-                className="pointer-events-auto fixed right-1.5 bottom-9 z-20 flex flex-col items-end gap-1"
+                className="pointer-events-auto fixed z-20 flex flex-col items-end gap-1.5"
                 style={
                   hudScale !== 1
                     ? {
-                        bottom: `${Math.round(36 * hudScale)}px`,
+                        bottom: `calc(${Math.round(48 * hudScale)}px + var(--sab))`,
+                        right: 'max(0.5rem, var(--sar))',
                         transform: `scale(${hudScale})`,
                         transformOrigin: 'bottom right',
                       }
-                    : undefined
+                    : {
+                        bottom: 'calc(48px + var(--sab))',
+                        right: 'max(0.5rem, var(--sar))',
+                      }
                 }
               >
                 {!snapshot.hasServerStaff && snapshot.waitingTableServiceCount > 0 && (
                   <button
                     type="button"
                     onClick={() => handleServeTableCustomer()}
-                    className="flex min-h-[26px] cursor-pointer items-center gap-1 rounded-lg border border-[#fef08a]/80 bg-gradient-to-b from-[#20c5b0] to-[#0d9488] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm transition-transform hover:scale-102 active:scale-95"
+                    className="flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#fef08a]/85 bg-gradient-to-b from-[#1fc4b0] to-[#0f766e] px-2.5 py-1 text-[10.5px] font-extrabold text-white shadow-[0_4px_12px_rgba(13,148,136,0.32)] transition-transform hover:scale-102 active:scale-95 sm:min-h-[30px]"
                   >
-                    <Coffee strokeWidth={2} className="h-3 w-3 shrink-0 text-[#fef08a]" />
+                    <Coffee strokeWidth={2.1} className="h-3.5 w-3.5 shrink-0 text-[#fef08a]" />
                     <span>
                       {lang === 'en'
                         ? `Serve table (${snapshot.waitingTableServiceCount})`
@@ -4189,9 +4207,9 @@ function AppContent() {
                   <button
                     type="button"
                     onClick={() => handleServeCounterCustomer()}
-                    className="flex min-h-[26px] cursor-pointer items-center gap-1 rounded-lg border border-[#fde047]/80 bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm transition-transform hover:scale-102 active:scale-95"
+                    className="flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#fde047]/85 bg-gradient-to-b from-[#16be7e] to-[#047857] px-2.5 py-1 text-[10.5px] font-extrabold text-white shadow-[0_4px_12px_rgba(4,120,87,0.32)] transition-transform hover:scale-102 active:scale-95 sm:min-h-[30px]"
                   >
-                    <CashierBellIcon strokeWidth={2} className="h-3 w-3 shrink-0 text-[#fef08a]" />
+                    <CashierBellIcon strokeWidth={2.1} className="h-3.5 w-3.5 shrink-0 text-[#fef08a]" />
                     <span>
                       {lang === 'en'
                         ? `Serve counter (${snapshot.waitingCounterCount})`
@@ -4209,65 +4227,90 @@ function AppContent() {
               Boolean(adFeedbackMsg) ||
               (Boolean(importantToast) && dockCollapsed && !editMode && !firstPersonMode)) && (
               <div
-                className="pointer-events-none fixed left-1/2 z-20 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 flex-col items-center gap-1 px-2"
+                className="pointer-events-none fixed left-1/2 z-20 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 flex-col items-center gap-1.5 px-2"
                 style={
                   hudScale !== 1
                     ? {
-                        top: `calc(${Math.round(56 * hudScale)}px + var(--sat))`,
+                        top: `calc(${Math.round(68 * hudScale)}px + var(--sat))`,
                         transform: `translateX(-50%) scale(${hudScale})`,
                         transformOrigin: 'top center',
                       }
                     : {
-                        top: 'calc(56px + var(--sat))',
+                        top: 'calc(68px + var(--sat))',
                       }
                 }
               >
                 {adFeedbackMsg && (
-                  <div className="pointer-events-auto flex items-center gap-1.5 rounded-lg border border-[#f4ba54]/80 bg-[#3a190a]/95 px-2.5 py-1 text-[10.5px] font-bold text-[#fff8ec] shadow-md">
+                  <div className="pointer-events-auto flex items-center gap-1.5 rounded-lg border border-[#f4ba54]/85 bg-[#361709]/96 px-3 py-1 text-[11px] font-bold text-[#fff8ec] shadow-md">
                     <Zap className="h-3.5 w-3.5 shrink-0 text-[#fde047]" />
                     <span>{adFeedbackMsg}</span>
                   </div>
                 )}
-                {snapshot.activeThief && snapshot.activeThief.state === 'stealing' && (
-                  <button
-                    type="button"
-                    onClick={handleCatchThief}
-                    className="pointer-events-auto flex min-h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#ef4444] bg-gradient-to-r from-[#991b1b] via-[#dc2626] to-[#991b1b] px-2.5 py-0.5 text-white shadow-md transition-transform hover:scale-102 animate-bounce"
-                    title={lang === 'en' ? 'Tap to stop the intruder!' : '¡Toca para atrapar al ladrón!'}
-                  >
-                    <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#fef08a]" />
-                    <div className="text-left leading-tight">
-                      <div className="text-[10px] font-extrabold text-[#fef9c3]">
-                        {lang === 'en'
-                          ? 'Theft alert! Tap to stop intruder!'
-                          : '¡Aguas! ¡Ladrón! Toca para atraparlo'}
+                {snapshot.activeThief && snapshot.activeThief.state === 'stealing' && (() => {
+                  const thiefPct = Math.max(
+                    0,
+                    Math.min(
+                      100,
+                      (snapshot.activeThief.remainingTime /
+                        Math.max(1, snapshot.activeThief.duration)) *
+                        100,
+                    ),
+                  );
+                  const isCritical = snapshot.activeThief.remainingTime <= 8;
+                  return (
+                    <button
+                      type="button"
+                      onClick={handleCatchThief}
+                      className={`pointer-events-auto relative flex min-h-[38px] cursor-pointer items-center gap-2 overflow-hidden rounded-xl border-2 px-3 py-1.5 text-white shadow-[0_8px_22px_rgba(153,27,27,0.45)] transition-transform hover:scale-102 active:scale-95 ${
+                        isCritical
+                          ? 'border-[#fef08a] bg-gradient-to-r from-[#7f1d1d] via-[#dc2626] to-[#7f1d1d] animate-bounce'
+                          : 'border-[#fde047]/90 bg-gradient-to-r from-[#991b1b] via-[#dc2626] to-[#991b1b]'
+                      }`}
+                      title={lang === 'en' ? 'Tap to stop the intruder!' : '¡Toca para atrapar al ladrón!'}
+                      role="alert"
+                    >
+                      <ShieldAlert className="h-4 w-4 shrink-0 text-[#fef08a]" />
+                      <div className="text-left leading-tight">
+                        <div className="text-[11px] font-black tracking-tight text-[#fef9c3]">
+                          {lang === 'en'
+                            ? 'Intruder alert! Tap to stop'
+                            : '¡Alerta de robo! Toca para atraparlo'}
+                        </div>
+                        <div className="font-mono-tabular text-[9.5px] font-bold text-white/95">
+                          {lang === 'en' ? 'Margin left:' : 'Margen restante:'}{' '}
+                          {Math.ceil(snapshot.activeThief.remainingTime)}s
+                        </div>
                       </div>
-                      <div className="font-mono-tabular text-[8.5px] font-semibold text-white/90">
-                        {lang === 'en' ? 'Time left:' : 'Te quedan:'}{' '}
-                        {Math.ceil(snapshot.activeThief.remainingTime)}s
-                      </div>
-                    </div>
-                  </button>
-                )}
+                      <span className="ml-0.5 rounded-md bg-[#fef08a] px-1.5 py-0.5 text-[9.5px] font-black uppercase text-[#7f1d1d]">
+                        {lang === 'en' ? 'Catch' : 'Atrapar'}
+                      </span>
+                      <div
+                        aria-hidden="true"
+                        className="absolute bottom-0 left-0 h-[3px] bg-[#fef08a] transition-[width] duration-150"
+                        style={{ width: `${thiefPct}%` }}
+                      />
+                    </button>
+                  );
+                })()}
 
                 {snapshot.perfectBakeOpportunity && (
                   <button
                     type="button"
                     onClick={handleClaimPerfectBake}
-                    className="pointer-events-auto relative flex min-h-[30px] cursor-pointer items-center gap-1.5 overflow-hidden rounded-lg border border-[#fde047] bg-gradient-to-r from-[#d97706] via-[#f59e0b] to-[#d97706] px-2.5 py-0.5 text-white shadow-md transition-transform hover:scale-102"
+                    className="pointer-events-auto relative flex min-h-[34px] cursor-pointer items-center gap-1.5 overflow-hidden rounded-xl border-2 border-[#fde047] bg-gradient-to-r from-[#c2410c] via-[#ea580c] to-[#d97706] px-3 py-1 text-white shadow-md transition-transform hover:scale-102 active:scale-95"
                   >
                     <Flame className="h-3.5 w-3.5 shrink-0 text-[#fef08a]" />
                     <div className="text-left leading-tight">
-                      <div className="text-[10px] font-extrabold text-[#fffbeb]">
+                      <div className="text-[10.5px] font-extrabold text-[#fffbeb]">
                         {lang === 'en' ? 'Perfect Bake ×3! Tap to claim' : '¡Horneo perfecto ×3! Toca para cobrar'}
                       </div>
-                      <div className="font-mono-tabular text-[9px] font-bold text-[#fef08a]">
+                      <div className="font-mono-tabular text-[9.5px] font-bold text-[#fef08a]">
                         {snapshot.perfectBakeOpportunity.remainingSeconds.toFixed(1)}s · ×3 $ · +XP
                       </div>
                     </div>
                     <div
                       aria-hidden="true"
-                      className="absolute bottom-0 left-0 h-[2.5px] bg-[#fef08a] transition-[width] duration-100"
+                      className="absolute bottom-0 left-0 h-[3px] bg-[#fef08a] transition-[width] duration-100"
                       style={{
                         width: `${Math.max(
                           0,
@@ -4287,7 +4330,7 @@ function AppContent() {
                   <div
                     role="status"
                     aria-live="polite"
-                    className="max-w-[92vw] truncate rounded-lg border border-[#d99b52]/70 bg-[#2b1810]/92 px-3 py-1 text-[11px] font-semibold text-[#fef3c7] shadow-md sm:max-w-[440px]"
+                    className="max-w-[92vw] truncate rounded-lg border border-[#e4a656]/80 bg-[#2b150c]/95 px-3 py-1 text-[11.5px] font-bold text-[#fffbeb] shadow-md sm:max-w-[440px]"
                   >
                     {importantToast}
                   </div>
@@ -4350,6 +4393,27 @@ function AppContent() {
               />
             )}
 
+          {phase === 'playing' &&
+            dockCollapsed &&
+            !firstPersonMode &&
+            !hasModalOpen &&
+            !editMode &&
+            !placementDraft &&
+            !offlineReport &&
+            !isAdActive &&
+            !activeLoader &&
+            !travelSummary &&
+            !arrivalTravel &&
+            duelStage === 'none' && (
+              <ShiftMiniGoalsBar
+                goals={snapshot.shiftMiniGoals}
+                expressCount={snapshot.expressCustomerCount}
+                dineInCount={snapshot.dineInCustomerCount}
+                hasSalonTables={snapshot.level >= 2}
+                hudScale={hudScale}
+              />
+            )}
+
           {/* Caja de Pedido "Para Llevar" (combos de 2 a 3 panes con bono antes de agotarse el tiempo; z-10 y oculta al abrir modales) */}
           {phase === 'playing' &&
             !hasModalOpen &&
@@ -4369,18 +4433,18 @@ function AppContent() {
 
               return (
                 <div
-                  className="pointer-events-auto fixed z-10 w-[148px] rounded-lg border border-[#c87d2e]/75 bg-[#36180b]/92 p-1 text-[#fff9ef] shadow-md sm:w-[164px]"
+                  className="pointer-events-auto fixed z-10 w-[152px] rounded-lg border border-[#c87d2e]/80 bg-[#36180b]/95 p-1.5 text-[#fff9ef] shadow-md sm:w-[168px]"
                   style={
                     hudScale !== 1
                       ? {
-                          top: `calc(${Math.round(60 * hudScale)}px + var(--sat))`,
-                          left: 'max(0.375rem, var(--sal))',
+                          top: `calc(${Math.round(70 * hudScale)}px + var(--sat))`,
+                          left: 'max(0.5rem, var(--sal))',
                           transform: `scale(${hudScale})`,
                           transformOrigin: 'top left',
                         }
                       : {
-                          top: 'calc(60px + var(--sat))',
-                          left: 'max(0.375rem, var(--sal))',
+                          top: 'calc(70px + var(--sat))',
+                          left: 'max(0.5rem, var(--sal))',
                         }
                   }
                 >
@@ -4519,23 +4583,23 @@ function AppContent() {
           {/* Columna derecha compacta sin solapamientos (Catering, Hora Pico, Reseña VIP y Cobro manual si el panel está abierto) */}
           {phase === 'playing' && !hasModalOpen && (
             <div
-              className="pointer-events-none fixed z-20 flex flex-col items-end gap-1"
+              className="pointer-events-none fixed z-20 flex flex-col items-end gap-1.5"
               style={
                 hudScale !== 1
                   ? {
                       top: `calc(${Math.round(
-                        (dockCollapsed && snapshot.sessionMissions?.length > 0 ? 86 : 60) *
+                        (dockCollapsed && snapshot.sessionMissions?.length > 0 ? 94 : 70) *
                           hudScale,
                       )}px + var(--sat))`,
-                      right: 'max(0.375rem, var(--sar))',
+                      right: 'max(0.5rem, var(--sar))',
                       transform: `scale(${hudScale})`,
                       transformOrigin: 'top right',
                     }
                   : {
                       top: `calc(${
-                        dockCollapsed && snapshot.sessionMissions?.length > 0 ? 86 : 60
+                        dockCollapsed && snapshot.sessionMissions?.length > 0 ? 94 : 70
                       }px + var(--sat))`,
-                      right: 'max(0.375rem, var(--sar))',
+                      right: 'max(0.5rem, var(--sar))',
                     }
               }
             >
@@ -4545,7 +4609,7 @@ function AppContent() {
                   type="button"
                   onClick={() => handleOpenAd('rush_speed_boost')}
                   disabled={isAdActive}
-                  className="pointer-events-auto flex min-h-[26px] cursor-pointer items-center gap-1 rounded-lg border border-[#fde047]/80 bg-gradient-to-b from-[#f97316] to-[#c2410c] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm transition-transform hover:scale-102 active:scale-95 disabled:opacity-60"
+                  className="pointer-events-auto flex min-h-[30px] cursor-pointer items-center gap-1 rounded-lg border border-[#fde047]/85 bg-gradient-to-b from-[#ea580c] to-[#b45309] px-2.5 py-1 text-[10px] font-extrabold text-white shadow-sm transition-transform hover:scale-102 active:scale-95 disabled:opacity-60 sm:min-h-[28px]"
                   title={
                     lang === 'en'
                       ? 'Optional rewarded ad: 2× Oven Speed & Customer Rush (90s)'
@@ -4904,6 +4968,7 @@ function AppContent() {
               onBuyParking={handleBuyParking}
               onSelectWallColor={handleSelectWallColor}
               onSelectFloorStyle={handleSelectFloorStyle}
+              onSelectAwningStyle={handleSelectAwningStyle}
               onSaveLayoutPreset={handleSaveLayoutPreset}
               onApplyLayoutPreset={handleApplyLayoutPreset}
               onOpenMoveMode={() => {
