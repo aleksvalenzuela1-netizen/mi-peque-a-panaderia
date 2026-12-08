@@ -5243,17 +5243,36 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           10,
           rawDt,
         );
+        world.nightGuardLeftArm.rotation.x = THREE.MathUtils.damp(
+          world.nightGuardLeftArm.rotation.x,
+          -gSwing * 0.72,
+          10,
+          rawDt,
+        );
+        world.nightGuardRightArm.rotation.x = THREE.MathUtils.damp(
+          world.nightGuardRightArm.rotation.x,
+          isAlert ? -0.82 : -0.58 + Math.sin(nowSec * 2.4) * 0.08,
+          10,
+          rawDt,
+        );
+        world.nightGuardRightArm.rotation.y = THREE.MathUtils.damp(
+          world.nightGuardRightArm.rotation.y,
+          isAlert ? 0 : Math.sin(nowSec * 1.9) * 0.24,
+          8,
+          rawDt,
+        );
         world.nightGuardFlashlightMat.emissive.setHex(isAlert ? 0xf97316 : 0xfde047);
         world.nightGuardFlashlightMat.emissiveIntensity = isAlert ? 2.2 : 1.3;
       }
 
-      // Ladrón nocturno 3D (visible mientras intenta robar)
+      // Ladrón nocturno 3D (postura encorvada sigilosa + baliza carmesí de alerta)
       const activeThief = sim.activeThief;
       world.thiefGroup.visible = Boolean(activeThief && activeThief.state === 'stealing');
       if (world.thiefGroup.visible && activeThief) {
         const tdx = activeThief.targetX - activeThief.x;
         const tdz = activeThief.targetZ - activeThief.z;
-        world.thiefGroup.position.set(activeThief.x, 0, activeThief.z);
+        const thiefStepBounce = Math.abs(Math.sin(nowSec * 8.5)) * 0.035;
+        world.thiefGroup.position.set(activeThief.x, thiefStepBounce, activeThief.z);
         if (Math.hypot(tdx, tdz) > 0.1) {
           world.thiefGroup.rotation.y = dampAngle(
             world.thiefGroup.rotation.y,
@@ -5262,9 +5281,29 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             rawDt,
           );
         }
-        const tSwing = Math.sin(nowSec * 9) * 0.42;
+        const tSwing = Math.sin(nowSec * 8.5) * 0.44;
         world.thiefLeftLeg.rotation.x = tSwing;
         world.thiefRightLeg.rotation.x = -tSwing;
+        // Brazo izquierdo sujeta el saco, brazo derecho se desliza sigiloso
+        world.thiefLeftArm.rotation.x = THREE.MathUtils.damp(
+          world.thiefLeftArm.rotation.x,
+          -0.62 + Math.sin(nowSec * 8.5) * 0.08,
+          10,
+          rawDt,
+        );
+        world.thiefRightArm.rotation.x = THREE.MathUtils.damp(
+          world.thiefRightArm.rotation.x,
+          -0.48 - tSwing * 0.45,
+          10,
+          rawDt,
+        );
+        world.thiefBodyPivot.rotation.x = 0.16 + Math.abs(Math.sin(nowSec * 8.5)) * 0.06;
+        world.thiefBodyPivot.rotation.z = Math.sin(nowSec * 8.5) * 0.055;
+        // Baliza carmesí giratoria y pulsante para lectura inmediata en isométrica y x1
+        world.thiefAlertBeacon.position.y = 1.82 + Math.sin(nowSec * 6.5) * 0.07;
+        world.thiefAlertBeacon.rotation.y = nowSec * 3.2;
+        const beaconPulse = 1 + Math.sin(nowSec * 9.5) * 0.14;
+        world.thiefAlertBeacon.scale.setScalar(beaconPulse);
       }
 
       // G) Sincronizar clientes 3D activos con animaciones articuladas suaves y bolsa de pan al salir
