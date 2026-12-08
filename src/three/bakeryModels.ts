@@ -118,6 +118,8 @@ export interface BakerySceneRefs {
   displayBreadMeshes: Record<CoreProductId, THREE.Object3D[]>;
   secondaryDisplayBreadMeshes: Partial<Record<CoreProductId, THREE.Object3D[]>>;
   coldPastryMeshes: THREE.Object3D[];
+  coffeeBarDrinkMeshes: THREE.Object3D[];
+  counterPastryMeshes: THREE.Object3D[];
   flourSackMeshes: THREE.Object3D[];
   openSignMesh: THREE.Mesh;
   openSignMat: THREE.MeshStandardMaterial;
@@ -268,134 +270,179 @@ function tagMovable(obj: THREE.Object3D, movableId: MovableObjectId, targets: TH
   targets.push(obj);
 }
 
+function markSharedMat<T extends THREE.Material>(mat: T): T {
+  mat.userData = { ...(mat.userData ?? {}), sharedResource: true };
+  return mat;
+}
+
+function markSharedGeo<T extends THREE.BufferGeometry>(geo: T): T {
+  geo.userData = { ...(geo.userData ?? {}), sharedResource: true };
+  return geo;
+}
+
+// Pool compartido de materiales y geometrías para panes 3D (cero recreación GPU por pieza/clon)
+const BREAD_SHARED_MATS = {
+  baguetteCrust: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xf09c2b, roughness: 0.44, metalness: 0.04 })),
+  baguetteTip: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xd9791a, roughness: 0.48 })),
+  baguetteSlash: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xfff0be, roughness: 0.62 })),
+  croissantPastry: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xf7a824, roughness: 0.36, metalness: 0.05 })),
+  croissantGlaze: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xffd24d, roughness: 0.24, metalness: 0.06 })),
+  croissantRidge: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xd97d16, roughness: 0.45 })),
+  hogazaCrust: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xd46b24, roughness: 0.62 })),
+  hogazaRim: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xe88b35, roughness: 0.52 })),
+  hogazaFlour: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xfffaf0, roughness: 0.84 })),
+  briocheBody: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xf4aa24, roughness: 0.36, metalness: 0.04 })),
+  briocheGlaze: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xffe074, roughness: 0.22, metalness: 0.06 })),
+  briochePaper: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xfff8ec, roughness: 0.75 })),
+  canelaDough: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xf0a038, roughness: 0.52 })),
+  canelaSwirl: markSharedMat(new THREE.MeshStandardMaterial({ color: 0x994014, roughness: 0.62 })),
+  canelaIcing: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, metalness: 0.05 })),
+  tartShell: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xf0ad3e, roughness: 0.48 })),
+  tartCream: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xfffcf2, roughness: 0.28 })),
+  tartBerry: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xe62942, roughness: 0.22, metalness: 0.06 })),
+  tartBlueberry: markSharedMat(new THREE.MeshStandardMaterial({ color: 0x3b52e8, roughness: 0.26 })),
+  tartMint: markSharedMat(new THREE.MeshStandardMaterial({ color: 0x1fc768, roughness: 0.42 })),
+};
+
+const BREAD_SHARED_GEOS = {
+  baguetteBody: markSharedGeo(new THREE.CapsuleGeometry(0.076, 0.37, 6, 12)),
+  baguetteTip: markSharedGeo(new THREE.SphereGeometry(0.058, 8, 8)),
+  baguetteSlash: markSharedGeo(new THREE.BoxGeometry(0.056, 0.026, 0.096)),
+  croissantCenter: markSharedGeo(new THREE.SphereGeometry(0.098, 12, 10)),
+  croissantRidge: markSharedGeo(new THREE.TorusGeometry(0.082, 0.012, 6, 12, Math.PI)),
+  croissantMid: markSharedGeo(new THREE.SphereGeometry(0.076, 10, 8)),
+  croissantHorn: markSharedGeo(new THREE.ConeGeometry(0.056, 0.15, 8)),
+  hogazaLoaf: markSharedGeo(new THREE.SphereGeometry(0.158, 14, 12)),
+  hogazaBelly: markSharedGeo(new THREE.CylinderGeometry(0.165, 0.155, 0.048, 14)),
+  hogazaDust: markSharedGeo(new THREE.CylinderGeometry(0.096, 0.118, 0.022, 12)),
+  hogazaScoreA: markSharedGeo(new THREE.BoxGeometry(0.175, 0.022, 0.028)),
+  hogazaScoreB: markSharedGeo(new THREE.BoxGeometry(0.028, 0.022, 0.155)),
+  briocheWrapper: markSharedGeo(new THREE.CylinderGeometry(0.122, 0.094, 0.064, 12)),
+  briocheBase: markSharedGeo(new THREE.CylinderGeometry(0.124, 0.098, 0.095, 12)),
+  briocheDome: markSharedGeo(new THREE.SphereGeometry(0.12, 14, 10)),
+  briocheKnot: markSharedGeo(new THREE.SphereGeometry(0.058, 10, 8)),
+  canelaRoll: markSharedGeo(new THREE.CylinderGeometry(0.124, 0.122, 0.096, 14)),
+  canelaSwirlOuter: markSharedGeo(new THREE.TorusGeometry(0.078, 0.016, 6, 16)),
+  canelaSwirlInner: markSharedGeo(new THREE.TorusGeometry(0.04, 0.014, 6, 12)),
+  canelaGlaze: markSharedGeo(new THREE.CylinderGeometry(0.088, 0.106, 0.024, 14)),
+  canelaDripA: markSharedGeo(new THREE.SphereGeometry(0.024, 8, 6)),
+  canelaDripB: markSharedGeo(new THREE.SphereGeometry(0.022, 8, 6)),
+  tartBase: markSharedGeo(new THREE.CylinderGeometry(0.156, 0.132, 0.082, 16)),
+  tartRim: markSharedGeo(new THREE.TorusGeometry(0.148, 0.016, 6, 16)),
+  tartFill: markSharedGeo(new THREE.CylinderGeometry(0.134, 0.134, 0.026, 16)),
+  tartBerry: markSharedGeo(new THREE.SphereGeometry(0.034, 8, 8)),
+  tartBlueberry: markSharedGeo(new THREE.SphereGeometry(0.024, 8, 8)),
+  tartLeaf: markSharedGeo(new THREE.BoxGeometry(0.056, 0.01, 0.03)),
+};
+
 /** Crea una pieza de pan 3D estilizada, voluminosa y apetitosa estilo tycoon isométrico */
 export function createBreadPiece(productId: CoreProductId): THREE.Group {
   const g = new THREE.Group();
   if (productId === 'baguette') {
-    const crust = new THREE.MeshStandardMaterial({ color: 0xf09c2b, roughness: 0.44, metalness: 0.04 });
-    const toastedTip = new THREE.MeshStandardMaterial({ color: 0xd9791a, roughness: 0.48 });
-    const slash = new THREE.MeshStandardMaterial({ color: 0xfff0be, roughness: 0.62 });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.076, 0.37, 6, 12), crust);
+    const body = new THREE.Mesh(BREAD_SHARED_GEOS.baguetteBody, BREAD_SHARED_MATS.baguetteCrust);
     body.rotation.z = Math.PI / 2;
     body.position.y = 0.076;
     body.castShadow = true;
     g.add(body);
     for (const sx of [-0.21, 0.21]) {
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 8), toastedTip);
+      const tip = new THREE.Mesh(BREAD_SHARED_GEOS.baguetteTip, BREAD_SHARED_MATS.baguetteTip);
       tip.scale.set(1.25, 0.9, 0.9);
       tip.position.set(sx, 0.072, 0);
       g.add(tip);
     }
     for (let i = -1.5; i <= 1.5; i += 1) {
-      const cut = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.026, 0.096), slash);
+      const cut = new THREE.Mesh(BREAD_SHARED_GEOS.baguetteSlash, BREAD_SHARED_MATS.baguetteSlash);
       cut.position.set(i * 0.094, 0.136, 0);
       cut.rotation.y = 0.48;
       g.add(cut);
     }
   } else if (productId === 'croissant') {
-    const pastry = new THREE.MeshStandardMaterial({ color: 0xf7a824, roughness: 0.36, metalness: 0.05 });
-    const butterGlaze = new THREE.MeshStandardMaterial({ color: 0xffd24d, roughness: 0.24, metalness: 0.06 });
-    const foldRidge = new THREE.MeshStandardMaterial({ color: 0xd97d16, roughness: 0.45 });
-    const center = new THREE.Mesh(new THREE.SphereGeometry(0.098, 12, 10), butterGlaze);
+    const center = new THREE.Mesh(BREAD_SHARED_GEOS.croissantCenter, BREAD_SHARED_MATS.croissantGlaze);
     center.scale.set(1.28, 0.92, 0.96);
     center.position.y = 0.082;
     center.castShadow = true;
-    const ridge = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.012, 6, 12, Math.PI), foldRidge);
+    const ridge = new THREE.Mesh(BREAD_SHARED_GEOS.croissantRidge, BREAD_SHARED_MATS.croissantRidge);
     ridge.rotation.y = Math.PI / 2;
     ridge.position.set(0, 0.084, 0);
-    const midL = new THREE.Mesh(new THREE.SphereGeometry(0.076, 10, 8), pastry);
+    const midL = new THREE.Mesh(BREAD_SHARED_GEOS.croissantMid, BREAD_SHARED_MATS.croissantPastry);
     midL.position.set(-0.084, 0.07, 0.02);
     midL.castShadow = true;
-    const midR = new THREE.Mesh(new THREE.SphereGeometry(0.076, 10, 8), pastry);
+    const midR = new THREE.Mesh(BREAD_SHARED_GEOS.croissantMid, BREAD_SHARED_MATS.croissantPastry);
     midR.position.set(0.084, 0.07, 0.02);
     midR.castShadow = true;
-    const leftHorn = new THREE.Mesh(new THREE.ConeGeometry(0.056, 0.15, 8), pastry);
+    const leftHorn = new THREE.Mesh(BREAD_SHARED_GEOS.croissantHorn, BREAD_SHARED_MATS.croissantPastry);
     leftHorn.rotation.z = Math.PI * 0.6;
     leftHorn.rotation.y = 0.54;
     leftHorn.position.set(-0.145, 0.052, 0.05);
-    const rightHorn = new THREE.Mesh(new THREE.ConeGeometry(0.056, 0.15, 8), pastry);
+    const rightHorn = new THREE.Mesh(BREAD_SHARED_GEOS.croissantHorn, BREAD_SHARED_MATS.croissantPastry);
     rightHorn.rotation.z = -Math.PI * 0.6;
     rightHorn.rotation.y = -0.54;
     rightHorn.position.set(0.145, 0.052, 0.05);
     g.add(center, ridge, midL, midR, leftHorn, rightHorn);
   } else if (productId === 'hogaza') {
-    const darkCrust = new THREE.MeshStandardMaterial({ color: 0xd46b24, roughness: 0.62 });
-    const honeyRim = new THREE.MeshStandardMaterial({ color: 0xe88b35, roughness: 0.52 });
-    const flourDust = new THREE.MeshStandardMaterial({ color: 0xfffaf0, roughness: 0.84 });
-    const loaf = new THREE.Mesh(new THREE.SphereGeometry(0.158, 14, 12), darkCrust);
+    const loaf = new THREE.Mesh(BREAD_SHARED_GEOS.hogazaLoaf, BREAD_SHARED_MATS.hogazaCrust);
     loaf.scale.set(1.2, 0.78, 1.04);
     loaf.position.y = 0.106;
     loaf.castShadow = true;
-    const belly = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.155, 0.048, 14), honeyRim);
+    const belly = new THREE.Mesh(BREAD_SHARED_GEOS.hogazaBelly, BREAD_SHARED_MATS.hogazaRim);
     belly.position.y = 0.042;
-    const dust = new THREE.Mesh(new THREE.CylinderGeometry(0.096, 0.118, 0.022, 12), flourDust);
+    const dust = new THREE.Mesh(BREAD_SHARED_GEOS.hogazaDust, BREAD_SHARED_MATS.hogazaFlour);
     dust.position.y = 0.204;
-    const scoreA = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.022, 0.028), flourDust);
+    const scoreA = new THREE.Mesh(BREAD_SHARED_GEOS.hogazaScoreA, BREAD_SHARED_MATS.hogazaFlour);
     scoreA.position.y = 0.214;
-    const scoreB = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.022, 0.155), flourDust);
+    const scoreB = new THREE.Mesh(BREAD_SHARED_GEOS.hogazaScoreB, BREAD_SHARED_MATS.hogazaFlour);
     scoreB.position.y = 0.214;
     g.add(loaf, belly, dust, scoreA, scoreB);
   } else if (productId === 'brioche') {
-    const briocheMat = new THREE.MeshStandardMaterial({ color: 0xf4aa24, roughness: 0.36, metalness: 0.04 });
-    const glazeMat = new THREE.MeshStandardMaterial({ color: 0xffe074, roughness: 0.22, metalness: 0.06 });
-    const paperCupMat = new THREE.MeshStandardMaterial({ color: 0xfff8ec, roughness: 0.75 });
-    const wrapper = new THREE.Mesh(new THREE.CylinderGeometry(0.122, 0.094, 0.064, 12), paperCupMat);
+    const wrapper = new THREE.Mesh(BREAD_SHARED_GEOS.briocheWrapper, BREAD_SHARED_MATS.briochePaper);
     wrapper.position.y = 0.032;
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.124, 0.098, 0.095, 12), briocheMat);
+    const base = new THREE.Mesh(BREAD_SHARED_GEOS.briocheBase, BREAD_SHARED_MATS.briocheBody);
     base.position.y = 0.064;
     base.castShadow = true;
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), glazeMat);
+    const dome = new THREE.Mesh(BREAD_SHARED_GEOS.briocheDome, BREAD_SHARED_MATS.briocheGlaze);
     dome.position.y = 0.122;
     dome.castShadow = true;
-    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 8), glazeMat);
+    const knot = new THREE.Mesh(BREAD_SHARED_GEOS.briocheKnot, BREAD_SHARED_MATS.briocheGlaze);
     knot.position.y = 0.222;
     g.add(wrapper, base, dome, knot);
   } else if (productId === 'canela') {
-    const doughMat = new THREE.MeshStandardMaterial({ color: 0xf0a038, roughness: 0.52 });
-    const cinMat = new THREE.MeshStandardMaterial({ color: 0x994014, roughness: 0.62 });
-    const icingMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, metalness: 0.05 });
-    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.124, 0.122, 0.096, 14), doughMat);
+    const roll = new THREE.Mesh(BREAD_SHARED_GEOS.canelaRoll, BREAD_SHARED_MATS.canelaDough);
     roll.position.y = 0.048;
     roll.castShadow = true;
-    const swirlOuter = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.016, 6, 16), cinMat);
+    const swirlOuter = new THREE.Mesh(BREAD_SHARED_GEOS.canelaSwirlOuter, BREAD_SHARED_MATS.canelaSwirl);
     swirlOuter.rotation.x = Math.PI / 2;
     swirlOuter.position.y = 0.098;
-    const swirlInner = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.014, 6, 12), cinMat);
+    const swirlInner = new THREE.Mesh(BREAD_SHARED_GEOS.canelaSwirlInner, BREAD_SHARED_MATS.canelaSwirl);
     swirlInner.rotation.x = Math.PI / 2;
     swirlInner.position.y = 0.102;
-    const glaze = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.106, 0.024, 14), icingMat);
+    const glaze = new THREE.Mesh(BREAD_SHARED_GEOS.canelaGlaze, BREAD_SHARED_MATS.canelaIcing);
     glaze.position.y = 0.11;
-    const dripA = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 6), icingMat);
+    const dripA = new THREE.Mesh(BREAD_SHARED_GEOS.canelaDripA, BREAD_SHARED_MATS.canelaIcing);
     dripA.position.set(0.09, 0.086, 0.04);
-    const dripB = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), icingMat);
+    const dripB = new THREE.Mesh(BREAD_SHARED_GEOS.canelaDripB, BREAD_SHARED_MATS.canelaIcing);
     dripB.position.set(-0.085, 0.084, -0.045);
     g.add(roll, swirlOuter, swirlInner, glaze, dripA, dripB);
   } else {
     // Tarta de frutas estilizada vibrante con fresas rubí, arándanos, crema y hoja fresca de menta
-    const tartShell = new THREE.MeshStandardMaterial({ color: 0xf0ad3e, roughness: 0.48 });
-    const cream = new THREE.MeshStandardMaterial({ color: 0xfffcf2, roughness: 0.28 });
-    const berry = new THREE.MeshStandardMaterial({ color: 0xe62942, roughness: 0.22, metalness: 0.06 });
-    const blueberry = new THREE.MeshStandardMaterial({ color: 0x3b52e8, roughness: 0.26 });
-    const mint = new THREE.MeshStandardMaterial({ color: 0x1fc768, roughness: 0.42 });
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.156, 0.132, 0.082, 16), tartShell);
+    const base = new THREE.Mesh(BREAD_SHARED_GEOS.tartBase, BREAD_SHARED_MATS.tartShell);
     base.position.y = 0.041;
     base.castShadow = true;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.148, 0.016, 6, 16), tartShell);
+    const rim = new THREE.Mesh(BREAD_SHARED_GEOS.tartRim, BREAD_SHARED_MATS.tartShell);
     rim.rotation.x = Math.PI / 2;
     rim.position.y = 0.08;
-    const fill = new THREE.Mesh(new THREE.CylinderGeometry(0.134, 0.134, 0.026, 16), cream);
+    const fill = new THREE.Mesh(BREAD_SHARED_GEOS.tartFill, BREAD_SHARED_MATS.tartCream);
     fill.position.y = 0.082;
     g.add(base, rim, fill);
     for (let i = 0; i < 4; i++) {
       const ang = (i / 4) * Math.PI * 2;
-      const b = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 8), berry);
+      const b = new THREE.Mesh(BREAD_SHARED_GEOS.tartBerry, BREAD_SHARED_MATS.tartBerry);
       b.scale.set(1, 1.15, 1);
       b.position.set(Math.cos(ang) * 0.064, 0.108, Math.sin(ang) * 0.064);
-      const bb = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 8), blueberry);
+      const bb = new THREE.Mesh(BREAD_SHARED_GEOS.tartBlueberry, BREAD_SHARED_MATS.tartBlueberry);
       bb.position.set(Math.cos(ang + 0.78) * 0.078, 0.102, Math.sin(ang + 0.78) * 0.078);
       g.add(b, bb);
     }
-    const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.01, 0.03), mint);
+    const leaf = new THREE.Mesh(BREAD_SHARED_GEOS.tartLeaf, BREAD_SHARED_MATS.tartMint);
     leaf.position.set(0, 0.106, 0);
     leaf.rotation.y = 0.6;
     g.add(leaf);
@@ -404,16 +451,16 @@ export function createBreadPiece(productId: CoreProductId): THREE.Group {
 }
 
 // Geometrías y materiales compartidos para bolsas de pan de clientes (cero recreación GPU por NPC)
-const BAG_KRAFT_MAT = new THREE.MeshStandardMaterial({ color: 0xe3b374, roughness: 0.74 });
-const BAG_CUFF_MAT = new THREE.MeshStandardMaterial({ color: 0xcf9752, roughness: 0.78 });
-const BAG_STICKER_MAT = new THREE.MeshStandardMaterial({ color: 0xd9383a, roughness: 0.42 });
-const BAG_HANDLE_MAT = new THREE.MeshStandardMaterial({ color: 0x8f5524, roughness: 0.65 });
-const BAG_CRUST_MAT = new THREE.MeshStandardMaterial({ color: 0xf4a428, roughness: 0.44 });
-const BAG_BODY_GEO = new THREE.BoxGeometry(0.17, 0.23, 0.12);
-const BAG_CUFF_GEO = new THREE.BoxGeometry(0.178, 0.04, 0.126);
-const BAG_STICKER_GEO = new THREE.CylinderGeometry(0.038, 0.038, 0.01, 12);
-const BAG_HANDLE_GEO = new THREE.TorusGeometry(0.045, 0.009, 6, 12, Math.PI);
-const BAG_MINI_BAGUETTE_GEO = new THREE.CapsuleGeometry(0.028, 0.13, 5, 8);
+const BAG_KRAFT_MAT = markSharedMat(new THREE.MeshStandardMaterial({ color: 0xe3b374, roughness: 0.74 }));
+const BAG_CUFF_MAT = markSharedMat(new THREE.MeshStandardMaterial({ color: 0xcf9752, roughness: 0.78 }));
+const BAG_STICKER_MAT = markSharedMat(new THREE.MeshStandardMaterial({ color: 0xd9383a, roughness: 0.42 }));
+const BAG_HANDLE_MAT = markSharedMat(new THREE.MeshStandardMaterial({ color: 0x8f5524, roughness: 0.65 }));
+const BAG_CRUST_MAT = markSharedMat(new THREE.MeshStandardMaterial({ color: 0xf4a428, roughness: 0.44 }));
+const BAG_BODY_GEO = markSharedGeo(new THREE.BoxGeometry(0.17, 0.23, 0.12));
+const BAG_CUFF_GEO = markSharedGeo(new THREE.BoxGeometry(0.178, 0.04, 0.126));
+const BAG_STICKER_GEO = markSharedGeo(new THREE.CylinderGeometry(0.038, 0.038, 0.01, 12));
+const BAG_HANDLE_GEO = markSharedGeo(new THREE.TorusGeometry(0.045, 0.009, 6, 12, Math.PI));
+const BAG_MINI_BAGUETTE_GEO = markSharedGeo(new THREE.CapsuleGeometry(0.028, 0.13, 5, 8));
 
 /** Bolsa artesanal de papel kraft estilizada con sello carmesí y baguette dorada asomando */
 function createBakeryPaperBag(): THREE.Group {
@@ -441,30 +488,53 @@ function createBakeryPaperBag(): THREE.Group {
   return bag;
 }
 
+const PLANT_SHARED_GEOS = {
+  pot: markSharedGeo(new THREE.CylinderGeometry(0.24, 0.17, 0.36, 12)),
+  rim: markSharedGeo(new THREE.CylinderGeometry(0.268, 0.258, 0.065, 12)),
+  soil: markSharedGeo(new THREE.CylinderGeometry(0.22, 0.22, 0.02, 12)),
+  stem: markSharedGeo(new THREE.CylinderGeometry(0.03, 0.04, 0.34, 8)),
+  frond: markSharedGeo(new THREE.BoxGeometry(0.14, 0.035, 0.36)),
+  crown: markSharedGeo(new THREE.DodecahedronGeometry(0.22, 1)),
+  bloom: markSharedGeo(new THREE.SphereGeometry(0.048, 8, 8)),
+};
+
+const PLANT_SHARED_MATS = {
+  pot: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xfff8ee, roughness: 0.42 })),
+  potRim: markSharedMat(new THREE.MeshStandardMaterial({ color: 0xd9563c, roughness: 0.56 })),
+  soil: markSharedMat(new THREE.MeshStandardMaterial({ color: 0x4d311f, roughness: 0.92 })),
+  leafDark: markSharedMat(new THREE.MeshStandardMaterial({ color: 0x169c50, roughness: 0.54 })),
+  leafBright: markSharedMat(new THREE.MeshStandardMaterial({ color: 0x2fd16c, roughness: 0.5 })),
+};
+const PLANT_BLOOM_MAT_CACHE = new Map<number, THREE.MeshStandardMaterial>();
+
+function getPlantBloomMat(colorHex: number): THREE.MeshStandardMaterial {
+  let mat = PLANT_BLOOM_MAT_CACHE.get(colorHex);
+  if (!mat) {
+    mat = markSharedMat(new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.42 }));
+    PLANT_BLOOM_MAT_CACHE.set(colorHex, mat);
+  }
+  return mat;
+}
+
 /** Planta decorativa estilizada en maceta blanca/terracota con follaje verde vibrante en capas */
 function createDecorativePottedPlant(scale = 1, blossomColor = 0xf24b59): THREE.Group {
   const g = new THREE.Group();
   g.scale.setScalar(scale);
 
-  const potMat = new THREE.MeshStandardMaterial({ color: 0xfff8ee, roughness: 0.42 });
-  const potRimMat = new THREE.MeshStandardMaterial({ color: 0xd9563c, roughness: 0.56 });
-  const soilMat = new THREE.MeshStandardMaterial({ color: 0x4d311f, roughness: 0.92 });
-  const leafDark = new THREE.MeshStandardMaterial({ color: 0x169c50, roughness: 0.54 });
-  const leafBright = new THREE.MeshStandardMaterial({ color: 0x2fd16c, roughness: 0.5 });
-  const bloomMat = new THREE.MeshStandardMaterial({ color: blossomColor, roughness: 0.42 });
+  const bloomMat = getPlantBloomMat(blossomColor);
 
-  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.17, 0.36, 12), potMat);
+  const pot = new THREE.Mesh(PLANT_SHARED_GEOS.pot, PLANT_SHARED_MATS.pot);
   pot.position.y = 0.18;
   pot.castShadow = true;
   pot.receiveShadow = true;
 
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.268, 0.258, 0.065, 12), potRimMat);
+  const rim = new THREE.Mesh(PLANT_SHARED_GEOS.rim, PLANT_SHARED_MATS.potRim);
   rim.position.y = 0.35;
 
-  const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.02, 12), soilMat);
+  const soil = new THREE.Mesh(PLANT_SHARED_GEOS.soil, PLANT_SHARED_MATS.soil);
   soil.position.y = 0.375;
 
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.34, 8), soilMat);
+  const stem = new THREE.Mesh(PLANT_SHARED_GEOS.stem, PLANT_SHARED_MATS.soil);
   stem.position.y = 0.52;
 
   g.add(pot, rim, soil, stem);
@@ -473,8 +543,8 @@ function createDecorativePottedPlant(scale = 1, blossomColor = 0xf24b59): THREE.
   for (let i = 0; i < 6; i++) {
     const ang = (i / 6) * Math.PI * 2;
     const frond = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.035, 0.36),
-      i % 2 === 0 ? leafBright : leafDark,
+      PLANT_SHARED_GEOS.frond,
+      i % 2 === 0 ? PLANT_SHARED_MATS.leafBright : PLANT_SHARED_MATS.leafDark,
     );
     frond.position.set(Math.cos(ang) * 0.17, 0.66 + (i % 2) * 0.1, Math.sin(ang) * 0.17);
     frond.rotation.y = -ang + Math.PI / 2;
@@ -483,14 +553,14 @@ function createDecorativePottedPlant(scale = 1, blossomColor = 0xf24b59): THREE.
     g.add(frond);
   }
 
-  const crownTop = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 1), leafBright);
+  const crownTop = new THREE.Mesh(PLANT_SHARED_GEOS.crown, PLANT_SHARED_MATS.leafBright);
   crownTop.position.set(0, 0.88, 0);
   crownTop.castShadow = true;
   g.add(crownTop);
 
   for (let i = 0; i < 4; i++) {
     const ang = (i / 4) * Math.PI * 2 + 0.4;
-    const bl = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), bloomMat);
+    const bl = new THREE.Mesh(PLANT_SHARED_GEOS.bloom, bloomMat);
     bl.position.set(Math.cos(ang) * 0.2, 0.82 + (i % 2) * 0.12, Math.sin(ang) * 0.2);
     g.add(bl);
   }
@@ -1661,6 +1731,8 @@ export function buildBakeryWorld(
         bread.scale.setScalar(b >= 4 ? 0.94 : 1.02);
         bread.position.set(sideX + ox, baseShelfY + oy, oz);
         bread.rotation.y = rot;
+        bread.userData.displayProductId = prodId;
+        bread.userData.displaySlotIdx = b;
         vitrine.add(bread);
         if (dispIdx === 0) {
           displayBreadMeshes[prodId].push(bread);
@@ -1750,6 +1822,83 @@ export function buildBakeryWorld(
   const counterMiniPlant = createDecorativePottedPlant(0.38, 0xf24b59);
   counterMiniPlant.position.set(0.7, 1.01, 0.08);
 
+  // Bandeja de mostrador con especialidades y piezas listas para entregar (visible en tiempo real)
+  const counterPastryMeshes: THREE.Object3D[] = [];
+  const counterTrayPlatter = new THREE.Mesh(
+    new THREE.BoxGeometry(0.56, 0.026, 0.44),
+    porcelainMat,
+  );
+  counterTrayPlatter.position.set(-0.36, 1.028, 0.25);
+  counterTrayPlatter.receiveShadow = true;
+  const counterTrayRim = new THREE.Mesh(
+    new THREE.BoxGeometry(0.59, 0.016, 0.47),
+    brassMat,
+  );
+  counterTrayRim.position.set(-0.36, 1.019, 0.25);
+
+  const counterShowcaseSpecs: Array<{
+    kind: CoreProductId | 'choco_bun' | 'pretzel' | 'concha';
+    ox: number;
+    oz: number;
+    rot: number;
+  }> = [
+    { kind: 'croissant', ox: -0.5, oz: 0.16, rot: 0.14 },
+    { kind: 'choco_bun', ox: -0.36, oz: 0.16, rot: -0.1 },
+    { kind: 'pretzel', ox: -0.22, oz: 0.16, rot: 0.18 },
+    { kind: 'concha', ox: -0.5, oz: 0.34, rot: -0.15 },
+    { kind: 'brioche', ox: -0.36, oz: 0.34, rot: 0.08 },
+    { kind: 'tarta', ox: -0.22, oz: 0.34, rot: -0.12 },
+  ];
+  const chocoBunMat = new THREE.MeshStandardMaterial({ color: 0x5c2f18, roughness: 0.36 });
+  const chocoDrizzleMat = new THREE.MeshStandardMaterial({ color: 0x3b1a09, roughness: 0.24 });
+  const pretzelMat = new THREE.MeshStandardMaterial({ color: 0xc57428, roughness: 0.42 });
+  const conchaCrustMat = new THREE.MeshStandardMaterial({ color: 0xffd7ba, roughness: 0.48 });
+
+  counterShowcaseSpecs.forEach((spec) => {
+    let piece: THREE.Group;
+    if (spec.kind === 'choco_bun') {
+      piece = new THREE.Group();
+      const bun = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.12), BREAD_SHARED_MATS.croissantPastry);
+      bun.position.y = 0.04;
+      bun.castShadow = true;
+      const top = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.025, 0.1), chocoBunMat);
+      top.position.y = 0.086;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.014, 0.045), chocoDrizzleMat);
+      bar.position.y = 0.1;
+      piece.add(bun, top, bar);
+    } else if (spec.kind === 'pretzel') {
+      piece = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.022, 7, 14), pretzelMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.024;
+      ring.castShadow = true;
+      const knot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.024, 0.028), pretzelMat);
+      knot.position.y = 0.032;
+      knot.rotation.y = 0.4;
+      const salt = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.012, 0.02), porcelainMat);
+      salt.position.set(0.03, 0.048, 0.03);
+      piece.add(ring, knot, salt);
+    } else if (spec.kind === 'concha') {
+      piece = new THREE.Group();
+      const bun = new THREE.Mesh(new THREE.SphereGeometry(0.082, 10, 8), BREAD_SHARED_MATS.briocheBody);
+      bun.scale.set(1.08, 0.72, 1.08);
+      bun.position.y = 0.048;
+      bun.castShadow = true;
+      const shell = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 8), conchaCrustMat);
+      shell.scale.set(1.06, 0.5, 1.06);
+      shell.position.y = 0.078;
+      piece.add(bun, shell);
+    } else {
+      piece = createBreadPiece(spec.kind);
+      piece.scale.setScalar(0.56);
+    }
+    piece.position.set(spec.ox, 1.042, spec.oz);
+    piece.rotation.y = spec.rot;
+    piece.visible = false;
+    counter.add(piece);
+    counterPastryMeshes.push(piece);
+  });
+
   counter.add(
     counterPlinth,
     counterBody,
@@ -1768,6 +1917,8 @@ export function buildBakeryWorld(
     bags,
     bagRibbon,
     counterMiniPlant,
+    counterTrayRim,
+    counterTrayPlatter,
   );
 
   tagStation(counter, 'register', clickTargets);
@@ -4477,29 +4628,40 @@ export function buildBakeryWorld(
     }
   };
 
-  // 10. Decoraciones 3D desbloqueables desde la Tienda de Billetes Dorados
+  // 10. Decoraciones 3D desbloqueables desde la Tienda de Billetes Dorados (100% movibles)
   const decorFloralArch = new THREE.Group();
-  decorFloralArch.position.set(0, 0, 4.55);
+  const archPostMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.72 });
   const vineMat = new THREE.MeshStandardMaterial({ color: 0x38b44c, roughness: 0.72 });
   const flowerColors = [0xff6b7a, 0xffc947, 0x5eead4];
+  for (const sx of [-0.82, 0.82]) {
+    const potBase = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.13, 0.24, 10), archPostMat);
+    potBase.position.set(sx, 0.12, 0);
+    potBase.castShadow = true;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 1.65, 8), archPostMat);
+    post.position.set(sx, 0.92, 0);
+    post.castShadow = true;
+    decorFloralArch.add(potBase, post);
+  }
   for (let i = 0; i <= 10; i++) {
     const t = i / 10;
-    const x = THREE.MathUtils.lerp(-1.82, 1.82, t);
-    const y = i <= 2 || i >= 8 ? (i <= 2 ? 1.5 + i * 0.45 : 1.5 + (10 - i) * 0.45) : 2.55;
-    const leaf = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), vineMat);
-    leaf.position.set(x, y, 0.14);
+    const x = THREE.MathUtils.lerp(-0.88, 0.88, t);
+    const y = i <= 2 || i >= 8 ? (i <= 2 ? 1.38 + i * 0.34 : 1.38 + (10 - i) * 0.34) : 2.15;
+    const leaf = new THREE.Mesh(new THREE.DodecahedronGeometry(0.13, 0), vineMat);
+    leaf.position.set(x, y, 0);
+    leaf.castShadow = true;
     decorFloralArch.add(leaf);
     if (i % 2 === 0) {
       const fMat = new THREE.MeshStandardMaterial({
         color: flowerColors[i % flowerColors.length],
         roughness: 0.55,
       });
-      const fl = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), fMat);
-      fl.position.set(x + 0.05, y + 0.06, 0.24);
+      const fl = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), fMat);
+      fl.position.set(x + 0.03, y + 0.05, 0.09);
       decorFloralArch.add(fl);
     }
   }
   decorFloralArch.visible = false;
+  tagMovable(decorFloralArch, 'decorFloralArch', movableClickTargets);
   scene.add(decorFloralArch);
 
   // Lámpara de pie / candelabro artesanal de latón con medallón de reloj (centrada en 0,0,0)
@@ -5008,7 +5170,7 @@ export function buildBakeryWorld(
   const legacyTableAlias = new THREE.Group();
   legacyTableAlias.visible = false;
 
-  const movableGroups: Record<MovableObjectId, THREE.Group> = {
+  const partialMovableGroups: Partial<Record<MovableObjectId, THREE.Group>> = {
     station_oven_0: legacyOvenAlias,
     station_oven_1: ovenGroups[1],
     station_display_0: legacyDisplayAlias,
@@ -5021,6 +5183,7 @@ export function buildBakeryWorld(
     station_plant_a: indoorPlantA,
     station_plant_b: indoorPlantB,
     station_plant_c: indoorPlantC,
+    decorFloralArch,
     decorBrassLamp,
     decorGoldenMonument,
     ...shopItemGroups,
@@ -5191,6 +5354,8 @@ export function buildBakeryWorld(
     ctx.fillText(costText, w / 2, 90);
   };
 
+  const coffeeBarDrinkMeshes: THREE.Object3D[] = [];
+
   const buildCoffeeBarStructure = (): THREE.Group => {
     const g = new THREE.Group();
     addFurnitureShadow(g, 2.05, 1.38);
@@ -5242,13 +5407,57 @@ export function buildBakeryWorld(
     ollaLid.position.set(0.38, 1.42, -0.02);
     const ollaKnob = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), brassMat);
     ollaKnob.position.set(0.38, 1.46, -0.02);
-    // Tazas de barro/porcelana apiladas al frente
-    for (let m = 0; m < 3; m++) {
-      const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.046, 0.095, 10), porcelainMat);
-      mug.position.set(-0.08 + m * 0.13, 1.005, 0.28);
-      mug.castShadow = true;
-      g.add(mug);
-    }
+
+    // Tazas y bebidas preparadas visibles en tiempo real sobre charola frontal de la barra
+    const coasterStrip = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.02, 0.28), oakMat);
+    coasterStrip.position.set(-0.02, 0.964, 0.31);
+    g.add(coasterStrip);
+
+    const espressoLiquidMat = new THREE.MeshStandardMaterial({ color: 0x3b1f0f, roughness: 0.18 });
+    const foamMat = new THREE.MeshStandardMaterial({ color: 0xfff3de, roughness: 0.34 });
+    const matchaLiquidMat = new THREE.MeshStandardMaterial({ color: 0x4d9c48, roughness: 0.24 });
+
+    const drinkSpecs: Array<{ x: number; z: number; kind: 'espresso' | 'cappuccino' | 'matcha' }> = [
+      { x: -0.46, z: 0.31, kind: 'espresso' },
+      { x: -0.28, z: 0.32, kind: 'espresso' },
+      { x: -0.09, z: 0.31, kind: 'cappuccino' },
+      { x: 0.1, z: 0.32, kind: 'cappuccino' },
+      { x: 0.29, z: 0.31, kind: 'matcha' },
+      { x: 0.46, z: 0.32, kind: 'matcha' },
+    ];
+    drinkSpecs.forEach((ds) => {
+      const cupGrp = new THREE.Group();
+      cupGrp.position.set(ds.x, 0.974, ds.z);
+      const saucer = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.056, 0.016, 10), porcelainMat);
+      saucer.position.y = 0.008;
+      const cupH = ds.kind === 'espresso' ? 0.075 : 0.105;
+      const cupMat = ds.kind === 'espresso' ? clayMat : porcelainMat;
+      const cupBody = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.054, 0.04, cupH, 10),
+        cupMat,
+      );
+      cupBody.position.y = 0.016 + cupH * 0.5;
+      cupBody.castShadow = true;
+      const liquidMat =
+        ds.kind === 'matcha'
+          ? matchaLiquidMat
+          : ds.kind === 'cappuccino'
+            ? foamMat
+            : espressoLiquidMat;
+      const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.046, 0.014, 10), liquidMat);
+      liquid.position.y = 0.016 + cupH - 0.004;
+      cupGrp.add(saucer, cupBody, liquid);
+      if (ds.kind === 'cappuccino') {
+        const foam = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 6), foamMat);
+        foam.scale.set(1, 0.45, 1);
+        foam.position.y = 0.016 + cupH + 0.006;
+        cupGrp.add(foam);
+      }
+      cupGrp.visible = false;
+      g.add(cupGrp);
+      coffeeBarDrinkMeshes.push(cupGrp);
+    });
+
     g.add(ollaBody, ollaNeck, ollaLid, ollaKnob);
     tagStation(g, 'display', clickTargets);
     return g;
@@ -5455,16 +5664,19 @@ export function buildBakeryWorld(
       structureGroup = buildCoffeeBarStructure();
       structureGroup.position.set(cfg.x, 0, cfg.z);
       structureGroup.visible = false;
+      tagMovable(structureGroup, 'zone_coffee_bar', movableClickTargets);
       scene.add(structureGroup);
     } else if (cfg.id === 'cold_pastry_case') {
       structureGroup = buildColdPastryCaseStructure();
       structureGroup.position.set(cfg.x, 0, cfg.z);
       structureGroup.visible = false;
+      tagMovable(structureGroup, 'zone_cold_pastry_case', movableClickTargets);
       scene.add(structureGroup);
     } else {
       structureGroup = buildVipTablesZoneStructure();
       structureGroup.position.set(cfg.x, 0, cfg.z);
       structureGroup.visible = false;
+      tagMovable(structureGroup, 'zone_vip_tables', movableClickTargets);
       scene.add(structureGroup);
     }
 
@@ -5479,6 +5691,13 @@ export function buildBakeryWorld(
       lastBadgeKey: '',
     };
   });
+
+  const movableGroups: Record<MovableObjectId, THREE.Group> = {
+    ...(partialMovableGroups as Record<MovableObjectId, THREE.Group>),
+    zone_coffee_bar: floorZones.coffee_bar.structureGroup,
+    zone_cold_pastry_case: floorZones.cold_pastry_case.structureGroup,
+    zone_vip_tables: floorZones.vip_tables_zone.structureGroup,
+  };
 
   const updateFloorZoneBadge = (
     zoneId: BakeryFloorZoneId,
@@ -5519,6 +5738,8 @@ export function buildBakeryWorld(
     displayBreadMeshes,
     secondaryDisplayBreadMeshes,
     coldPastryMeshes,
+    coffeeBarDrinkMeshes,
+    counterPastryMeshes,
     flourSackMeshes,
     openSignMesh,
     openSignMat,

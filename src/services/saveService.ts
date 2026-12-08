@@ -30,6 +30,7 @@ import { cloudSyncService } from './cloudSyncService';
 const SAVE_KEY_PREFIX = 'bakery_save_';
 const CITY_STATE_KEY_PREFIX = 'migamia_state_';
 const TUTORIAL_KEY_PREFIX = 'bakery_tutorial_seen_';
+const GUIDED60_KEY_PREFIX = 'bakery_guided60_done_';
 const LAST_SEEN_BUILD_STORAGE_KEY = 'migamia_last_seen_build';
 const DAILY_STREAK_KEY_PREFIX = 'bakery_daily_streak_';
 const CLOUD_CANONICAL_SAVE_KEY = 'migamia_cloud_save_v1';
@@ -44,6 +45,33 @@ const LANGUAGE_STORAGE_KEY = 'boulangerie_sol_lang_v1';
 const GRAPHICS_SETTINGS_STORAGE_KEY = 'bakery_graphics_settings_v1';
 const ACCESSIBILITY_SETTINGS_STORAGE_KEY = 'bakery_accessibility_settings_v1';
 const HUD_SCALE_STORAGE_KEY = 'bakery_hud_scale_v1';
+
+// Caché en memoria para evitar re-parsear localStorage y reescribir 20 ciudades sin cambios en cada guardado
+const cachedSaveBaselineByAccount = new Map<string, BakerySaveData>();
+const cachedStructuralFingerprintByAccount = new Map<string, { fp: string; writtenAt: number }>();
+const cachedCitySerializedByKey = new Map<string, string>();
+const cachedCrazyGamesSerializedByAccount = new Map<string, string>();
+
+function computeSaveStructuralFingerprint(serializedWithoutTimestamp: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < serializedWithoutTimestamp.length; i += 1) {
+    h ^= serializedWithoutTimestamp.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `${serializedWithoutTimestamp.length}:${(h >>> 0).toString(16)}`;
+}
+
+function invalidateAccountSaveCaches(accountId: string): void {
+  cachedSaveBaselineByAccount.delete(accountId);
+  cachedStructuralFingerprintByAccount.delete(accountId);
+  cachedCrazyGamesSerializedByAccount.delete(accountId);
+  const cityPrefix = `${accountId}:`;
+  for (const key of cachedCitySerializedByKey.keys()) {
+    if (key.startsWith(cityPrefix)) {
+      cachedCitySerializedByKey.delete(key);
+    }
+  }
+}
 
 export const HUD_SCALE_MIN = 0.7;
 export const HUD_SCALE_MAX = 1.2;
@@ -141,10 +169,23 @@ function decodeUtf8Base64(b64: string): string {
 
 function getDefaultGraphicsSettings(): GraphicsSettings {
   if (typeof window !== 'undefined') {
+    const ua = navigator.userAgent || '';
     const isLikelyMobile =
-      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(ua) ||
       (typeof window.innerWidth === 'number' && window.innerWidth <= 820);
-    if (isLikelyMobile) {
+    const cores =
+      typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0
+        ? navigator.hardwareConcurrency
+        : 8;
+    const navWithMem = navigator as Navigator & { deviceMemory?: number };
+    const mem =
+      typeof navWithMem.deviceMemory === 'number' && navWithMem.deviceMemory > 0
+        ? navWithMem.deviceMemory
+        : 8;
+    if (cores <= 2 || mem <= 2) {
+      return { ...GRAPHICS_QUALITY_PRESETS.low };
+    }
+    if (isLikelyMobile || cores <= 4 || mem <= 4) {
       return { ...GRAPHICS_QUALITY_PRESETS.medium };
     }
   }
@@ -166,6 +207,10 @@ export function getCityStateStorageKey(accountId: string, cityCode: string): str
 
 function getTutorialKey(accountId: string): string {
   return `${TUTORIAL_KEY_PREFIX}${accountId}`;
+}
+
+function getGuided60Key(accountId: string): string {
+  return `${GUIDED60_KEY_PREFIX}${accountId}`;
 }
 
 function getDailyStreakKey(accountId: string): string {
@@ -475,10 +520,12 @@ function writeCloudSaveForAccount(accountId: string, data: BakerySaveData): void
     if (!store?.setItem) return;
     if (isFreshUninitializedSave(data)) return;
 
-    const existingCloud = readCloudSaveForAccount(accountId);
-    if (existingCloud && !isFreshUninitializedSave(existingCloud)) {
-      if (isSaveStrictlyHigher(existingCloud, data)) {
-        return;
+    if (!cachedCrazyGamesSerializedByAccount.has(accountId)) {
+      const existingCloud = readCloudSaveForAccount(accountId);
+      if (existingCloud && !isFreshUninitializedSave(existingCloud)) {
+        if (isSaveStrictlyHigher(existingCloud, data)) {
+          return;
+        }
       }
     }
 
@@ -488,6 +535,8 @@ function writeCloudSaveForAccount(accountId: string, data: BakerySaveData): void
     });
     // CrazyGames SDK.data tiene límite de tamaño por clave (~1MB); validar antes de escribir
     if (payload.length > 900_000) return;
+    if (cachedCrazyGamesSerializedByAccount.get(accountId) === payload) return;
+    cachedCrazyGamesSerializedByAccount.set(accountId, payload);
     store.setItem(getSaveKey(accountId), payload);
     store.setItem(CLOUD_CANONICAL_SAVE_KEY, payload);
   } catch {
@@ -548,7 +597,7 @@ function mergeCityLayoutsSafely(
     for (const [rawCode, entry] of Object.entries(base)) {
       if (!rawCode || !entry) continue;
       const code = rawCode.toLowerCase();
-      merged[code] = JSON.parse(JSON.stringify({ ...entry, cityCode: code }));
+      merged[code] = entry.cityCode === code ? entry : { ...entry, cityCode: code };
     }
   }
 
@@ -556,25 +605,25 @@ function mergeCityLayoutsSafely(
     for (const [rawCode, entry] of Object.entries(incoming)) {
       if (!rawCode || !entry) continue;
       const code = rawCode.toLowerCase();
-      const cloned = JSON.parse(JSON.stringify({ ...entry, cityCode: code })) as CityPlacementSaveState;
+      const nextEntry = entry.cityCode === code ? entry : { ...entry, cityCode: code };
       const prev = merged[code];
       if (!prev || code === activeKey) {
-        merged[code] = cloned;
+        merged[code] = nextEntry;
         continue;
       }
       const prevHasBranch = hasSavedCityBranchProgress(prev);
-      const nextHasBranch = hasSavedCityBranchProgress(cloned);
+      const nextHasBranch = hasSavedCityBranchProgress(nextEntry);
       if (nextHasBranch && !prevHasBranch) {
-        merged[code] = cloned;
+        merged[code] = nextEntry;
       } else if (!nextHasBranch && prevHasBranch) {
         // Nunca degradar una ciudad con progreso completo por una entrada solo de distribución
         continue;
       } else if (
-        (cloned.savedAt ?? 0) > (prev.savedAt ?? 0) ||
-        ((cloned.savedAt ?? 0) === (prev.savedAt ?? 0) &&
-          getCityBranchProgressScore(cloned) >= getCityBranchProgressScore(prev))
+        (nextEntry.savedAt ?? 0) > (prev.savedAt ?? 0) ||
+        ((nextEntry.savedAt ?? 0) === (prev.savedAt ?? 0) &&
+          getCityBranchProgressScore(nextEntry) >= getCityBranchProgressScore(prev))
       ) {
-        merged[code] = cloned;
+        merged[code] = nextEntry;
       }
     }
   }
@@ -721,9 +770,11 @@ function findBestLocalSaveForMigration(targetAccountId: string): {
 
 function hydrateLocalCacheFromCloud(accountId: string, cloudSave: BakerySaveData): void {
   try {
+    invalidateAccountSaveCaches(accountId);
     const serialized = JSON.stringify(cloudSave);
     localStorage.setItem(getSaveKey(accountId), serialized);
     localStorage.setItem(getBackupSaveKey(accountId), serialized);
+    cachedSaveBaselineByAccount.set(accountId, cloudSave);
     if (cloudSave.cityLayouts) {
       for (const [cityCode, cityState] of Object.entries(cloudSave.cityLayouts)) {
         if (cityState) {
@@ -763,11 +814,14 @@ export const saveService = {
   ): void {
     if (!accountId || !cityCode) return;
     try {
-      const cloned = JSON.parse(JSON.stringify(state)) as CityPlacementSaveState;
-      localStorage.setItem(
-        getCityStateStorageKey(accountId, cityCode),
-        JSON.stringify(cloned),
-      );
+      const normalizedCity = cityCode.toLowerCase();
+      const cacheKey = `${accountId}:${normalizedCity}`;
+      const serialized = JSON.stringify(state);
+      if (cachedCitySerializedByKey.get(cacheKey) === serialized) {
+        return;
+      }
+      cachedCitySerializedByKey.set(cacheKey, serialized);
+      localStorage.setItem(getCityStateStorageKey(accountId, normalizedCity), serialized);
     } catch {
       // Ignorar errores de cuota
     }
@@ -967,13 +1021,18 @@ export const saveService = {
         }
       }
       parsed.cityLayouts = cityLayouts;
+      cachedSaveBaselineByAccount.set(accountId, parsed);
       return parsed;
     } catch {
       return null;
     }
   },
 
-  saveGame(accountId: string | null, data: BakerySaveData): void {
+  saveGame(
+    accountId: string | null,
+    data: BakerySaveData,
+    options?: { flushCloud?: boolean; forceWrite?: boolean },
+  ): void {
     if (!accountId) return;
     try {
       const normalized = normalizeSaveData(data);
@@ -989,12 +1048,16 @@ export const saveService = {
 
       const primaryKey = getSaveKey(accountId);
       const backupKey = getBackupSaveKey(accountId);
-      const existing =
-        readNormalizedKey(primaryKey) ??
-        readNormalizedKey(backupKey) ??
-        readCloudSaveForAccount(accountId);
+      let existing = cachedSaveBaselineByAccount.get(accountId) ?? null;
+      if (!existing) {
+        existing =
+          readNormalizedKey(primaryKey) ??
+          readNormalizedKey(backupKey) ??
+          readCloudSaveForAccount(accountId);
+      }
 
       let cityChanged = false;
+      const incomingCity = (normalized.currentCountryCode || 'mx').toLowerCase();
       if (existing) {
         const existingIsReal = !isFreshUninitializedSave(existing);
         const incomingIsFresh = isFreshUninitializedSave(normalized);
@@ -1004,7 +1067,6 @@ export const saveService = {
         const incomingScore = getSaveProgressScore(normalized);
 
         const existingCity = (existing.currentCountryCode || 'mx').toLowerCase();
-        const incomingCity = (normalized.currentCountryCode || 'mx').toLowerCase();
         cityChanged = incomingCity !== existingCity;
         const isIntentionalPrestigeOrRelocation =
           (normalized.prestigeResetCount ?? 0) > (existing.prestigeResetCount ?? 0) ||
@@ -1080,6 +1142,26 @@ export const saveService = {
       }
 
       const serialized = JSON.stringify(normalized);
+      const savedAtRegex = /"lastSavedAt":\d+/g;
+      const structuralFp = computeSaveStructuralFingerprint(serialized.replace(savedAtRegex, '"lastSavedAt":0'));
+      const prevCache = cachedStructuralFingerprintByAccount.get(accountId);
+      const nowMs = Date.now();
+      const shouldFlushCloudNow = Boolean(cityChanged || options?.flushCloud);
+
+      // Si no cambió nada estructuralmente ni ha pasado suficiente tiempo, evitar escrituras redundantes en disco
+      if (
+        !options?.forceWrite &&
+        !shouldFlushCloudNow &&
+        prevCache &&
+        prevCache.fp === structuralFp &&
+        nowMs - prevCache.writtenAt < 15_000
+      ) {
+        return;
+      }
+
+      cachedSaveBaselineByAccount.set(accountId, normalized);
+      cachedStructuralFingerprintByAccount.set(accountId, { fp: structuralFp, writtenAt: nowMs });
+
       localStorage.setItem(primaryKey, serialized);
 
       // Mantener respaldo automático en cuanto haya progreso del jugador
@@ -1087,14 +1169,23 @@ export const saveService = {
         localStorage.setItem(backupKey, serialized);
         writeCloudSaveForAccount(accountId, normalized);
         if (cloudSyncService.isActiveFirebaseAccount(accountId)) {
-          cloudSyncService.scheduleCloudSave(accountId, normalized, cityChanged);
+          cloudSyncService.scheduleCloudSave(accountId, normalized, shouldFlushCloudNow);
         }
       }
 
+      // Escribir solo la sucursal activa o las ciudades cuyo estado realmente cambió (ahorra hasta 19 escrituras síncronas)
       if (normalized.cityLayouts) {
+        const prevLayouts = existing?.cityLayouts;
         for (const [cityCode, cityState] of Object.entries(normalized.cityLayouts)) {
-          if (cityState) {
-            this.saveCityState(accountId, cityCode, cityState);
+          if (!cityState) continue;
+          const lowerCode = cityCode.toLowerCase();
+          const prevCity = prevLayouts?.[lowerCode];
+          if (
+            lowerCode === incomingCity ||
+            !prevCity ||
+            (cityState.savedAt ?? 0) !== (prevCity.savedAt ?? 0)
+          ) {
+            this.saveCityState(accountId, lowerCode, cityState);
           }
         }
       }
@@ -1463,12 +1554,14 @@ export const saveService = {
   clearSave(accountId: string | null): void {
     if (!accountId) return;
     try {
+      invalidateAccountSaveCaches(accountId);
       if (cloudSyncService.isActiveFirebaseAccount(accountId)) {
         cloudSyncService.clearPendingSave();
       }
       localStorage.removeItem(getSaveKey(accountId));
       localStorage.removeItem(getBackupSaveKey(accountId));
       localStorage.removeItem(getTutorialKey(accountId));
+      localStorage.removeItem(getGuided60Key(accountId));
       localStorage.removeItem(getDailyStreakKey(accountId));
       const prefix = `${CITY_STATE_KEY_PREFIX}${accountId}_`;
       const keysToRemove: string[] = [];
@@ -1722,6 +1815,24 @@ export const saveService = {
     if (!accountId) return;
     try {
       localStorage.setItem(getTutorialKey(accountId), seen ? 'true' : 'false');
+    } catch {
+      // Ignorar
+    }
+  },
+
+  loadGuided60Done(accountId: string | null): boolean {
+    if (!accountId) return false;
+    try {
+      return localStorage.getItem(getGuided60Key(accountId)) === 'true';
+    } catch {
+      return false;
+    }
+  },
+
+  saveGuided60Done(accountId: string | null, done: boolean): void {
+    if (!accountId) return;
+    try {
+      localStorage.setItem(getGuided60Key(accountId), done ? 'true' : 'false');
     } catch {
       // Ignorar
     }

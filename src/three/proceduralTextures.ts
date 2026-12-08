@@ -8,6 +8,20 @@
 import * as THREE from 'three';
 import { FloorStyleId } from '../types/bakery';
 
+const STATIC_TEXTURE_CACHE = new Map<string, THREE.CanvasTexture>();
+
+function getOrCreateSharedTexture(
+  cacheKey: string,
+  build: () => THREE.CanvasTexture,
+): THREE.CanvasTexture {
+  const cached = STATIC_TEXTURE_CACHE.get(cacheKey);
+  if (cached) return cached;
+  const tex = build();
+  tex.userData = { ...(tex.userData ?? {}), sharedResource: true };
+  STATIC_TEXTURE_CACHE.set(cacheKey, tex);
+  return tex;
+}
+
 function finalizeColorTexture(
   canvas: HTMLCanvasElement,
   repeatX: number,
@@ -285,11 +299,12 @@ export function createBakeryTileTexture(maxAnisotropy: number): THREE.CanvasText
 
 /** Madera de roble miel satinada con vetas suaves y tablones limpios estilo tycoon isométrico */
 export function createOakWoodTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+  return getOrCreateSharedTexture(`oakWood:${maxAnisotropy}`, () => {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
 
   const baseGrad = ctx.createLinearGradient(0, 0, 0, size);
   baseGrad.addColorStop(0, '#d9934c');
@@ -335,79 +350,84 @@ export function createOakWoodTexture(maxAnisotropy: number): THREE.CanvasTexture
     ctx.stroke();
   }
 
-  return finalizeColorTexture(canvas, 2, 2, maxAnisotropy);
+    return finalizeColorTexture(canvas, 2, 2, maxAnisotropy);
+  });
 }
 
 /** Textura de ladrillo terracota-coral vibrante y limpio para hornos y zócalo artesanal */
 export function createBrickTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const width = 512;
-  const height = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d')!;
+  return getOrCreateSharedTexture(`brick:${maxAnisotropy}`, () => {
+    const width = 512;
+    const height = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d')!;
 
-  // Mortero crema limpio de alto contraste
-  ctx.fillStyle = '#f5eadb';
-  ctx.fillRect(0, 0, width, height);
+    // Mortero crema limpio de alto contraste
+    ctx.fillStyle = '#f5eadb';
+    ctx.fillRect(0, 0, width, height);
 
-  const rows = 6;
-  const cols = 6;
-  const bw = width / cols;
-  const bh = height / rows;
-  const shades = ['#e05d44', '#d64f39', '#e86f51', '#cc4935', '#de6147'];
+    const rows = 6;
+    const cols = 6;
+    const bw = width / cols;
+    const bh = height / rows;
+    const shades = ['#e05d44', '#d64f39', '#e86f51', '#cc4935', '#de6147'];
 
-  for (let r = 0; r < rows; r++) {
-    const offset = (r % 2) * (bw * 0.5);
-    for (let c = -1; c <= cols; c++) {
-      const shade = shades[(r * 5 + Math.abs(c) * 3) % shades.length];
-      const bx = c * bw + offset + 3;
-      const by = r * bh + 3;
-      const rw = bw - 6;
-      const rh = bh - 6;
+    for (let r = 0; r < rows; r++) {
+      const offset = (r % 2) * (bw * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const shade = shades[(r * 5 + Math.abs(c) * 3) % shades.length];
+        const bx = c * bw + offset + 3;
+        const by = r * bh + 3;
+        const rw = bw - 6;
+        const rh = bh - 6;
 
-      ctx.fillStyle = shade;
-      ctx.beginPath();
-      ctx.roundRect(bx, by, rw, rh, 5);
-      ctx.fill();
+        ctx.fillStyle = shade;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, rw, rh, 5);
+        ctx.fill();
 
-      // Bisel luminoso superior estilo isométrico limpio
-      ctx.fillStyle = 'rgba(255, 240, 218, 0.24)';
-      ctx.fillRect(bx + 3, by + 2, rw - 6, 6);
+        // Bisel luminoso superior estilo isométrico limpio
+        ctx.fillStyle = 'rgba(255, 240, 218, 0.24)';
+        ctx.fillRect(bx + 3, by + 2, rw - 6, 6);
+      }
     }
-  }
 
-  return finalizeColorTexture(canvas, 3, 1.5, maxAnisotropy);
+    return finalizeColorTexture(canvas, 3, 1.5, maxAnisotropy);
+  });
 }
 
 /** Adoquín cálido de acera exterior */
 export function createCobbleTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+  return getOrCreateSharedTexture(`cobble:${maxAnisotropy}`, () => {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#d4be9f';
-  ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#d4be9f';
+    ctx.fillRect(0, 0, size, size);
 
-  const rows = 4;
-  const cols = 4;
-  const w = size / cols;
-  const h = size / rows;
-  const stones = ['#f0dfc6', '#e3cea9', '#d6c0a2', '#f5e8d2'];
+    const rows = 4;
+    const cols = 4;
+    const w = size / cols;
+    const h = size / rows;
+    const stones = ['#f0dfc6', '#e3cea9', '#d6c0a2', '#f5e8d2'];
 
-  for (let r = 0; r < rows; r++) {
-    const offset = (r % 2) * (w * 0.5);
-    for (let c = -1; c <= cols; c++) {
-      ctx.fillStyle = stones[(r * 3 + Math.abs(c)) % stones.length];
-      ctx.beginPath();
-      ctx.roundRect(c * w + offset + 3, r * h + 3, w - 6, h - 6, 8);
-      ctx.fill();
+    for (let r = 0; r < rows; r++) {
+      const offset = (r % 2) * (w * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        ctx.fillStyle = stones[(r * 3 + Math.abs(c)) % stones.length];
+        ctx.beginPath();
+        ctx.roundRect(c * w + offset + 3, r * h + 3, w - 6, h - 6, 8);
+        ctx.fill();
+      }
     }
-  }
 
-  return finalizeColorTexture(canvas, 8, 8, maxAnisotropy);
+    return finalizeColorTexture(canvas, 8, 8, maxAnisotropy);
+  });
 }
 
 export interface AwningPaletteSpec {
@@ -647,31 +667,33 @@ export function createChalkboardTexture(
 
 /** Textura radial suave para sombras de contacto en el suelo */
 export function createContactShadowTexture(): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+  return getOrCreateSharedTexture('contactShadow', () => {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
 
-  const grad = ctx.createRadialGradient(
-    size / 2,
-    size / 2,
-    size * 0.08,
-    size / 2,
-    size / 2,
-    size * 0.48,
-  );
-  grad.addColorStop(0, 'rgba(38, 22, 12, 0.46)');
-  grad.addColorStop(0.6, 'rgba(38, 22, 12, 0.18)');
-  grad.addColorStop(1, 'rgba(38, 22, 12, 0)');
+    const grad = ctx.createRadialGradient(
+      size / 2,
+      size / 2,
+      size * 0.08,
+      size / 2,
+      size / 2,
+      size * 0.48,
+    );
+    grad.addColorStop(0, 'rgba(38, 22, 12, 0.46)');
+    grad.addColorStop(0.6, 'rgba(38, 22, 12, 0.18)');
+    grad.addColorStop(1, 'rgba(38, 22, 12, 0)');
 
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  });
 }
 
 /** Textura para sprites flotantes de eventos (+$, Sin stock, +Pan) */
@@ -709,34 +731,36 @@ export function createFloatingBadgeTexture(
 
 /** Textura de calle adoquinada con franjas de paso peatonal */
 export function createStreetTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
+  return getOrCreateSharedTexture(`street:${maxAnisotropy}`, () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#262930';
-  ctx.fillRect(0, 0, 512, 256);
+    ctx.fillStyle = '#262930';
+    ctx.fillRect(0, 0, 512, 256);
 
-  for (let i = 0; i < 650; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)';
-    ctx.fillRect((i * 73) % 512, (i * 41) % 256, 4, 3);
-  }
+    for (let i = 0; i < 650; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)';
+      ctx.fillRect((i * 73) % 512, (i * 41) % 256, 4, 3);
+    }
 
-  ctx.fillStyle = '#fff4dc';
-  for (let x = 18; x < 512; x += 96) {
-    ctx.fillRect(x, 124, 48, 8);
-  }
+    ctx.fillStyle = '#fff4dc';
+    for (let x = 18; x < 512; x += 96) {
+      ctx.fillRect(x, 124, 48, 8);
+    }
 
-  ctx.fillStyle = 'rgba(255, 249, 236, 0.92)';
-  for (let x = 186; x <= 316; x += 28) {
-    ctx.fillRect(x, 20, 16, 216);
-  }
+    ctx.fillStyle = 'rgba(255, 249, 236, 0.92)';
+    for (let x = 186; x <= 316; x += 28) {
+      ctx.fillRect(x, 20, 16, 216);
+    }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAnisotropy;
-  tex.needsUpdate = true;
-  return tex;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = maxAnisotropy;
+    tex.needsUpdate = true;
+    return tex;
+  });
 }
 
 /** Letrero pastel para locales vecinos */
@@ -816,58 +840,63 @@ export function create3DTitleTexture(maxAnisotropy: number): THREE.CanvasTexture
 
 /** Textura radial suave para los charcos de luz de las farolas en acera y asfalto */
 export function createRadialLightPoolTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
-    grad.addColorStop(0, 'rgba(255, 236, 140, 0.95)');
-    grad.addColorStop(0.32, 'rgba(255, 215, 90, 0.65)');
-    grad.addColorStop(0.68, 'rgba(255, 180, 50, 0.22)');
-    grad.addColorStop(1, 'rgba(255, 160, 30, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 128, 128);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+  return getOrCreateSharedTexture('radialLightPool', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+      grad.addColorStop(0, 'rgba(255, 236, 140, 0.95)');
+      grad.addColorStop(0.32, 'rgba(255, 215, 90, 0.65)');
+      grad.addColorStop(0.68, 'rgba(255, 180, 50, 0.22)');
+      grad.addColorStop(1, 'rgba(255, 160, 30, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  });
 }
 
 /** Textura de haz de luz proyectado hacia adelante para faros de vehículos */
 export function createHeadlightBeamTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const grad = ctx.createRadialGradient(64, 8, 4, 64, 68, 58);
-    grad.addColorStop(0, 'rgba(255, 252, 200, 0.95)');
-    grad.addColorStop(0.35, 'rgba(255, 235, 140, 0.55)');
-    grad.addColorStop(0.75, 'rgba(255, 205, 80, 0.16)');
-    grad.addColorStop(1, 'rgba(255, 180, 50, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(64, 6);
-    ctx.lineTo(124, 122);
-    ctx.lineTo(4, 122);
-    ctx.closePath();
-    ctx.fill();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+  return getOrCreateSharedTexture('headlightBeam', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(64, 8, 4, 64, 68, 58);
+      grad.addColorStop(0, 'rgba(255, 252, 200, 0.95)');
+      grad.addColorStop(0.35, 'rgba(255, 235, 140, 0.55)');
+      grad.addColorStop(0.75, 'rgba(255, 205, 80, 0.16)');
+      grad.addColorStop(1, 'rgba(255, 180, 50, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(64, 6);
+      ctx.lineTo(124, 122);
+      ctx.lineTo(4, 122);
+      ctx.closePath();
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  });
 }
 
 /** Veta de madera nogal/roble tostado con bisel artesanal para marcos de ventanas y vitrinas */
 export function createWindowWoodFrameTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+  return getOrCreateSharedTexture(`windowWoodFrame:${maxAnisotropy}`, () => {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
 
   const baseGrad = ctx.createLinearGradient(0, 0, size, size);
   baseGrad.addColorStop(0, '#6a381b');
@@ -903,101 +932,124 @@ export function createWindowWoodFrameTexture(maxAnisotropy: number): THREE.Canva
   ctx.lineWidth = 3;
   ctx.strokeRect(9, 9, size - 18, size - 18);
 
-  return finalizeColorTexture(canvas, 1, 1, maxAnisotropy);
+    return finalizeColorTexture(canvas, 1, 1, maxAnisotropy);
+  });
 }
 
 /** Textura sutil de reflejo diagonal y brillo de borde para cristales de ventanas y vitrinas */
 export function createWindowPaneTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+  return getOrCreateSharedTexture(`windowPane:${maxAnisotropy}`, () => {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
 
-  ctx.clearRect(0, 0, size, size);
+    ctx.clearRect(0, 0, size, size);
 
-  // Degradado sutil cielo-crema para sensación de vidrio pulido
-  const bg = ctx.createLinearGradient(0, 0, size, size);
-  bg.addColorStop(0, 'rgba(224, 246, 255, 0.34)');
-  bg.addColorStop(0.5, 'rgba(244, 251, 255, 0.10)');
-  bg.addColorStop(1, 'rgba(255, 240, 210, 0.24)');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, size, size);
+    // Degradado sutil cielo-crema para sensación de vidrio pulido
+    const bg = ctx.createLinearGradient(0, 0, size, size);
+    bg.addColorStop(0, 'rgba(224, 246, 255, 0.34)');
+    bg.addColorStop(0.5, 'rgba(244, 251, 255, 0.10)');
+    bg.addColorStop(1, 'rgba(255, 240, 210, 0.24)');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, size, size);
 
-  // Dos franjas diagonales nítidas de reflejo especular
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(26, 0);
-  ctx.lineTo(86, 0);
-  ctx.lineTo(0, 146);
-  ctx.lineTo(0, 74);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.46)';
-  ctx.fill();
+    // Dos franjas diagonales nítidas de reflejo especular
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(26, 0);
+    ctx.lineTo(86, 0);
+    ctx.lineTo(0, 146);
+    ctx.lineTo(0, 74);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.46)';
+    ctx.fill();
 
-  ctx.beginPath();
-  ctx.moveTo(118, 0);
-  ctx.lineTo(148, 0);
-  ctx.lineTo(0, 232);
-  ctx.lineTo(0, 188);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
-  ctx.fill();
-  ctx.restore();
+    ctx.beginPath();
+    ctx.moveTo(118, 0);
+    ctx.lineTo(148, 0);
+    ctx.lineTo(0, 232);
+    ctx.lineTo(0, 188);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
+    ctx.fill();
+    ctx.restore();
 
-  // Catchlight fino en el borde interior del cristal
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(4, 4, size - 8, size - 8);
+    // Catchlight fino en el borde interior del cristal
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(4, 4, size - 8, size - 8);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAnisotropy;
-  tex.needsUpdate = true;
-  return tex;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = maxAnisotropy;
+    tex.needsUpdate = true;
+    return tex;
+  });
 }
 
 /** Textura cálida interior para cristales de ventanas con profundidad luminosa al atardecer o lluvia */
 export function createWarmInteriorWindowTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+  return getOrCreateSharedTexture(`warmInteriorWindow:${maxAnisotropy}`, () => {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
 
-  const grad = ctx.createRadialGradient(
-    size * 0.5,
-    size * 0.48,
-    size * 0.08,
-    size * 0.5,
-    size * 0.5,
-    size * 0.68,
-  );
-  grad.addColorStop(0, '#fff7d6');
-  grad.addColorStop(0.55, '#ffd77a');
-  grad.addColorStop(1, '#d98324');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
+    const grad = ctx.createRadialGradient(
+      size * 0.5,
+      size * 0.48,
+      size * 0.08,
+      size * 0.5,
+      size * 0.5,
+      size * 0.68,
+    );
+    grad.addColorStop(0, '#fff7d6');
+    grad.addColorStop(0.55, '#ffd77a');
+    grad.addColorStop(1, '#d98324');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
 
-  // Silueta sutil de cortina / estante interior para dar profundidad arquitectónica
-  ctx.fillStyle = 'rgba(130, 62, 18, 0.22)';
-  ctx.fillRect(0, 0, size, 34);
-  ctx.fillRect(0, size * 0.62, size, 12);
+    // Silueta sutil de cortina / estante interior para dar profundidad arquitectónica
+    ctx.fillStyle = 'rgba(130, 62, 18, 0.22)';
+    ctx.fillRect(0, 0, size, 34);
+    ctx.fillRect(0, size * 0.62, size, 12);
 
-  // Brillo diagonal sutil de vidrio exterior
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-  ctx.beginPath();
-  ctx.moveTo(22, 0);
-  ctx.lineTo(74, 0);
-  ctx.lineTo(0, 128);
-  ctx.lineTo(0, 64);
-  ctx.closePath();
-  ctx.fill();
+    // Brillo diagonal sutil de vidrio exterior
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(22, 0);
+    ctx.lineTo(74, 0);
+    ctx.lineTo(0, 128);
+    ctx.lineTo(0, 64);
+    ctx.closePath();
+    ctx.fill();
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAnisotropy;
-  tex.needsUpdate = true;
-  return tex;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = maxAnisotropy;
+    tex.needsUpdate = true;
+    return tex;
+  });
+}
+
+let didPrewarmTextures = false;
+
+/** Precalienta en caché las texturas procedurales estáticas durante el arranque */
+export function prewarmSharedWorldTextures(maxAnisotropy = 4): void {
+  if (didPrewarmTextures || typeof document === 'undefined') return;
+  didPrewarmTextures = true;
+  createContactShadowTexture();
+  createRadialLightPoolTexture();
+  createHeadlightBeamTexture();
+  createOakWoodTexture(maxAnisotropy);
+  createBrickTexture(maxAnisotropy);
+  createCobbleTexture(maxAnisotropy);
+  createStreetTexture(maxAnisotropy);
+  createWindowWoodFrameTexture(maxAnisotropy);
+  createWindowPaneTexture(maxAnisotropy);
+  createWarmInteriorWindowTexture(maxAnisotropy);
 }
 

@@ -7,6 +7,7 @@ import {
   getBaseMovableId,
   getMovableItemStatPoints,
   getMovableItemUpgradeCost,
+  getMovableRelocationCost,
   MAX_MOVABLE_ITEM_LEVEL,
   MovableObjectId,
   STORE_ITEM_FEE_USD,
@@ -49,6 +50,18 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
   const canAffordUpgrade = upgradeCost !== null && snapshot.money >= upgradeCost;
 
   const canStore = snapshot.money >= STORE_ITEM_FEE_USD;
+  const relocationFee = getMovableRelocationCost(objectId);
+  const canAffordRelocate = snapshot.money >= relocationFee;
+  const iconItemId: MovableObjectId =
+    baseId === 'zone_coffee_bar'
+      ? 'machEspressoBarista'
+      : baseId === 'zone_cold_pastry_case'
+        ? 'objGlassPastryCase'
+        : baseId === 'zone_vip_tables'
+          ? 'objCushionedBooth'
+          : baseId === 'decorFloralArch'
+            ? 'ornAromaticFlowerPlanter'
+            : baseId;
 
   // Contar cuántos artículos del mismo tipo y nivel hay ya guardados en el Almacén
   const allStoredIds: MovableObjectId[] = Array.from(
@@ -98,7 +111,7 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
     >
       {/* Cabecera: ilustración SVG, nombre, nivel y cerrar */}
       <div className="flex items-start justify-between gap-2">
-        <ShopItemIllustration itemId={baseId} className="h-9 w-9 shrink-0 rounded-lg" />
+        <ShopItemIllustration itemId={iconItemId} className="h-9 w-9 shrink-0 rounded-lg" />
         <div className="min-w-0 flex-1">
           <div className="truncate text-xs font-extrabold text-[#ffd54f]">{itemName}</div>
           <div className="mt-0.5 flex flex-wrap items-center gap-1">
@@ -174,10 +187,25 @@ export const ObjectInspectorPopup: React.FC<ObjectInspectorPopupProps> = ({
         <button
           type="button"
           onClick={() => onMove(objectId)}
-          className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg bg-gradient-to-b from-[#20c5b0] to-[#0d9488] px-2 py-1 text-[10.5px] font-bold text-white shadow-xs hover:from-[#26d6bf] hover:to-[#0f766e]"
+          title={
+            canAffordRelocate
+              ? lang === 'es'
+                ? `Reubicar en Modo Edición cuesta $${relocationFee}`
+                : `Relocating in Edit Mode costs $${relocationFee}`
+              : lang === 'es'
+                ? `Puedes entrar a Editar, pero confirmar el movimiento cuesta $${relocationFee}`
+                : `You can preview moving, but confirming costs $${relocationFee}`
+          }
+          className={`flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-bold text-white shadow-xs ${
+            canAffordRelocate
+              ? 'bg-gradient-to-b from-[#20c5b0] to-[#0d9488] hover:from-[#26d6bf] hover:to-[#0f766e]'
+              : 'bg-gradient-to-b from-[#64748b] to-[#475569] hover:from-[#718096] hover:to-[#475569]'
+          }`}
         >
           <Move className="h-3 w-3 shrink-0" />
-          <span>{lang === 'es' ? 'MOVER' : 'MOVE'}</span>
+          <span className="font-mono-tabular truncate">
+            {lang === 'es' ? `MOVER · $${relocationFee}` : `MOVE · $${relocationFee}`}
+          </span>
         </button>
         <button
           type="button"

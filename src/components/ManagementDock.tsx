@@ -22,6 +22,7 @@ import {
   Film,
   Flame,
   FlaskConical,
+  Handshake,
   Layers,
   Lock,
   MapPin,
@@ -36,6 +37,7 @@ import {
   Trophy,
   Tv,
   Users,
+  Wrench,
   X,
   Zap,
 } from 'lucide-react';
@@ -86,15 +88,18 @@ import {
   CORE_PRODUCT_IDS,
   COUNTRY_RECIPE_IDS,
   DockTab,
+  EquipmentStationKey,
   FLOOR_ZONES_CATALOG,
   FLOUR_PACK_COST,
   FLOUR_PACK_KG,
   getHelperSkillUpgradeCost,
   getMovableItemStatPoints,
+  getOvenBatchStage,
   getPricingTierFromRatio,
   getStationStarRecipeForProduct,
   hasOwnedShopBaseItem,
   isProductEligibleForOrders,
+  isProductInSeason,
   MAX_HELPER_SKILL_LEVEL,
   MAX_MOVABLE_ITEM_LEVEL,
   MovableObjectId,
@@ -153,11 +158,17 @@ interface ManagementDockProps {
   onSetPrincipalBakerUniform?: (bakerId: PrincipalBakerId, style: BakerUniformStyleId) => void;
   onInspectEmployee?: (employeeId: PrincipalBakerId) => void;
   onCleanBakery?: () => void;
+  onPullOvenBatch?: (target?: number | string) => void;
   onSelectOrBuyPromoterSkin?: (skinId: PromoterSkinId) => void;
   onPlaceStoredItem?: (objectId: MovableObjectId) => void;
   onOpenStorageShop?: () => void;
   onBoostStaffMorale?: () => void;
   onToggleExtendedShift?: () => void;
+  onAcceptLocalContract?: (offerId: string) => void;
+  onDeliverLocalContract?: () => void;
+  onCancelLocalContract?: () => void;
+  onMaintainEquipment?: (station: EquipmentStationKey) => void;
+  onMaintainAllEquipment?: () => void;
 }
 
 export const ManagementDock: React.FC<ManagementDockProps> = ({
@@ -193,11 +204,17 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
   onSetPrincipalBakerUniform,
   onInspectEmployee,
   onCleanBakery,
+  onPullOvenBatch,
   onSelectOrBuyPromoterSkin,
   onPlaceStoredItem,
   onOpenStorageShop,
   onBoostStaffMorale,
   onToggleExtendedShift,
+  onAcceptLocalContract,
+  onDeliverLocalContract,
+  onCancelLocalContract,
+  onMaintainEquipment,
+  onMaintainAllEquipment,
 }) => {
   const { lang, text } = useLanguage();
   const t = text.dock;
@@ -327,11 +344,36 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
               className={`flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-[2px] text-[9.5px] font-bold transition-colors whitespace-nowrap ${
                 activeTab === 'upgrades'
                   ? 'bg-gradient-to-b from-[#20c5b0] to-[#0d9488] text-white shadow-2xs'
-                  : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
+                  : snapshot.equipmentWearSummary?.needsAttention
+                    ? 'bg-[#b45309]/80 text-[#fef3c7] hover:bg-[#d97706] hover:text-white'
+                    : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
               }`}
             >
               <ChevronsUp strokeWidth={2} className="h-3 w-3 shrink-0" />
               <span>{t.tabUpgrades}</span>
+              {snapshot.equipmentWearSummary?.needsAttention && (
+                <span className="h-1.5 w-1.5 rounded-full bg-[#fef08a]" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeTab('contracts')}
+              className={`flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-[2px] text-[9.5px] font-bold transition-colors whitespace-nowrap ${
+                activeTab === 'contracts'
+                  ? 'bg-gradient-to-b from-[#0284c7] to-[#0369a1] text-white shadow-2xs'
+                  : snapshot.localContracts?.activeContract
+                    ? 'bg-[#0369a1]/70 text-[#e0f2fe] hover:bg-[#0284c7] hover:text-white'
+                    : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Handshake strokeWidth={2} className="h-3 w-3 shrink-0" />
+              <span>{lang === 'en' ? 'Contracts' : 'Contratos'}</span>
+              {snapshot.localContracts?.activeContract && (
+                <span className="font-mono-tabular rounded bg-[#fef08a] px-1 text-[8.5px] font-extrabold text-[#361c10]">
+                  {snapshot.localContracts.activeContract.deliveredQty}/
+                  {snapshot.localContracts.activeContract.requiredQty}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -440,18 +482,37 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 {t.ovens}: {snapshot.activeBatches.length}/{snapshot.maxOvenSlots}
               </span>
               {snapshot.activeBatches.slice(0, 3).map((b) => {
+                const stg = getOvenBatchStage(b);
                 const pct = Math.min(100, Math.round((b.elapsed / b.duration) * 100));
+                const stageBarClass =
+                  stg === 'overbaking'
+                    ? 'bg-[#ef4444]'
+                    : stg === 'golden'
+                      ? 'bg-[#facc15]'
+                      : 'bg-gradient-to-r from-[#ff9f43] to-[#fde047]';
                 return (
-                  <div
+                  <button
                     key={b.id}
-                    className="h-1 w-6 overflow-hidden rounded-full bg-[#3c190a]"
-                    title={`${getProductText(b.productId, lang).shortName}: ${pct}%`}
+                    type="button"
+                    onClick={() => {
+                      if (b.elapsed >= b.duration) onPullOvenBatch?.(b.id);
+                    }}
+                    className={`h-1.5 w-6 overflow-hidden rounded-full bg-[#3c190a] ${
+                      b.elapsed >= b.duration ? 'cursor-pointer ring-1 ring-[#fde047]/80' : 'cursor-default'
+                    }`}
+                    title={
+                      stg === 'overbaking'
+                        ? `${getProductText(b.productId, lang).shortName}: ${lang === 'en' ? 'Overbaking! Pull' : '¡Se pasa! Sacar'}`
+                        : stg === 'golden'
+                          ? `${getProductText(b.productId, lang).shortName}: ${lang === 'en' ? 'Golden Bake!' : '¡Punto Dorado!'}`
+                          : `${getProductText(b.productId, lang).shortName}: ${pct}%`
+                    }
                   >
                     <div
-                      className="h-full bg-gradient-to-r from-[#ff9f43] to-[#fde047]"
+                      className={`h-full ${stageBarClass}`}
                       style={{ width: `${pct}%` }}
                     />
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -560,7 +621,73 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 </div>
               )}
 
-              {(snapshot.urgentOrders.length > 0 || (snapshot.cleanliness < 88 && onCleanBakery)) && (
+              {snapshot.activeBatches.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[#d97706]/35 bg-[#fff8ea] px-2 py-1 text-[10px]">
+                  <span className="font-extrabold text-[#7c3f18]">
+                    {lang === 'en' ? 'Oven trays:' : 'Charolas:'}
+                  </span>
+                  {snapshot.activeBatches.map((b) => {
+                    const stg = getOvenBatchStage(b);
+                    const pShort = getProductText(b.productId, lang).shortName;
+                    const pct = Math.min(100, Math.round((b.elapsed / b.duration) * 100));
+                    if (stg === 'overbaking') {
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => onPullOvenBatch?.(b.id)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#ef4444] bg-[#fee2e2] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#991b1b] shadow-2xs transition-colors hover:bg-[#fecaca]"
+                        >
+                          <span>🔥 {pShort}</span>
+                          <span className="rounded bg-[#dc2626] px-1 text-[8px] font-black text-white">
+                            {lang === 'en' ? 'Pull now!' : '¡Se pasa! Sacar'}
+                          </span>
+                        </button>
+                      );
+                    }
+                    if (stg === 'golden') {
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => onPullOvenBatch?.(b.id)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#d97706] bg-[#fef3c7] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#78350f] shadow-2xs transition-colors hover:bg-[#fde68a]"
+                        >
+                          <span>✨ {pShort}</span>
+                          <span className="rounded bg-[#059669] px-1 text-[8px] font-black text-white">
+                            {lang === 'en' ? 'Golden +$' : 'Punto Dorado'}
+                          </span>
+                        </button>
+                      );
+                    }
+                    return (
+                      <div
+                        key={b.id}
+                        className="inline-flex items-center gap-1 rounded border border-[#e0a863]/50 bg-white px-1.5 py-0.5 text-[9.5px] font-bold text-[#5c351e]"
+                      >
+                        <span>{pShort}</span>
+                        <span className="font-mono-tabular text-[#b45309]">{pct}%</span>
+                      </div>
+                    );
+                  })}
+                  {snapshot.hasBakerStaff && (
+                    <span className="ml-auto text-[8.5px] font-bold text-[#7c4d2b]">
+                      {snapshot.staffMood === 'tired'
+                        ? lang === 'en'
+                          ? 'Baker tired (slower pull)'
+                          : 'Panadero cansado (tarda al sacar)'
+                        : lang === 'en'
+                          ? 'Baker assists pull'
+                          : 'Panadero saca a tiempo'}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {(snapshot.urgentOrders.length > 0 ||
+                (((snapshot.hygieneState?.effectiveCleanliness ?? snapshot.cleanliness) < 88 ||
+                  (snapshot.hygieneState?.dirtyTablesCount ?? 0) > 0) &&
+                  onCleanBakery)) && (
                 <div className="flex flex-wrap items-center justify-between gap-1 rounded-lg border border-[#f59e0b]/45 bg-[#fff8e7] px-2 py-1 text-[10px]">
                   {snapshot.urgentOrders.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1">
@@ -598,26 +725,61 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     </div>
                   )}
 
-                  {snapshot.cleanliness < 88 && onCleanBakery && (
-                    <button
-                      type="button"
-                      onClick={onCleanBakery}
-                      className={`ml-auto inline-flex cursor-pointer items-center gap-1 rounded border px-1.5 py-0.5 text-[9.5px] font-extrabold transition-colors ${
-                        snapshot.cleanliness < 50
-                          ? 'border-[#ef4444]/70 bg-[#fee2e2] text-[#991b1b] hover:bg-[#fecaca]'
-                          : 'border-[#0d9488]/50 bg-[#e6fbf7] text-[#0f766e] hover:bg-[#ccf7ef]'
-                      }`}
-                    >
-                      <Droplets className="h-3 w-3 shrink-0" />
-                      <span>
-                        {lang === 'en'
-                          ? `Clean shop (${snapshot.cleanliness}%)`
-                          : `Limpiar local (${snapshot.cleanliness}%)`}
-                      </span>
-                    </button>
-                  )}
+                  {((snapshot.hygieneState?.effectiveCleanliness ?? snapshot.cleanliness) < 88 ||
+                    (snapshot.hygieneState?.dirtyTablesCount ?? 0) > 0) &&
+                    onCleanBakery && (() => {
+                      const effClean =
+                        snapshot.hygieneState?.effectiveCleanliness ?? snapshot.cleanliness;
+                      const dirtyTbl = snapshot.hygieneState?.dirtyTablesCount ?? 0;
+                      return (
+                        <button
+                          type="button"
+                          onClick={onCleanBakery}
+                          className={`ml-auto inline-flex cursor-pointer items-center gap-1 rounded border px-1.5 py-0.5 text-[9.5px] font-extrabold transition-colors ${
+                            effClean < 50
+                              ? 'border-[#ef4444]/70 bg-[#fee2e2] text-[#991b1b] hover:bg-[#fecaca]'
+                              : 'border-[#0d9488]/50 bg-[#e6fbf7] text-[#0f766e] hover:bg-[#ccf7ef]'
+                          }`}
+                        >
+                          <Droplets className="h-3 w-3 shrink-0" />
+                          <span>
+                            {lang === 'en'
+                              ? `Clean salon (${effClean}%${dirtyTbl > 0 ? ` · ${dirtyTbl} tbl` : ''})`
+                              : `Limpiar salón (${effClean}%${dirtyTbl > 0 ? ` · ${dirtyTbl} mesas` : ''})`}
+                          </span>
+                        </button>
+                      );
+                    })()}
                 </div>
               )}
+
+              {(() => {
+                const seasonSnap = snapshot.seasonalTheme;
+                const sTheme = seasonSnap.theme;
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[#d97706]/45 bg-gradient-to-r from-[#fff9eb] via-[#fef3c7]/75 to-[#fff9eb] px-2 py-1 text-[10px] text-[#5a2813]">
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <span aria-hidden="true" className="shrink-0 text-[12px] leading-none">
+                        {sTheme.icon}
+                      </span>
+                      <span className="truncate">
+                        <span className="font-extrabold">
+                          {lang === 'en' ? sTheme.nameEn : sTheme.nameEs}
+                        </span>
+                        <span aria-hidden="true" className="mx-1 opacity-50">
+                          ·
+                        </span>
+                        <span className="font-semibold text-[#7c3f18]">
+                          {lang === 'en' ? sTheme.descriptionEn : sTheme.descriptionEs}
+                        </span>
+                      </span>
+                    </div>
+                    <span className="font-mono-tabular shrink-0 rounded bg-[#fef08a] px-1.5 py-0.5 text-[9px] font-black text-[#78350f]">
+                      +{sTheme.tipBonusPct}% {lang === 'en' ? 'tips' : 'prop.'} · {seasonSnap.daysRemainingInSeason}d
+                    </span>
+                  </div>
+                );
+              })()}
 
               {snapshot.priorityRecommendation && (() => {
                 const rec = snapshot.priorityRecommendation;
@@ -802,6 +964,11 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   (b) => b.productId === pid,
                 ).length;
                 const isFeatured = pid === snapshot.dailyFeaturedProductId;
+                const inSeason = isProductInSeason(
+                  pid,
+                  snapshot.seasonalTheme.theme,
+                  snapshot.currentCountryCode,
+                );
                 const starCfg = getStationStarRecipeForProduct(pid, snapshot.unlockedFloorZones);
                 const isPriority = snapshot.priorityRecommendation?.productId === pid;
                 const urgentCount = snapshot.urgentProductCounts?.[pid] ?? 0;
@@ -822,9 +989,11 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                             ? 'border-[#d97706] bg-gradient-to-b from-[#fffdf4] to-[#fef3c7]/60 ring-1 ring-[#f59e0b]/40'
                             : urgentCount > 0
                               ? 'border-[#f59e0b]/75 bg-[#fffaf0]'
-                              : originCountry
-                                ? 'border-[#f59e0b]/50 bg-[#fff9e2]'
-                                : 'border-[#ecc38b]/55 bg-[#fffaf1]'
+                              : inSeason
+                                ? 'border-[#d97706]/55 bg-[#fffaf2]'
+                                : originCountry
+                                  ? 'border-[#f59e0b]/50 bg-[#fff9e2]'
+                                  : 'border-[#ecc38b]/55 bg-[#fffaf1]'
                     }`}
                   >
                     <div>
@@ -858,6 +1027,18 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                             >
                               <GoldenCrumbIcon strokeWidth={2} className="h-2.5 w-2.5 shrink-0 text-[#b45309]" />
                               <span>{state.goldenStock}</span>
+                            </span>
+                          )}
+                          {inSeason && (
+                            <span
+                              className="font-mono-tabular rounded bg-[#ffedd5] px-1 text-[8px] font-extrabold text-[#9a3412] ring-1 ring-[#fb923c]/50"
+                              title={
+                                lang === 'en'
+                                  ? `${snapshot.seasonalTheme.theme.nameEn} (+${snapshot.seasonalTheme.theme.tipBonusPct}% tips)`
+                                  : `${snapshot.seasonalTheme.theme.nameEs} (+${snapshot.seasonalTheme.theme.tipBonusPct}% propinas)`
+                              }
+                            >
+                              {snapshot.seasonalTheme.theme.icon} +{snapshot.seasonalTheme.theme.tipBonusPct}%
                             </span>
                           )}
                           {isFeatured && (
@@ -1173,6 +1354,109 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   </div>
                 );
               })()}
+
+              {/* Salud del Equipo y Mantenimiento Preventivo */}
+              {snapshot.equipmentWearSummary && (
+                <div className="rounded-xl border border-[#d9953e]/55 bg-[#fff9ec] p-1.5 shadow-2xs sm:p-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <Wrench strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#b45309]" />
+                      <span className="text-[11px] font-extrabold text-[#4a2010]">
+                        {lang === 'en'
+                          ? 'Equipment Wear & Preventive Care'
+                          : 'Desgaste del Equipo y Mantenimiento'}
+                      </span>
+                      <span className="font-mono-tabular text-[9.5px] font-bold text-[#7c4d2e]">
+                        {lang === 'en'
+                          ? `Preventive (<65% wear): -25% cost`
+                          : `Preventivo (<65% uso): -25% costo`}
+                      </span>
+                    </div>
+                    {snapshot.equipmentWearSummary.totalMaintenanceCost > 0 && onMaintainAllEquipment && (
+                      <button
+                        type="button"
+                        onClick={onMaintainAllEquipment}
+                        disabled={snapshot.money < snapshot.equipmentWearSummary.totalMaintenanceCost}
+                        className="font-mono-tabular shrink-0 cursor-pointer rounded-md bg-[#5a2813] px-2 py-0.5 text-[9.5px] font-extrabold text-[#ffd54f] transition-colors hover:bg-[#703318] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
+                      >
+                        {lang === 'en' ? 'Maintain All' : 'Mantener Todo'} · $
+                        {snapshot.equipmentWearSummary.totalMaintenanceCost}
+                      </button>
+                    )}
+                  </div>
+                  <div className="mt-1.5 grid grid-cols-2 gap-1 sm:grid-cols-4 sm:gap-1.5">
+                    {snapshot.equipmentWearSummary.stations.map((st) => {
+                      const stationNames: Record<EquipmentStationKey, { es: string; en: string }> = {
+                        ovens: { es: 'Hornos', en: 'Ovens' },
+                        coffeeBar: { es: 'Barra de Café', en: 'Coffee Bar' },
+                        displays: { es: 'Vitrinas', en: 'Displays' },
+                        register: { es: 'Caja', en: 'Register' },
+                      };
+                      const barColor =
+                        st.status === 'critical'
+                          ? 'bg-[#dc2626]'
+                          : st.status === 'worn'
+                            ? 'bg-[#d97706]'
+                            : st.status === 'preventive'
+                              ? 'bg-[#0d9488]'
+                              : 'bg-[#10b981]';
+                      const labelColor =
+                        st.status === 'critical'
+                          ? 'text-[#b91c1c]'
+                          : st.status === 'worn'
+                            ? 'text-[#b45309]'
+                            : 'text-[#047857]';
+                      const canMaintain = st.maintenanceCost > 0 && snapshot.money >= st.maintenanceCost;
+                      return (
+                        <div
+                          key={st.key}
+                          className="flex flex-col justify-between gap-1 rounded-lg border border-[#e5c290]/75 bg-white p-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="truncate text-[10px] font-extrabold text-[#361c10]">
+                              {lang === 'en' ? stationNames[st.key].en : stationNames[st.key].es}
+                            </span>
+                            <span className={`font-mono-tabular shrink-0 text-[9.5px] font-extrabold ${labelColor}`}>
+                              {st.efficiencyPct}%
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#f3e4cd]">
+                            <div
+                              className={`h-full transition-[width] duration-200 ${barColor}`}
+                              style={{ width: `${Math.max(4, Math.min(100, 100 - st.wear))}%` }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-mono-tabular text-[9px] font-semibold text-[#784625]">
+                              {lang === 'en' ? `Wear ${st.wear}%` : `Uso ${st.wear}%`}
+                            </span>
+                            {st.maintenanceCost > 0 && onMaintainEquipment ? (
+                              <button
+                                type="button"
+                                onClick={() => onMaintainEquipment(st.key)}
+                                disabled={!canMaintain}
+                                className={`font-mono-tabular shrink-0 cursor-pointer rounded px-1.5 py-[2px] text-[9px] font-extrabold transition-colors disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap ${
+                                  st.isPreventiveDiscount
+                                    ? 'bg-[#ccfbf1] text-[#0f766e] hover:bg-[#99f6e4]'
+                                    : 'bg-[#fef3c7] text-[#b45309] hover:bg-[#fde68a]'
+                                }`}
+                              >
+                                {st.isPreventiveDiscount
+                                  ? `${lang === 'en' ? 'Prev.' : 'Prev.'} $${st.maintenanceCost}`
+                                  : `${lang === 'en' ? 'Fix' : 'Reparar'} $${st.maintenanceCost}`}
+                              </button>
+                            ) : (
+                              <span className="text-[9px] font-bold text-[#059669]">
+                                {lang === 'en' ? 'Optimal' : 'Óptimo'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 sm:gap-1.5 lg:grid-cols-4">
               {UPGRADES_CATALOG.slice(pageStart, pageStart + ITEMS_PER_PAGE).map((u) => {
@@ -1717,7 +2001,9 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1">
-                      {onCleanBakery && cleanPct < 88 && (
+                      {onCleanBakery &&
+                        ((snapshot.hygieneState?.effectiveCleanliness ?? cleanPct) < 88 ||
+                          (snapshot.hygieneState?.dirtyTablesCount ?? 0) > 0) && (
                         <button
                           type="button"
                           onClick={onCleanBakery}
@@ -2351,7 +2637,9 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         </>
                       ) : (
                         <>
-                          {onCleanBakery && cleanPct < 98 ? (
+                          {onCleanBakery &&
+                          ((snapshot.hygieneState?.effectiveCleanliness ?? cleanPct) < 98 ||
+                            (snapshot.hygieneState?.dirtyTablesCount ?? 0) > 0) ? (
                             <button
                               type="button"
                               onClick={onCleanBakery}
@@ -3313,6 +3601,273 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                       })}
                     </div>
                   </div>
+                </div>
+
+                {/* Reputación local y reseñas recientes */}
+                {(() => {
+                  const rep = snapshot.reputationSummary;
+                  return (
+                    <div className="rounded-lg border border-[#d97706]/55 bg-[#fffaf0] p-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 text-[11px] font-extrabold text-[#4a2010]">
+                          <ArtisanStarIcon filled strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
+                          <span>
+                            {lang === 'en' ? 'Local Reputation' : 'Reputación Local'} ·{' '}
+                            {lang === 'en' ? rep.tierLabelEn : rep.tierLabelEs}
+                          </span>
+                        </span>
+                        <span className="font-mono-tabular rounded bg-[#fef08a] px-1.5 py-0.5 text-[10px] font-black text-[#78350f]">
+                          {rep.score.toFixed(2)}★ · +{rep.tipBonusPct}% {lang === 'en' ? 'tips' : 'propinas'}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[9.5px] font-semibold text-[#784625]">
+                        <span>{lang === 'en' ? rep.nextTierHintEn : rep.nextTierHintEs}</span>
+                        <span>
+                          {lang === 'en'
+                            ? `Fresh ${rep.metrics.freshServiceCount} · Safe nights ${rep.metrics.cleanNightsCount} · Lost queues ${rep.metrics.abandonedQueueCount} · Waste/Theft ${rep.metrics.spoilageEventsCount + rep.metrics.theftsSufferedCount}`
+                            : `Fresco ${rep.metrics.freshServiceCount} · Noches seguras ${rep.metrics.cleanNightsCount} · Filas ${rep.metrics.abandonedQueueCount} · Merma/Robos ${rep.metrics.spoilageEventsCount + rep.metrics.theftsSufferedCount}`}
+                        </span>
+                      </div>
+                      {rep.metrics.recentReviews.length > 0 && (
+                        <div className="mt-1.5 grid grid-cols-1 gap-1 sm:grid-cols-2">
+                          {rep.metrics.recentReviews.map((rev) => {
+                            const breadName = getProductText(rev.productId, lang).shortName;
+                            const quote = text.customerReview.reasons[rev.reason].replace(
+                              '{bread}',
+                              breadName,
+                            );
+                            const isPos = rev.delta >= 0;
+                            return (
+                              <div
+                                key={rev.id}
+                                className={`rounded border px-1.5 py-1 text-[9.5px] ${
+                                  isPos
+                                    ? 'border-[#10b981]/40 bg-[#f0fdf9] text-[#115e59]'
+                                    : 'border-[#ef4444]/40 bg-[#fff5f5] text-[#7f1d1d]'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-1 font-extrabold">
+                                  <span className="truncate">
+                                    {lang === 'en' ? rev.customerNameEn : rev.customerNameEs} · D{rev.dayNumber}
+                                  </span>
+                                  <span className="font-mono-tabular shrink-0">
+                                    {rev.delta >= 0 ? '+' : ''}
+                                    {rev.delta.toFixed(2)}★
+                                  </span>
+                                </div>
+                                <p className="truncate font-medium opacity-90">{quote}</p>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            );
+          })()}
+
+          {activeTab === 'contracts' && (() => {
+            const lc = snapshot.localContracts;
+            const cityInfo = getWorldCityByCode(snapshot.currentCountryCode);
+            const cityTitle = lang === 'en' ? cityInfo.cityEn : cityInfo.cityEs;
+            const active = lc?.activeContract ?? null;
+            const offers = lc?.offers ?? [];
+            const activeProdCfg = active ? PRODUCTS_CATALOG[active.productId] : null;
+            const activeProdStock = active ? Math.floor(snapshot.products[active.productId]?.stock ?? 0) : 0;
+            const activeRemaining = active ? Math.max(0, active.requiredQty - active.deliveredQty) : 0;
+            const deliverableNow = active ? Math.min(activeRemaining, activeProdStock) : 0;
+            const activeDeadlineStr = active
+              ? `${lang === 'en' ? 'Day' : 'Día'} ${active.deadlineDay} · ${
+                  active.deadlineHour < 10 ? `0${active.deadlineHour}:00` : `${active.deadlineHour}:00`
+                }`
+              : '';
+
+            return (
+              <div className="space-y-1.5">
+                {/* Encabezado de Contratos Locales y Racha de Fidelidad */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#0284c7]/35 bg-gradient-to-r from-[#f0f9ff] via-[#fffcf5] to-[#f0fdf4] px-2.5 py-1.5">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <Handshake className="h-3.5 w-3.5 shrink-0 text-[#0369a1]" />
+                      <span className="text-[11.5px] font-extrabold text-[#0c4a6e]">
+                        {lang === 'en'
+                          ? `Recurring Local Contracts · ${cityTitle}`
+                          : `Contratos Locales Recurrentes · ${cityTitle}`}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[9.5px] text-[#475569]">
+                      {lang === 'en'
+                        ? 'Supply neighborhood businesses on time to stack loyalty payout bonuses (+8% per streak, up to +64%).'
+                        : 'Surte a negocios y vecinos del barrio antes de la hora límite para acumular bono de fidelidad (+8% por racha, máx. +64%).'}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2 text-[10px]">
+                    <div className="rounded-lg border border-[#0284c7]/30 bg-white px-2 py-0.5 text-right">
+                      <div className="text-[8.5px] font-bold uppercase text-[#0369a1]">
+                        {lang === 'en' ? 'Loyalty Streak' : 'Racha Fidelidad'}
+                      </div>
+                      <div className="font-mono-tabular text-[11px] font-extrabold text-[#047857]">
+                        ×{lc?.loyaltyStreak ?? 0} (+{lc?.loyaltyBonusPct ?? 0}%)
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-[#e5c290] bg-white px-2 py-0.5 text-right">
+                      <div className="text-[8.5px] font-bold uppercase text-[#784625]">
+                        {lang === 'en' ? 'Completed' : 'Cumplidos'}
+                      </div>
+                      <div className="font-mono-tabular text-[11px] font-extrabold text-[#361c10]">
+                        {lc?.totalCompleted ?? 0}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Contrato activo en curso */}
+                {active && (
+                  <div className="rounded-xl border-2 border-[#0284c7]/55 bg-[#f0f9ff] p-2 shadow-2xs">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11.5px] font-extrabold text-[#0c4a6e]">
+                            {lang === 'en' ? active.clientNameEn : active.clientNameEs}
+                          </span>
+                          <span className="text-[9.5px] font-bold text-[#0369a1]">
+                            · {lang === 'en' ? active.clientTypeEn : active.clientTypeEs}
+                          </span>
+                          <span className="font-mono-tabular text-[9.5px] font-extrabold text-[#b45309]">
+                            · {lang === 'en' ? 'Before' : 'Antes de'} {activeDeadlineStr}
+                            {lc?.hoursRemaining !== null && lc?.hoursRemaining !== undefined
+                              ? ` (${lc.hoursRemaining}h)`
+                              : ''}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px]">
+                          <span className="font-bold text-[#361c10]">
+                            {getProductText(active.productId, lang).name}:{' '}
+                            <span className="font-mono-tabular font-extrabold text-[#0369a1]">
+                              {active.deliveredQty}/{active.requiredQty}
+                            </span>
+                          </span>
+                          <span className="font-mono-tabular text-[#6b391a]">
+                            ({lang === 'en' ? 'In showcase' : 'En vitrina'}: {activeProdStock})
+                          </span>
+                          <span className="font-mono-tabular font-extrabold text-[#047857]">
+                            +${lc?.effectiveActiveReward ?? active.baseRewardMoney} · +
+                            {active.rewardXp + Math.min(12, (lc?.loyaltyStreak ?? 0) * 2)} XP
+                          </span>
+                          <span className="font-mono-tabular text-[9px] font-semibold text-[#9a3412]">
+                            {lang === 'en'
+                              ? `Miss penalty: -$${active.softPenaltyMoney} & streak reset`
+                              : `Fallo: -$${active.softPenaltyMoney} suave + reinicia racha`}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#bae6fd]">
+                          <div
+                            className="h-full bg-[#0284c7] transition-[width] duration-200"
+                            style={{
+                              width: `${Math.min(100, Math.round((active.deliveredQty / Math.max(1, active.requiredQty)) * 100))}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-center">
+                        {onDeliverLocalContract && (
+                          <button
+                            type="button"
+                            onClick={onDeliverLocalContract}
+                            disabled={deliverableNow <= 0}
+                            className="font-mono-tabular cursor-pointer rounded-lg bg-gradient-to-b from-[#0ea5e9] to-[#0369a1] px-2.5 py-1 text-[10.5px] font-extrabold text-white shadow-2xs hover:from-[#38bdf8] hover:to-[#0284c7] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
+                          >
+                            {deliverableNow > 0
+                              ? `${lang === 'en' ? 'Deliver' : 'Entregar'} (+${deliverableNow})`
+                              : activeProdCfg
+                                ? lang === 'en'
+                                  ? 'Need stock'
+                                  : 'Hornea más'
+                                : ''}
+                          </button>
+                        )}
+                        {onCancelLocalContract && (
+                          <button
+                            type="button"
+                            onClick={onCancelLocalContract}
+                            className="cursor-pointer rounded-lg border border-[#cbd5e1] bg-white px-2 py-1 text-[9.5px] font-bold text-[#64748b] hover:bg-[#fef2f2] hover:text-[#b91c1c] whitespace-nowrap"
+                          >
+                            {lang === 'en' ? 'Cancel' : 'Cancelar'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Ofertas disponibles de clientes locales */}
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                  {offers.map((offer) => {
+                    const hh =
+                      offer.deadlineHour < 10 ? `0${offer.deadlineHour}:00` : `${offer.deadlineHour}:00`;
+                    const prodName = getProductText(offer.productId, lang).name;
+                    const projectedReward = Math.round(
+                      offer.baseRewardMoney * (1 + (lc?.loyaltyBonusPct ?? 0) / 100),
+                    );
+                    const inStock = Math.floor(snapshot.products[offer.productId]?.stock ?? 0);
+                    return (
+                      <div
+                        key={offer.id}
+                        className="flex flex-col justify-between gap-1.5 rounded-xl border border-[#e5c290] bg-white p-2 shadow-2xs"
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-1">
+                            <div className="min-w-0">
+                              <div className="truncate text-[11px] font-extrabold text-[#361c10]">
+                                {lang === 'en' ? offer.clientNameEn : offer.clientNameEs}
+                              </div>
+                              <div className="text-[9px] font-bold text-[#0369a1]">
+                                {lang === 'en' ? offer.clientTypeEn : offer.clientTypeEs}
+                              </div>
+                            </div>
+                            <span className="font-mono-tabular shrink-0 text-[10.5px] font-extrabold text-[#047857]">
+                              +${projectedReward}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex items-center justify-between text-[10px]">
+                            <span className="truncate font-bold text-[#5a2813]">
+                              {offer.requiredQty}× {prodName}
+                            </span>
+                            <span className="font-mono-tabular shrink-0 text-[9px] font-semibold text-[#784625]">
+                              {lang === 'en' ? 'Stock' : 'Stock'}: {inStock}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex items-center justify-between text-[9px] text-[#784625]">
+                            <span>
+                              {lang === 'en' ? `Due ${hh}` : `Límite ${hh}`}
+                            </span>
+                            <span className="font-mono-tabular text-[#b45309]">
+                              {lang === 'en' ? `Miss -$${offer.softPenaltyMoney}` : `Fallo -$${offer.softPenaltyMoney}`}
+                            </span>
+                          </div>
+                        </div>
+                        {onAcceptLocalContract && (
+                          <button
+                            type="button"
+                            disabled={Boolean(active)}
+                            onClick={() => onAcceptLocalContract(offer.id)}
+                            className="w-full cursor-pointer rounded-md bg-gradient-to-b from-[#0284c7] to-[#0369a1] px-2 py-1 text-[10px] font-extrabold text-white shadow-2xs transition-colors hover:from-[#0ea5e9] hover:to-[#0284c7] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+                          >
+                            {active
+                              ? lang === 'en'
+                                ? 'Finish active first'
+                                : 'Termina el activo'
+                              : lang === 'en'
+                                ? 'Accept Contract'
+                                : 'Aceptar encargo'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             );

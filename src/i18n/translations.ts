@@ -1334,8 +1334,12 @@ const CORE_MOVABLE_NAMES: Record<Language, Record<CoreMovableId, string>> = {
     station_plant_a: 'Maceta Floral (Fondo)',
     station_plant_b: 'Maceta Floral (Izq.)',
     station_plant_c: 'Maceta Floral (Der.)',
+    decorFloralArch: 'Arco Floral de Entrada',
     decorBrassLamp: 'Araña de Latón Artesanal',
     decorGoldenMonument: 'Escultura Croissant Dorado',
+    zone_coffee_bar: 'Barra de Café y Espresso',
+    zone_cold_pastry_case: 'Vitrina de Pasteles Fríos',
+    zone_vip_tables: 'Zona de Mesas VIP',
   },
   en: {
     station_oven_0: 'Artisan Oven',
@@ -1350,8 +1354,12 @@ const CORE_MOVABLE_NAMES: Record<Language, Record<CoreMovableId, string>> = {
     station_plant_a: 'Floral Planter (Back)',
     station_plant_b: 'Floral Planter (Left)',
     station_plant_c: 'Floral Planter (Right)',
+    decorFloralArch: 'Floral Entrance Arch',
     decorBrassLamp: 'Artisan Brass Chandelier',
     decorGoldenMonument: 'Golden Croissant Monument',
+    zone_coffee_bar: 'Coffee & Espresso Bar',
+    zone_cold_pastry_case: 'Cold Pastry Display',
+    zone_vip_tables: 'VIP Lounge Tables',
   },
 };
 
@@ -1685,6 +1693,18 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
         return `Necesitas $${p.cost ?? 0} para instalar el piso ${getFloorStyleConfig(String(p.styleId ?? '')).nameEs}.`;
       case 'bakery_cleaned':
         return `¡Local impecable al 100%! (+${p.xp ?? 2} XP · mejores propinas y reseñas).`;
+      case 'golden_pull_bonus':
+        return `¡Punto Dorado perfecto en ${getProductText((p.productId as ProductId) || 'baguette', 'es').shortName}! +${p.goldenUnits ?? 1} pzas doradas (+$${p.bonus ?? 0} propina calidad).`;
+      case 'oven_overbaked_waste':
+        return `¡Se pasó la charola de ${getProductText((p.productId as ProductId) || 'baguette', 'es').shortName}! Merma de ${p.waste ?? 1} pzas (-$${p.wasteCost ?? 0}).`;
+      case 'table_cleaned':
+        return 'Mesa y salón limpios · Reputación protegida.';
+      case 'inspection_warning':
+        return `¡Inspección sanitaria sorpresa en ${p.seconds ?? 15}s! Limpia pisos y mesas para evitar multa ($${p.fine ?? 0}).`;
+      case 'inspection_passed':
+        return `¡Inspección sanitaria aprobada! Salón impecable (+${p.xp ?? 6} XP · mejor reputación).`;
+      case 'inspection_failed':
+        return `Multa sanitaria (-$${p.fine ?? 0}) por falta de higiene en el salón.`;
       default:
         return null;
     }
@@ -1917,6 +1937,18 @@ export function formatNoticeSpec(spec: NoticeSpec | null, lang: Language): strin
       return `Need $${p.cost ?? 0} for ${getFloorStyleConfig(String(p.styleId ?? '')).nameEn}.`;
     case 'bakery_cleaned':
       return `Bakery cleaned to 100%! (+${p.xp ?? 2} XP · happier reviews & tips).`;
+    case 'golden_pull_bonus':
+      return `Golden Bake perfection on ${getProductText((p.productId as ProductId) || 'baguette', 'en').shortName}! +${p.goldenUnits ?? 1} golden pieces (+$${p.bonus ?? 0} quality tip).`;
+    case 'oven_overbaked_waste':
+      return `${getProductText((p.productId as ProductId) || 'baguette', 'en').shortName} tray overbaked! ${p.waste ?? 1} wasted (-$${p.wasteCost ?? 0}).`;
+    case 'table_cleaned':
+      return 'Table and dining area spotless · Reputation protected.';
+    case 'inspection_warning':
+      return `Surprise health inspection in ${p.seconds ?? 15}s! Clean floors & tables to avoid a $${p.fine ?? 0} fine.`;
+    case 'inspection_passed':
+      return `Health inspection passed! Spotless bakery (+${p.xp ?? 6} XP · reputation boost).`;
+    case 'inspection_failed':
+      return `Health inspection fine (-$${p.fine ?? 0}) due to messy tables/floors.`;
     default:
       return null;
   }
@@ -2671,7 +2703,7 @@ export const UI_TEXT = {
       editModeBtn: 'Mover',
       editModeActiveBtn: 'Listo',
       editModeIdleTitle: 'Modo Edición de Local',
-      editModeIdleHint: 'Toca o arrastra cualquier horno, vitrina, mesa, planta o adorno para moverlo',
+      editModeIdleHint: 'Toca o arrastra cualquier estación, área desbloqueada, mesa o adorno para moverlo (con tarifa según tamaño)',
       hint: 'Arrastra o toca una celda verde para ubicar el objeto',
       blocksPathWarning: 'Bloquea el paso: deja libre el camino entre puerta, vitrinas y caja',
       requiresTableWarning: 'Objeto de sobremesa: colócalo encima de una mesa o mostrador libre',
@@ -2790,6 +2822,11 @@ export const UI_TEXT = {
         birthday: '¡Qué detallazo para mi cumple! El «{bread}» nos encantó.',
         generous_tip: '¡Excelente trato y riquísimo el «{bread}»! Ahí les dejo propina.',
         coffee_lover: '¡Ese cafecito calientito con «{bread}» me alegró el día!',
+        spoilage_high: 'Noté piezas de «{bread}» pasadas en vitrina; conviene hornear fresco.',
+        thief_escaped: 'Preocupante ver un descuido en caja; cuiden la seguridad del local.',
+        queue_abandoned: 'La fila avanzó muy lento y tuve que irme sin mi «{bread}».',
+        hygiene_inspection_pass: '¡Se nota la limpieza impecable del salón y las mesas! Confianza total en su «{bread}».',
+        hygiene_inspection_fail: 'Había suciedad en mesas y piso durante la revisión; urge cuidar la higiene.',
       },
     },
     takeawayBox: {
@@ -3553,7 +3590,7 @@ export const UI_TEXT = {
       editModeBtn: 'Move',
       editModeActiveBtn: 'Done',
       editModeIdleTitle: 'Bakery Layout Editor',
-      editModeIdleHint: 'Tap or drag any oven, display, counter, table, plant, or ornament to move it',
+      editModeIdleHint: 'Tap or drag any workstation, unlocked zone, table, or decor to move it (fee varies by size)',
       hint: 'Drag or tap a green cell to place the object',
       blocksPathWarning: 'Blocks walkway: keep a clear path between door, displays, and counter',
       requiresTableWarning: 'Tabletop item: place it on top of a free table or counter',
@@ -3672,6 +3709,11 @@ export const UI_TEXT = {
         birthday: 'The sweetest birthday treat! Everyone loved the "{bread}".',
         generous_tip: 'Warm hospitality and amazing "{bread}" — enjoy the extra tip!',
         coffee_lover: 'Fresh coffee paired with "{bread}" totally made my day!',
+        spoilage_high: 'Spotted stale "{bread}" on display — fresher batches would help.',
+        thief_escaped: 'Saw an unstopped theft at the register — tighter security needed.',
+        queue_abandoned: 'The line stalled too long and I left without my "{bread}".',
+        hygiene_inspection_pass: 'Spotless tables and dining floor — full confidence in your "{bread}"!',
+        hygiene_inspection_fail: 'Spotted messy tables and floors during the check — hygiene needs work.',
       },
     },
     takeawayBox: {

@@ -20,6 +20,7 @@ import {
   Droplets,
   Flame,
   Gift,
+  Handshake,
   HelpCircle,
   Map as MapIcon,
   MapPin,
@@ -32,6 +33,7 @@ import {
   Sunset,
   Swords,
   Target,
+  Wrench,
   Zap,
 } from 'lucide-react';
 import {
@@ -54,8 +56,15 @@ import {
   TOTAL_WORLD_COUNTRIES,
   WORLD_CITIES,
 } from '../data/worldCities';
+import { getProductText } from '../i18n/translations';
 import { useLanguage } from '../i18n/LanguageContext';
-import { BakerySnapshot, isProductEligibleForOrders, ProductId } from '../types/bakery';
+import {
+  BakerySnapshot,
+  DockTab,
+  getOvenBatchStage,
+  isProductEligibleForOrders,
+  ProductId,
+} from '../types/bakery';
 import {
   formatCompactCurrency,
   formatCompactNumber,
@@ -82,6 +91,9 @@ interface TopBarHUDProps {
   onOpenGuide: () => void;
   onOpenStoryLog?: () => void;
   onCleanBakery?: () => void;
+  onInspectHygiene?: () => void;
+  onPullOvenBatch?: (target?: number | string) => void;
+  onOpenDockTab?: (tab: DockTab) => void;
 }
 
 export const TopBarHUD: React.FC<TopBarHUDProps> = ({
@@ -100,6 +112,9 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   onOpenGuide,
   onOpenStoryLog,
   onCleanBakery,
+  onInspectHygiene,
+  onPullOvenBatch,
+  onOpenDockTab,
 }) => {
   const { lang, text } = useLanguage();
   const t = text.topBar;
@@ -107,21 +122,36 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   const [quickTravelOpen, setQuickTravelOpen] = useState(false);
   const quickTravelContainerRef = useRef<HTMLDivElement | null>(null);
   const quickTravelTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [reputationOpen, setReputationOpen] = useState(false);
+  const reputationContainerRef = useRef<HTMLDivElement | null>(null);
+  const reputationTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    if (!quickTravelOpen) return;
+    if (!quickTravelOpen && !reputationOpen) return;
     const handlePointerDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (
+        quickTravelOpen &&
         quickTravelContainerRef.current &&
         !quickTravelContainerRef.current.contains(target) &&
         !quickTravelTriggerRef.current?.contains(target)
       ) {
         setQuickTravelOpen(false);
       }
+      if (
+        reputationOpen &&
+        reputationContainerRef.current &&
+        !reputationContainerRef.current.contains(target) &&
+        !reputationTriggerRef.current?.contains(target)
+      ) {
+        setReputationOpen(false);
+      }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setQuickTravelOpen(false);
+      if (e.key === 'Escape') {
+        setQuickTravelOpen(false);
+        setReputationOpen(false);
+      }
     };
     window.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
@@ -129,7 +159,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [quickTravelOpen]);
+  }, [quickTravelOpen, reputationOpen]);
 
   const xpPct = Math.min(100, Math.round((snapshot.xp / Math.max(1, snapshot.xpToNext)) * 100));
   const worldCity = getWorldCityByCode(snapshot.currentCountryCode);
@@ -170,6 +200,9 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
     snapshot.maxStockPerProduct,
   );
   const weatherCfg = DYNAMIC_WEATHER_CONFIG[snapshot.weatherId];
+  const repSummary = snapshot.reputationSummary;
+  const seasonalSnap = snapshot.seasonalTheme;
+  const seasonCfg = seasonalSnap.theme;
   const ratingVal = snapshot.bakeryRating ?? 3.2;
   const ratingStr = ratingVal.toFixed(1);
   const trafficBonusPct =
@@ -325,28 +358,43 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
 
         <div className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
 
-        {/* Reputación y Popularidad */}
-        <div
-          className="flex min-h-[26px] shrink-0 items-center gap-1 whitespace-nowrap"
-          title={`${t.ratingTitle.replace('{rating}', ratingStr)} · ${t.popTitle}: ${Math.round(snapshot.popularity)}%`}
+        {/* Reputación local, rango y reseñas */}
+        <button
+          ref={reputationTriggerRef}
+          type="button"
+          onClick={() => {
+            setQuickTravelOpen(false);
+            setReputationOpen((prev) => !prev);
+          }}
+          aria-expanded={reputationOpen}
+          className={`flex min-h-[26px] shrink-0 cursor-pointer items-center gap-1 rounded-md border px-1 py-0.5 text-[9.5px] font-extrabold transition-colors whitespace-nowrap ${
+            reputationOpen
+              ? 'border-[#d97706] bg-[#fef3c7] text-[#78350f]'
+              : 'border-[#f59e0b]/50 bg-[#fff8dc] text-[#92400e] hover:bg-[#fef3c7]'
+          }`}
+          title={`${t.ratingTitle.replace('{rating}', ratingStr)} · ${
+            lang === 'en' ? repSummary.tierLabelEn : repSummary.tierLabelEs
+          } (+${repSummary.tipBonusPct}% tips)`}
         >
-          <span className="inline-flex items-center gap-0.5 rounded-md border border-[#f59e0b]/50 bg-[#fff8dc] px-1 py-0.5 text-[9.5px] font-extrabold text-[#92400e]">
-            <ArtisanStarIcon filled className="h-3 w-3 shrink-0 text-[#d97706]" />
-            <span className="font-mono-tabular">{ratingStr}</span>
-            {trafficBonusPct > 0 && (
-              <span className="font-mono-tabular rounded bg-[#fef08a] px-0.5 text-[8px] font-extrabold text-[#78350f]">
-                {t.ratingBonusShort.replace('{pct}', String(trafficBonusPct))}
-              </span>
-            )}
-          </span>
-          <span className="font-mono-tabular hidden text-[9px] font-bold text-[#7c3512] md:inline">
+          <ArtisanStarIcon filled className="h-3 w-3 shrink-0 text-[#d97706]" />
+          <span className="font-mono-tabular">{ratingStr}</span>
+          {repSummary.tipBonusPct > 0 ? (
+            <span className="font-mono-tabular rounded bg-[#fef08a] px-0.5 text-[8px] font-extrabold text-[#78350f]">
+              +{repSummary.tipBonusPct}%
+            </span>
+          ) : trafficBonusPct > 0 ? (
+            <span className="font-mono-tabular rounded bg-[#fef08a] px-0.5 text-[8px] font-extrabold text-[#78350f]">
+              {t.ratingBonusShort.replace('{pct}', String(trafficBonusPct))}
+            </span>
+          ) : null}
+          <span className="font-mono-tabular hidden text-[8.5px] font-bold text-[#7c3512] md:inline">
             {Math.round(snapshot.popularity)}%
           </span>
-        </div>
+        </button>
 
         <div className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
 
-        {/* Hora (24h) y Clima Dinámico */}
+        {/* Hora (24h), Clima Dinámico y Temporada rotativa */}
         <div className="flex min-h-[26px] shrink-0 items-center gap-1 whitespace-nowrap">
           <div
             className="flex items-center gap-0.5 rounded-md border border-[#e4b674]/50 bg-[#fffbeb] px-1 py-0.5 text-[9.5px] font-bold text-[#78350f]"
@@ -394,6 +442,25 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                     : 'Sol'}
             </span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => onOpenDockTab?.('bake')}
+            className="flex cursor-pointer items-center gap-0.5 rounded-md border border-[#d97706]/45 bg-[#fef9ee] px-1 py-0.5 text-[9px] font-extrabold text-[#78350f] transition-colors hover:bg-[#fef3c7]"
+            title={
+              lang === 'en'
+                ? `${seasonCfg.nameEn}: ${seasonCfg.descriptionEn} (${seasonalSnap.daysRemainingInSeason}d left)`
+                : `${seasonCfg.nameEs}: ${seasonCfg.descriptionEs} (${seasonalSnap.daysRemainingInSeason}d rest.)`
+            }
+          >
+            <span aria-hidden="true" className="text-[10px] leading-none">
+              {seasonCfg.icon}
+            </span>
+            <span className="hidden sm:inline">
+              {lang === 'en' ? seasonCfg.shortEn : seasonCfg.shortEs}
+            </span>
+            <span className="font-mono-tabular text-[#b45309]">+{seasonCfg.tipBonusPct}%</span>
+          </button>
         </div>
 
         {/* Indicador discreto cuando el local está CERRADO */}
@@ -417,20 +484,72 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
 
       {/* FILA 2 (OPERACIÓN Y ACCESOS): Hornos, Harina, Vitrina, Racha, Ciudad/Sucursal, Nombre, Regalo, Crónicas, Guía */}
       <div className="bakery-scroll pointer-events-auto flex w-full max-w-fit items-center gap-1 overflow-x-auto rounded-lg border border-[#e0a85b]/60 bg-[#fff9ec]/95 px-1.5 py-[2px] text-[9.5px] font-semibold text-[#4a2010] shadow-[0_2px_6px_rgba(45,18,6,0.1)] sm:gap-1.5 sm:px-2 sm:text-[10px]">
-        {/* Hornos */}
-        <div
-          className="flex min-h-[26px] shrink-0 items-center gap-0.5 whitespace-nowrap sm:min-h-[24px]"
-          title={`${lang === 'en' ? 'Ovens' : 'Hornos'}: ${snapshot.activeBatches.length}/${snapshot.maxOvenSlots}`}
-        >
-          <ArtisanOvenIcon
-            className={`h-3 w-3 shrink-0 ${
-              snapshot.activeBatches.length > 0 ? 'text-[#ea580c]' : 'text-[#9a5526]'
-            }`}
-          />
-          <span className="font-mono-tabular font-extrabold text-[#4a2010]">
-            {snapshot.activeBatches.length}/{snapshot.maxOvenSlots}
-          </span>
-        </div>
+        {/* Hornos + indicador rápido de Punto Dorado */}
+        {(() => {
+          const anyOverbaking = snapshot.activeBatches.some(
+            (b) => b.elapsed >= b.duration && getOvenBatchStage(b) === 'overbaking',
+          );
+          const anyGolden = snapshot.activeBatches.some(
+            (b) => b.elapsed >= b.duration && getOvenBatchStage(b) === 'golden',
+          );
+          const readyToPull = anyOverbaking || anyGolden;
+          return (
+            <button
+              type="button"
+              onClick={() => {
+                if (readyToPull && onPullOvenBatch) {
+                  onPullOvenBatch();
+                } else {
+                  onOpenDockTab?.('bake');
+                }
+              }}
+              className={`flex min-h-[26px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md px-1 whitespace-nowrap transition-colors sm:min-h-[24px] ${
+                anyOverbaking
+                  ? 'animate-pulse bg-[#fee2e2] text-[#991b1b] ring-1 ring-[#ef4444]/60'
+                  : anyGolden
+                    ? 'bg-[#fef3c7] text-[#92400e] ring-1 ring-[#f59e0b]/65 hover:bg-[#fde68a]'
+                    : 'hover:bg-[#ffefd2]'
+              }`}
+              title={
+                anyOverbaking
+                  ? lang === 'en'
+                    ? 'Tray overbaking! Tap to pull now'
+                    : '¡Charola pasándose! Toca para sacar ya'
+                  : anyGolden
+                    ? lang === 'en'
+                      ? 'Golden Bake ready! Tap to pull with bonus'
+                      : '¡Punto Dorado listo! Toca para sacar con bono'
+                    : `${lang === 'en' ? 'Ovens' : 'Hornos'}: ${snapshot.activeBatches.length}/${snapshot.maxOvenSlots}`
+              }
+            >
+              <ArtisanOvenIcon
+                className={`h-3 w-3 shrink-0 ${
+                  anyOverbaking
+                    ? 'text-[#dc2626]'
+                    : anyGolden
+                      ? 'text-[#d97706]'
+                      : snapshot.activeBatches.length > 0
+                        ? 'text-[#ea580c]'
+                        : 'text-[#9a5526]'
+                }`}
+              />
+              <span className="font-mono-tabular font-extrabold">
+                {snapshot.activeBatches.length}/{snapshot.maxOvenSlots}
+              </span>
+              {readyToPull && (
+                <span className="rounded bg-white/85 px-1 text-[8px] font-black">
+                  {anyOverbaking
+                    ? lang === 'en'
+                      ? 'Pull!'
+                      : '¡Sacar!'
+                    : lang === 'en'
+                      ? 'Gold'
+                      : 'Dorado'}
+                </span>
+              )}
+            </button>
+          );
+        })()}
 
         <span className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
 
@@ -490,46 +609,54 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           </span>
         </div>
 
-        {/* Estado y mantenimiento de limpieza del local */}
-        {onCleanBakery && (
-          <>
-            <span className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
-            <button
-              type="button"
-              onClick={onCleanBakery}
-              disabled={snapshot.cleanliness >= 98}
-              className={`flex min-h-[24px] shrink-0 items-center gap-0.5 rounded-md px-1.5 font-bold transition-colors whitespace-nowrap ${
-                snapshot.cleanliness < 50
-                  ? 'cursor-pointer border border-[#ef4444]/60 bg-[#fee2e2] text-[#991b1b] hover:bg-[#fecaca]'
-                  : snapshot.cleanliness < 85
-                    ? 'cursor-pointer border border-[#f59e0b]/55 bg-[#fef3c7] text-[#92400e] hover:bg-[#fde68a]'
-                    : 'cursor-default border border-[#10b981]/35 bg-[#ecfdf5] text-[#047857]'
-              }`}
-              title={
-                lang === 'en'
-                  ? `Cleanliness ${snapshot.cleanliness}% — Tap to clean & boost tips`
-                  : `Limpieza ${snapshot.cleanliness}% — Toca para limpiar y mejorar propinas`
-              }
-            >
-              <Droplets
-                strokeWidth={2}
-                className={`h-3 w-3 shrink-0 ${
-                  snapshot.cleanliness < 50
-                    ? 'text-[#dc2626]'
-                    : snapshot.cleanliness < 85
-                      ? 'text-[#d97706]'
-                      : 'text-[#059669]'
+        {/* Estado y mantenimiento de limpieza del salón (pisos + mesas) */}
+        {onCleanBakery && (() => {
+          const effClean = snapshot.hygieneState?.effectiveCleanliness ?? snapshot.cleanliness;
+          const dirtyTables = snapshot.hygieneState?.dirtyTablesCount ?? 0;
+          const inspectionWarn = snapshot.hygieneState?.inspectionStatus === 'warning';
+          return (
+            <>
+              <span className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
+              <button
+                type="button"
+                onClick={() => {
+                  onInspectHygiene?.();
+                  onCleanBakery();
+                }}
+                disabled={!onInspectHygiene && effClean >= 99 && dirtyTables === 0}
+                className={`flex min-h-[24px] shrink-0 items-center gap-0.5 rounded-md px-1.5 font-bold transition-colors whitespace-nowrap ${
+                  inspectionWarn || effClean < 50
+                    ? 'cursor-pointer border border-[#ef4444]/70 bg-[#fee2e2] text-[#991b1b] hover:bg-[#fecaca]'
+                    : effClean < 85 || dirtyTables > 0
+                      ? 'cursor-pointer border border-[#f59e0b]/55 bg-[#fef3c7] text-[#92400e] hover:bg-[#fde68a]'
+                      : 'cursor-pointer border border-[#10b981]/35 bg-[#ecfdf5] text-[#047857] hover:bg-[#d1fae5]'
                 }`}
-              />
-              <span className="font-mono-tabular">{snapshot.cleanliness}%</span>
-              {snapshot.cleanliness < 90 && (
-                <span className="rounded bg-white/80 px-1 text-[8px] font-extrabold">
-                  {lang === 'en' ? 'Clean' : 'Limpiar'}
-                </span>
-              )}
-            </button>
-          </>
-        )}
+                title={
+                  lang === 'en'
+                    ? `Salon Hygiene ${effClean}% (${dirtyTables} dirty tables) — Tap to clean`
+                    : `Higiene del salón ${effClean}% (${dirtyTables} mesas por limpiar) — Toca para limpiar`
+                }
+              >
+                <Droplets
+                  strokeWidth={2}
+                  className={`h-3 w-3 shrink-0 ${
+                    inspectionWarn || effClean < 50
+                      ? 'text-[#dc2626]'
+                      : effClean < 85 || dirtyTables > 0
+                        ? 'text-[#d97706]'
+                        : 'text-[#059669]'
+                  }`}
+                />
+                <span className="font-mono-tabular">{effClean}%</span>
+                {(effClean < 90 || dirtyTables > 0) && (
+                  <span className="rounded bg-white/80 px-1 text-[8px] font-extrabold">
+                    {lang === 'en' ? 'Clean' : 'Limpiar'}
+                  </span>
+                )}
+              </button>
+            </>
+          );
+        })()}
 
         {/* Medidor de Racha de Servicio + Momento Festivo + Cargas x3 Horneo Perfecto */}
         {(snapshot.serviceStreak >= 2 ||
@@ -689,6 +816,42 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           >
             <BookOpen strokeWidth={2} className="h-3 w-3 shrink-0 text-[#b45309]" />
             <span>{lang === 'en' ? 'Stories' : 'Crónicas'}</span>
+          </button>
+        )}
+
+        {/* Indicador rápido de Contrato Local activo o Desgaste de Equipo */}
+        {snapshot.localContracts?.activeContract && onOpenDockTab && (
+          <button
+            type="button"
+            onClick={() => onOpenDockTab('contracts')}
+            className="font-mono-tabular flex min-h-[28px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#0284c7]/55 bg-[#e0f2fe] px-2 font-extrabold text-[#0c4a6e] transition-colors hover:bg-[#bae6fd] whitespace-nowrap sm:min-h-[24px] sm:px-1.5"
+            title={
+              lang === 'en'
+                ? `${snapshot.localContracts.activeContract.clientNameEn} · Deliver before ${snapshot.localContracts.activeContract.deadlineHour}:00`
+                : `${snapshot.localContracts.activeContract.clientNameEs} · Entregar antes de las ${snapshot.localContracts.activeContract.deadlineHour}:00`
+            }
+          >
+            <Handshake strokeWidth={2} className="h-3 w-3 shrink-0 text-[#0284c7]" />
+            <span>
+              {snapshot.localContracts.activeContract.deliveredQty}/
+              {snapshot.localContracts.activeContract.requiredQty}
+            </span>
+          </button>
+        )}
+
+        {snapshot.equipmentWearSummary?.needsAttention && onOpenDockTab && (
+          <button
+            type="button"
+            onClick={() => onOpenDockTab('upgrades')}
+            className="font-mono-tabular flex min-h-[28px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#d97706]/65 bg-[#fef3c7] px-2 font-extrabold text-[#92400e] transition-colors hover:bg-[#fde68a] whitespace-nowrap sm:min-h-[24px] sm:px-1.5"
+            title={
+              lang === 'en'
+                ? 'Equipment worn — open Upgrades to run preventive/corrective maintenance'
+                : 'Equipo con desgaste alto — abre Mejoras para darle mantenimiento'
+            }
+          >
+            <Wrench strokeWidth={2} className="h-3 w-3 shrink-0 text-[#b45309]" />
+            <span>{Math.max(0, 100 - snapshot.equipmentWearSummary.worstWear)}%</span>
           </button>
         )}
 
@@ -871,6 +1034,105 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               <MapIcon className="h-3 w-3 text-[#4ae2cd]" />
               <span>{lang === 'en' ? 'World Map' : 'Mapa mundial'}</span>
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Panel emergente compacto de Reputación Local, Exigencia y Reseñas */}
+      {reputationOpen && (
+        <div
+          ref={reputationContainerRef}
+          className="pointer-events-auto mt-0.5 w-[min(92vw,340px)] overflow-hidden rounded-xl border-2 border-[#d97706]/75 bg-[#fffcf5] text-[#361c10] shadow-[0_12px_28px_rgba(40,18,8,0.28)]"
+        >
+          <div className="border-b border-[#e9c896] bg-[#fff4de] px-3 py-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <ArtisanStarIcon filled className="h-4 w-4 shrink-0 text-[#d97706]" />
+                <span className="text-[12px] font-extrabold text-[#361c10]">
+                  {lang === 'en' ? repSummary.tierLabelEn : repSummary.tierLabelEs}
+                </span>
+              </div>
+              <span className="font-mono-tabular rounded bg-[#fef08a] px-1.5 py-0.5 text-[11px] font-black text-[#78350f]">
+                {repSummary.score.toFixed(2)}★
+              </span>
+            </div>
+            <p className="mt-0.5 text-[10px] font-semibold text-[#784625]">
+              {lang === 'en' ? repSummary.nextTierHintEn : repSummary.nextTierHintEs}
+            </p>
+            <div className="mt-1.5 grid grid-cols-3 gap-1 text-center text-[9.5px] font-extrabold">
+              <div className="rounded bg-[#ecfdf5] px-1 py-1 text-[#065f46]">
+                +{repSummary.tipBonusPct}% {lang === 'en' ? 'Tips' : 'Propinas'}
+              </div>
+              <div className="rounded bg-[#fffbeb] px-1 py-1 text-[#92400e]">
+                +{repSummary.demandingBonusPct}% {lang === 'en' ? 'Foodies' : 'Gourmet'}
+              </div>
+              <div className="rounded bg-[#eff6ff] px-1 py-1 text-[#1e40af]">
+                {Math.round(repSummary.patienceFactor * 100)}% {lang === 'en' ? 'Patience' : 'Paciencia'}
+              </div>
+            </div>
+          </div>
+
+          <div className="bakery-scroll max-h-[30dvh] space-y-1.5 overflow-y-auto px-3 py-2">
+            <div className="grid grid-cols-2 gap-1 text-[9.5px] font-semibold">
+              <div className="rounded border border-[#a7f3d0] bg-[#f0fdf4] px-2 py-1 text-[#166534]">
+                ✨ {lang === 'en' ? 'Fresh service:' : 'Servicio fresco:'}{' '}
+                <strong className="font-mono-tabular">{repSummary.metrics.freshServiceCount}</strong>
+              </div>
+              <div className="rounded border border-[#bae6fd] bg-[#f0f9ff] px-2 py-1 text-[#075985]">
+                🛡️ {lang === 'en' ? 'Safe nights:' : 'Noches seguras:'}{' '}
+                <strong className="font-mono-tabular">{repSummary.metrics.cleanNightsCount}</strong>
+              </div>
+              <div className="rounded border border-[#fecaca] bg-[#fef2f2] px-2 py-1 text-[#991b1b]">
+                😕 {lang === 'en' ? 'Lost queues:' : 'Filas perdidas:'}{' '}
+                <strong className="font-mono-tabular">{repSummary.metrics.abandonedQueueCount}</strong>
+              </div>
+              <div className="rounded border border-[#fed7aa] bg-[#fff7ed] px-2 py-1 text-[#9a3412]">
+                🥐 {lang === 'en' ? 'Spoilage / Thefts:' : 'Merma / Robos:'}{' '}
+                <strong className="font-mono-tabular">
+                  {repSummary.metrics.spoilageEventsCount + repSummary.metrics.theftsSufferedCount}
+                </strong>
+              </div>
+            </div>
+
+            <div className="text-[9.5px] font-extrabold uppercase tracking-wide text-[#8a5b3c]">
+              {lang === 'en' ? 'Recent Local Reviews' : 'Reseñas recientes del barrio'}
+            </div>
+            {repSummary.metrics.recentReviews.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-[#e5c290] bg-[#fffaf0] px-2 py-1.5 text-[10px] text-[#7c4d2e]">
+                {lang === 'en'
+                  ? 'Serve fresh bread, avoid queue delays & protect the shop to gather glowing reviews.'
+                  : 'Sirve pan fresco, evita filas largas y cuida el local para sumar reseñas destacadas.'}
+              </p>
+            ) : (
+              <div className="space-y-1">
+                {repSummary.metrics.recentReviews.map((rev) => {
+                  const isPos = rev.delta >= 0;
+                  const breadName = getProductText(rev.productId, lang).shortName;
+                  const quote = text.customerReview.reasons[rev.reason].replace('{bread}', breadName);
+                  return (
+                    <div
+                      key={rev.id}
+                      className={`rounded-lg border px-2 py-1 text-[10px] ${
+                        isPos
+                          ? 'border-[#10b981]/45 bg-[#f0fdf9] text-[#115e59]'
+                          : 'border-[#ef4444]/45 bg-[#fff5f5] text-[#7f1d1d]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 font-extrabold">
+                        <span className="truncate">
+                          {lang === 'en' ? rev.customerNameEn : rev.customerNameEs} · D{rev.dayNumber}
+                        </span>
+                        <span className="font-mono-tabular shrink-0">
+                          {rev.delta >= 0 ? '+' : ''}
+                          {rev.delta.toFixed(2)}★
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[9.5px] leading-snug font-medium opacity-90">{quote}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}

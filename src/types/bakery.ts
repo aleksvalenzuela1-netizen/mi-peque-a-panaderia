@@ -21,6 +21,7 @@ export type SimSpeed = 0 | 1 | 2 | 3;
 export type DockTab =
   | 'bake'
   | 'upgrades'
+  | 'contracts'
   | 'finances'
   | 'achievements'
   | 'staff'
@@ -195,6 +196,8 @@ export interface CateringOrder {
   totalDuration: number;
 }
 
+export type OvenBakeStage = 'baking' | 'golden' | 'overbaking';
+
 export interface OvenBatch {
   id: string;
   productId: ProductId;
@@ -202,6 +205,21 @@ export interface OvenBatch {
   duration: number;
   batchSize: number;
   ovenIndex: number; // 0 = horno izquierdo, 1 = horno derecho
+  /** Tiempo transcurrido desde que terminó el horneado base (para Punto Dorado y riesgo de pasarse) */
+  holdElapsed?: number;
+  /** Duración de la ventana óptima 'Punto Dorado' antes de empezar a pasarse (s) */
+  goldenWindowSec?: number;
+  /** Segundos extra en zona de riesgo antes de retirarse automáticamente con merma */
+  burnWindowSec?: number;
+  bakeStage?: OvenBakeStage;
+}
+
+export function getOvenBatchStage(batch: OvenBatch): OvenBakeStage {
+  if (batch.bakeStage) return batch.bakeStage;
+  if (batch.elapsed < batch.duration) return 'baking';
+  const hold = Math.max(0, batch.holdElapsed ?? 0);
+  const goldenWin = Math.max(2, batch.goldenWindowSec ?? 7.5);
+  return hold <= goldenWin ? 'golden' : 'overbaking';
 }
 
 export type UpgradeId =
@@ -363,6 +381,7 @@ export const PATIO_ALLOWED_CORE_IDS: ReadonlySet<CoreMovableId> = new Set<CoreMo
   'station_plant_a',
   'station_plant_b',
   'station_plant_c',
+  'decorFloralArch',
   'decorBrassLamp',
   'decorGoldenMonument',
   'machVendingSnacks' as CoreMovableId,
@@ -398,7 +417,10 @@ export function canPlaceMovableInPatio(id: MovableObjectId): boolean {
     baseId === 'machArtisanOven' ||
     baseId === 'machArtisanDisplay' ||
     baseId === 'station_register' ||
-    baseId === 'station_flour'
+    baseId === 'station_flour' ||
+    baseId === 'zone_coffee_bar' ||
+    baseId === 'zone_cold_pastry_case' ||
+    baseId === 'zone_vip_tables'
   ) {
     return false;
   }
@@ -722,8 +744,12 @@ export type CoreMovableId =
   | 'station_plant_a'
   | 'station_plant_b'
   | 'station_plant_c'
+  | 'decorFloralArch'
   | 'decorBrassLamp'
-  | 'decorGoldenMonument';
+  | 'decorGoldenMonument'
+  | 'zone_coffee_bar'
+  | 'zone_cold_pastry_case'
+  | 'zone_vip_tables';
 
 export type MovableObjectId = ShopItemId | CoreMovableId;
 
@@ -1501,6 +1527,24 @@ export const MOVABLE_OBJECT_FOOTPRINTS: Partial<Record<MovableObjectId, Readonly
     { dx: 0, dz: 0 },
     { dx: 0, dz: 1 },
   ],
+  decorFloralArch: [
+    { dx: 0, dz: 0 },
+    { dx: 1, dz: 0 },
+  ],
+  zone_coffee_bar: [
+    { dx: 0, dz: 0 },
+    { dx: 1, dz: 0 },
+  ],
+  zone_cold_pastry_case: [
+    { dx: 0, dz: 0 },
+    { dx: 1, dz: 0 },
+  ],
+  zone_vip_tables: [
+    { dx: 0, dz: 0 },
+    { dx: 1, dz: 0 },
+    { dx: 0, dz: 1 },
+    { dx: 1, dz: 1 },
+  ],
 };
 
 export function getObjectFootprintCells(
@@ -1551,8 +1595,12 @@ export const CORE_MOVABLE_IDS: CoreMovableId[] = [
   'station_plant_a',
   'station_plant_b',
   'station_plant_c',
+  'decorFloralArch',
   'decorBrassLamp',
   'decorGoldenMonument',
+  'zone_coffee_bar',
+  'zone_cold_pastry_case',
+  'zone_vip_tables',
 ];
 
 export const DEFAULT_CORE_PLACEMENTS: Record<CoreMovableId, PlacedItemTransform> = {
@@ -1568,8 +1616,12 @@ export const DEFAULT_CORE_PLACEMENTS: Record<CoreMovableId, PlacedItemTransform>
   station_plant_a: { gx: 4, gz: -3, rotSteps: 0 },
   station_plant_b: { gx: -4, gz: 2, rotSteps: 0 },
   station_plant_c: { gx: 4, gz: 2, rotSteps: 0 },
+  decorFloralArch: { gx: -3, gz: 6, rotSteps: 0 },
   decorBrassLamp: { gx: 1, gz: -2, rotSteps: 0 },
   decorGoldenMonument: { gx: 1, gz: -3, rotSteps: 0 },
+  zone_coffee_bar: { gx: 1, gz: -3, rotSteps: 0 },
+  zone_cold_pastry_case: { gx: 3, gz: -3, rotSteps: 0 },
+  zone_vip_tables: { gx: -4, gz: 2, rotSteps: 0 },
 };
 
 /** Solo las estaciones esenciales del arranque limpio (Horno, Vitrina y Mesa de Café unificados se colocan como machArtisanOven / machArtisanDisplay / objCafeTable) */
@@ -1687,6 +1739,82 @@ export function isShopItemId(id: MovableObjectId): id is ShopItemId {
 }
 
 export const STORE_ITEM_FEE_USD = 0;
+
+/**
+ * Costo económico por reubicar/rotar un mueble, estación o área desbloqueada en Modo Edición.
+ * Escala según tamaño de huella, categoría e importancia operativa de la pieza.
+ */
+export function getMovableRelocationCost(id: MovableObjectId): number {
+  const baseId = getBaseMovableId(id);
+  const instNum = getMovableInstanceNumber(id);
+  const footprintSize =
+    (MOVABLE_OBJECT_FOOTPRINTS[id] ?? MOVABLE_OBJECT_FOOTPRINTS[baseId] ?? [{ dx: 0, dz: 0 }])
+      .length;
+
+  // Áreas especiales desbloqueadas (mayor tamaño e impacto)
+  if (baseId === 'zone_vip_tables') return 65;
+  if (baseId === 'zone_coffee_bar' || baseId === 'zone_cold_pastry_case') return 55;
+
+  // Estaciones esenciales del local
+  if (baseId === 'station_register') return 40;
+  if (
+    baseId === 'machArtisanOven' ||
+    baseId === 'station_oven_0' ||
+    baseId === 'station_oven_1'
+  ) {
+    return instNum >= 2 ? 42 : 35;
+  }
+  if (
+    baseId === 'machArtisanDisplay' ||
+    baseId === 'station_display_0' ||
+    baseId === 'station_display_1'
+  ) {
+    return instNum >= 2 ? 32 : 28;
+  }
+  if (baseId === 'station_flour') return 22;
+
+  // Decoración y plantas
+  if (
+    baseId === 'station_plant_a' ||
+    baseId === 'station_plant_b' ||
+    baseId === 'station_plant_c' ||
+    baseId === 'decorFloralArch' ||
+    baseId === 'decorBrassLamp' ||
+    baseId === 'decorGoldenMonument' ||
+    baseId.startsWith('orn')
+  ) {
+    return footprintSize >= 2 ? 14 : 8;
+  }
+
+  // Maquinaria y vitrinas de tienda
+  if (baseId.startsWith('mach') || baseId.startsWith('machine')) {
+    return footprintSize >= 2 ? 32 : 24;
+  }
+
+  // Mobiliario de salón, cabinas y barras
+  if (
+    baseId === 'objCushionedBooth' ||
+    baseId === 'objCornerBench' ||
+    baseId === 'objGlassPastryCase' ||
+    baseId === 'objPastryDisplayIsland' ||
+    baseId === 'objPackagingStation'
+  ) {
+    return 22;
+  }
+  if (
+    baseId === 'objCafeTable' ||
+    baseId === 'objOakBistroTable' ||
+    baseId === 'objRoundCafeTable' ||
+    baseId === 'station_table_0' ||
+    baseId === 'station_table_1' ||
+    baseId === 'station_table_2'
+  ) {
+    return 15;
+  }
+  if (baseId.startsWith('tool')) return 12;
+  return footprintSize >= 2 ? 20 : 12;
+}
+
 export const MAX_MOVABLE_ITEM_LEVEL = 25;
 
 export function getMovableItemBonusPct(level: number): number {
@@ -1708,7 +1836,9 @@ export function getMovableItemUpgradeCategory(id: MovableObjectId): MovableItemU
   if (
     baseId === 'station_oven_0' ||
     baseId === 'station_oven_1' ||
-    baseId === 'station_register'
+    baseId === 'station_register' ||
+    baseId === 'zone_coffee_bar' ||
+    baseId === 'zone_cold_pastry_case'
   ) {
     return 'machine';
   }
@@ -1716,6 +1846,7 @@ export function getMovableItemUpgradeCategory(id: MovableObjectId): MovableItemU
     baseId === 'station_plant_a' ||
     baseId === 'station_plant_b' ||
     baseId === 'station_plant_c' ||
+    baseId === 'decorFloralArch' ||
     baseId === 'decorBrassLamp' ||
     baseId === 'decorGoldenMonument'
   ) {
@@ -1787,7 +1918,8 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
     id === 'machineCoolingRack' ||
     id === 'machGrainMill' ||
     id === 'machColdGelatoDisplay' ||
-    id === 'machColdBlastChiller'
+    id === 'machColdBlastChiller' ||
+    id === 'zone_cold_pastry_case'
   ) {
     return {
       statKind: 'capacity',
@@ -1811,7 +1943,8 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
     id === 'ornamentDeluxePlanters' ||
     id === 'ornLavenderPlanterBox' ||
     id === 'ornAromaticFlowerPlanter' ||
-    id === 'machChilledJuiceDispenser'
+    id === 'machChilledJuiceDispenser' ||
+    id === 'zone_vip_tables'
   ) {
     return {
       statKind: 'patience',
@@ -1831,7 +1964,8 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
     id === 'ornArtisanPaintingFrame' ||
     id === 'ornCeramicCookieJars' ||
     id === 'ornChocolateFountain' ||
-    id === 'machEspressoBarista'
+    id === 'machEspressoBarista' ||
+    id === 'zone_coffee_bar'
   ) {
     return {
       statKind: 'tips',
@@ -1847,6 +1981,7 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
     id === 'station_plant_a' ||
     id === 'station_plant_b' ||
     id === 'station_plant_c' ||
+    id === 'decorFloralArch' ||
     id === 'decorGoldenMonument' ||
     id === 'objWickerBreadShelf' ||
     id === 'ornamentChalkEasel' ||
@@ -2154,6 +2289,9 @@ export interface CityPlacementSaveState {
   unlockedFloorZones?: BakeryFloorZoneId[];
   layoutPresets: Partial<Record<LayoutPresetSlotId, FurnitureLayoutPreset>>;
   activeLayoutPreset: LayoutPresetSlotId | null;
+  equipmentWear?: EquipmentWearState;
+  localContracts?: LocalContractsState;
+  reputationMetrics?: ReputationMetrics;
 }
 
 export interface BakerySaveData {
@@ -2252,6 +2390,13 @@ export interface BakerySaveData {
   careerBreadsBaked?: number;
   careerCustomersServed?: number;
   careerBestStreak?: number;
+  /** Racha de días consecutivos con actividad/metas y mejor combo relámpago */
+  dailyPlayStreak?: number;
+  bestFlashCombo?: number;
+  /** Desgaste por estación y contratos recurrentes de clientes locales */
+  equipmentWear?: EquipmentWearState;
+  localContracts?: LocalContractsState;
+  reputationMetrics?: ReputationMetrics;
 }
 
 export type StaffMoraleMood = 'optimal' | 'steady' | 'tired';
@@ -2278,7 +2423,12 @@ export type CustomerReviewReason =
   | 'sweet_craving'
   | 'birthday'
   | 'generous_tip'
-  | 'coffee_lover';
+  | 'coffee_lover'
+  | 'spoilage_high'
+  | 'thief_escaped'
+  | 'queue_abandoned'
+  | 'hygiene_inspection_pass'
+  | 'hygiene_inspection_fail';
 
 export interface CustomerReviewPayload {
   nonce: number;
@@ -2326,7 +2476,9 @@ export interface SimEvent {
     | 'cash_pickup'
     | 'floor_zone_unlock'
     | 'bread_place'
-    | 'shift_goal_complete';
+    | 'shift_goal_complete'
+    | 'contract_complete'
+    | 'maintenance_done';
   x: number;
   y: number;
   z: number;
@@ -2554,6 +2706,210 @@ export interface BakerySnapshot {
   priorityRecommendation: PriorityProductRecommendation | null;
   chainBonus: CityChainBonusSummary;
   careerStats: CareerStatsSummary;
+  /** Retención: racha diaria progresiva y oleadas de Hora Feliz / pedidos relámpago con combo */
+  dailyPlayStreak: number;
+  dailyPlayStreakBonusPct: number;
+  happyHourCombo: HappyHourComboState;
+  /** Estado de merma/frescura del turno y tope seguro de clientes activos */
+  wasteSummary: BakeryWasteSummary;
+  maxActiveCustomers: number;
+  /** Contratos recurrentes de clientes locales y estado de desgaste/mantenimiento de equipo */
+  localContracts: LocalContractsSnapshot;
+  equipmentWearSummary: EquipmentWearSummary;
+  /** Temporadas rotativas de especialidades y reputación local detallada */
+  seasonalTheme: SeasonalSpecialtySnapshot;
+  reputationSummary: ReputationSummary;
+  /** Higiene del salón (pisos + mesas) e inspecciones sanitarias */
+  hygieneState: HygieneSummary;
+}
+
+export type HygieneInspectionStatus = 'none' | 'warning' | 'passed' | 'failed';
+
+export interface HygieneSummary {
+  effectiveCleanliness: number;
+  floorCleanliness: number;
+  dirtyTableIds: MovableObjectId[];
+  dirtyTablesCount: number;
+  inspectionStatus: HygieneInspectionStatus;
+  inspectionRemainingSec: number;
+  inspectionFine: number;
+  inspectionNonce: number;
+  inspectionsPassed: number;
+  inspectionsFailed: number;
+}
+
+export type EquipmentStationKey = 'ovens' | 'coffeeBar' | 'displays' | 'register';
+
+export type EquipmentWearState = Record<EquipmentStationKey, number>;
+
+export interface EquipmentStationStatus {
+  key: EquipmentStationKey;
+  wear: number; // 0..100
+  status: 'optimal' | 'preventive' | 'worn' | 'critical';
+  efficiencyPct: number; // 70..100
+  maintenanceCost: number;
+  isPreventiveDiscount: boolean;
+}
+
+export interface EquipmentWearSummary {
+  stations: EquipmentStationStatus[];
+  worstStation: EquipmentStationKey;
+  worstWear: number;
+  averageWear: number;
+  totalMaintenanceCost: number;
+  needsAttention: boolean;
+}
+
+export interface LocalContractOffer {
+  id: string;
+  cityCode: string;
+  clientId: string;
+  clientNameEs: string;
+  clientNameEn: string;
+  clientTypeEs: string;
+  clientTypeEn: string;
+  productId: ProductId;
+  requiredQty: number;
+  deliveredQty: number;
+  deadlineDay: number;
+  deadlineHour: number; // 0..23
+  baseRewardMoney: number;
+  rewardXp: number;
+  softPenaltyMoney: number;
+}
+
+export interface LocalContractsState {
+  offers: LocalContractOffer[];
+  activeContract: LocalContractOffer | null;
+  loyaltyStreak: number;
+  completedToday: number;
+  totalCompleted: number;
+  missedTotal: number;
+  lastOfferDay: number;
+}
+
+export interface LocalContractsSnapshot extends LocalContractsState {
+  loyaltyBonusPct: number;
+  effectiveActiveReward: number;
+  hoursRemaining: number | null;
+}
+
+export type SeasonalThemeId =
+  | 'sweet_harvest'
+  | 'iced_coffee_fest'
+  | 'celebration_loaves'
+  | 'golden_spices';
+
+export interface SeasonalThemeConfig {
+  id: SeasonalThemeId;
+  icon: string;
+  nameEs: string;
+  nameEn: string;
+  shortEs: string;
+  shortEn: string;
+  descriptionEs: string;
+  descriptionEn: string;
+  accentHex: string;
+  bgHex: string;
+  tipBonusPct: number;
+  specialGuestBoostPct: number;
+  guestPersonalityBias?: CustomerPersonality | null;
+  favoredProducts: ProductId[];
+  includesCitySignature?: boolean;
+  daysPerCycle: number;
+}
+
+export interface SeasonalSpecialtySnapshot {
+  theme: SeasonalThemeConfig;
+  dayInCycle: number;
+  daysRemainingInSeason: number;
+  isSeasonHighlightActive: boolean;
+}
+
+export type ReputationTierId = 'emerging' | 'neighborhood' | 'renowned' | 'gourmet_icon';
+
+export interface ReputationReviewEntry {
+  id: string;
+  dayNumber: number;
+  sentiment: CustomerReviewSentiment;
+  reason: CustomerReviewReason;
+  customerNameEs: string;
+  customerNameEn: string;
+  productId: ProductId;
+  delta: number;
+}
+
+export interface ReputationMetrics {
+  freshServiceCount: number;
+  cleanNightsCount: number;
+  abandonedQueueCount: number;
+  spoilageEventsCount: number;
+  theftsSufferedCount: number;
+  recentReviews: ReputationReviewEntry[];
+}
+
+export interface ReputationSummary {
+  rating: number;
+  score: number;
+  tierId: ReputationTierId;
+  tierNameEs: string;
+  tierNameEn: string;
+  tierLabelEs: string;
+  tierLabelEn: string;
+  nextTierHintEs: string;
+  nextTierHintEn: string;
+  tipBonusPct: number;
+  demandingBonusPct: number;
+  patienceFactor: number;
+  metrics: ReputationMetrics;
+}
+
+export interface NavigationObstacleBox {
+  id: MovableObjectId;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface BakeryWasteSummary {
+  dayWasteUnits: number;
+  dayWasteCost: number;
+  atRiskProductsCount: number;
+  highestRiskProductId: ProductId | null;
+  highestRiskPct: number;
+}
+
+export interface EndOfDayAlmostThereGoal {
+  kind: 'level' | 'floor_zone' | 'shift_goal' | 'mission' | 'expansion';
+  titleEs: string;
+  titleEn: string;
+  remainingTextEs: string;
+  remainingTextEn: string;
+  progressPct: number;
+}
+
+export interface FlashCravingOrder {
+  id: string;
+  productId: ProductId;
+  required: number;
+  remainingSeconds: number;
+  totalSeconds: number;
+  rewardMoney: number;
+  rewardXp: number;
+}
+
+export interface HappyHourComboState {
+  active: boolean;
+  remainingSeconds: number;
+  durationSeconds: number;
+  comboCount: number;
+  tipMultiplier: number;
+  xpMultiplier: number;
+  comboTimer: number;
+  comboMaxTimer: number;
+  bestComboToday: number;
+  flashOrder: FlashCravingOrder | null;
 }
 
 export interface StaffWageBreakdownItem {
@@ -2594,6 +2950,15 @@ export interface EndOfDaySummary {
   staffMoraleMood?: StaffMoraleMood;
   customerComments?: string[];
   customerCommentsEn?: string[];
+  /** Retención: racha diaria progresiva, mejor combo y gancho "Casi lo logras" */
+  dailyStreakCount?: number;
+  dailyStreakBonusPct?: number;
+  dailyStreakBonusAmount?: number;
+  almostThereGoal?: EndOfDayAlmostThereGoal | null;
+  bestFlashCombo?: number;
+  /** Merma natural y sobrantes no vendidos del turno */
+  wasteUnits?: number;
+  wasteCost?: number;
 }
 
 export type StaffRole =
@@ -4102,7 +4467,7 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
 ];
 
 export const FLOUR_PACK_KG = 25;
-export const FLOUR_PACK_COST = 20;
+export const FLOUR_PACK_COST = 28;
 
 export const GOLDEN_SHOP_CATALOG: GoldenRewardConfig[] = [
   {
@@ -4434,13 +4799,19 @@ const XP_LEVEL_THRESHOLDS = [350, 840, 1960, 4480, 10080];
  * Nivel 1: 350 XP, Nivel 2: 840 XP, Nivel 3: 1,960 XP, Nivel 4: 4,480 XP, etc.
  */
 export function getXpRequiredForLevel(level: number): number {
-  const safeLv = Math.max(1, Math.floor(level));
+  const safeLv = Math.max(1, Math.min(999, Math.floor(Number.isFinite(level) ? level : 1)));
   if (safeLv <= XP_LEVEL_THRESHOLDS.length) {
     return XP_LEVEL_THRESHOLDS[safeLv - 1];
   }
   const base = XP_LEVEL_THRESHOLDS[XP_LEVEL_THRESHOLDS.length - 1];
   const extraSteps = safeLv - XP_LEVEL_THRESHOLDS.length;
-  return Math.round((base * Math.pow(2.25, extraSteps)) / 100) * 100;
+  // Escala exponencial controlada hasta nivel 10, luego curva suave acotada para evitar Infinity en nivel 100+
+  if (extraSteps <= 5) {
+    return Math.round((base * Math.pow(2.0, extraSteps)) / 100) * 100;
+  }
+  const cap10 = Math.round((base * Math.pow(2.0, 5)) / 100) * 100;
+  const tailSteps = extraSteps - 5;
+  return Math.min(25_000_000, cap10 + tailSteps * 45_000 + Math.round(Math.pow(tailSteps, 1.35) * 4_500));
 }
 
 const CITY_DUEL_PRESETS: Omit<CityDuelConfig, 'fromLevel' | 'targetLevel' | 'countryCode' | 'countryName'>[] = [
@@ -4558,4 +4929,196 @@ export function getCityChallengeForLevel(currentLevel: number): CityDuelConfig {
     rewardTickets: 0,
   };
 }
+
+export const SEASONAL_THEMES_CATALOG: ReadonlyArray<SeasonalThemeConfig> = [
+  {
+    id: 'sweet_harvest',
+    icon: '🥐',
+    nameEs: 'Temporada de Pan Dulce Artesanal',
+    nameEn: 'Artisan Sweet Pastry Season',
+    shortEs: 'Pan Dulce',
+    shortEn: 'Sweet Pastry',
+    descriptionEs: 'Mayor demanda de pan dulce y pastelería suave con propinas extra.',
+    descriptionEn: 'Higher cravings for sweet pastries and brioche with bonus tips.',
+    accentHex: '#be185d',
+    bgHex: '#fdf2f8',
+    tipBonusPct: 18,
+    specialGuestBoostPct: 14,
+    guestPersonalityBias: 'sweet_craving',
+    favoredProducts: ['croissant', 'canela', 'brioche', 'pan_chocolate', 'tarta'],
+    daysPerCycle: 2,
+  },
+  {
+    id: 'iced_coffee_fest',
+    icon: '☕',
+    nameEs: 'Época de Café Frío y Barra',
+    nameEn: 'Iced Coffee & Café Season',
+    shortEs: 'Café y Barra',
+    shortEn: 'Coffee Season',
+    descriptionEs: 'Más amantes del café y visitas en mesa que dejan mejores propinas en bebidas.',
+    descriptionEn: 'More coffee enthusiasts and dine-in guests tipping extra on drinks.',
+    accentHex: '#0369a1',
+    bgHex: '#f0f9ff',
+    tipBonusPct: 20,
+    specialGuestBoostPct: 16,
+    guestPersonalityBias: 'coffee_lover',
+    favoredProducts: ['cafe_espresso', 'cappuccino', 'matcha_latte'],
+    daysPerCycle: 2,
+  },
+  {
+    id: 'celebration_loaves',
+    icon: '🎉',
+    nameEs: 'Festival del Pan de Celebración',
+    nameEn: 'Celebration Loaves Festival',
+    shortEs: 'Pan de Fiesta',
+    shortEn: 'Celebration',
+    descriptionEs: 'Atrae paladares festivos y gourmets con propinas extra en hogazas y receta local.',
+    descriptionEn: 'Draws festive and gourmet guests paying extra tips on loaves & city specialties.',
+    accentHex: '#b45309',
+    bgHex: '#fffbeb',
+    tipBonusPct: 18,
+    specialGuestBoostPct: 15,
+    guestPersonalityBias: 'birthday',
+    favoredProducts: ['baguette', 'hogaza', 'tarta', 'pretzel_artesanal'],
+    includesCitySignature: true,
+    daysPerCycle: 2,
+  },
+  {
+    id: 'golden_spices',
+    icon: '✨',
+    nameEs: 'Ciclo de Especias y Masa Dorada',
+    nameEn: 'Golden Spice & Crust Cycle',
+    shortEs: 'Especias',
+    shortEn: 'Golden Spice',
+    descriptionEs: 'Destacan sabores especiados, canela, cacao y masa rústica recién horneada.',
+    descriptionEn: 'Spiced cinnamon, rich cocoa, and rustic golden loaves draw generous tips.',
+    accentHex: '#7c2d12',
+    bgHex: '#fff7ed',
+    tipBonusPct: 16,
+    specialGuestBoostPct: 12,
+    guestPersonalityBias: 'generous_foodie',
+    favoredProducts: ['canela', 'hogaza', 'brioche', 'pan_chocolate'],
+    daysPerCycle: 2,
+  },
+];
+
+export function getSeasonalThemeForDay(
+  dayNumber: number,
+  countryCode: string,
+): SeasonalThemeConfig {
+  const safeDay = Math.max(1, Math.floor(dayNumber));
+  let cityHash = 0;
+  const code = (countryCode || 'mx').toLowerCase();
+  for (let i = 0; i < code.length; i++) {
+    cityHash += code.charCodeAt(i);
+  }
+  const daysPerCycle = 2;
+  const cycleIdx = Math.floor((safeDay - 1) / daysPerCycle);
+  const themeIdx = (cycleIdx + (cityHash % SEASONAL_THEMES_CATALOG.length)) % SEASONAL_THEMES_CATALOG.length;
+  return SEASONAL_THEMES_CATALOG[themeIdx] ?? SEASONAL_THEMES_CATALOG[0];
+}
+
+export function isProductInSeason(
+  productId: ProductId,
+  seasonOrId: SeasonalThemeConfig | SeasonalThemeId,
+  countryCode?: string,
+): boolean {
+  const cfg =
+    typeof seasonOrId === 'string'
+      ? SEASONAL_THEMES_CATALOG.find((s) => s.id === seasonOrId)
+      : seasonOrId;
+  if (!cfg) return false;
+  if (cfg.favoredProducts.includes(productId)) return true;
+  if (cfg.includesCitySignature) {
+    if (countryCode) {
+      if (productId === getCountryRecipeId(countryCode)) return true;
+    } else if (isCountryRecipeId(productId)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function createDefaultReputationMetrics(): ReputationMetrics {
+  return {
+    freshServiceCount: 0,
+    cleanNightsCount: 0,
+    abandonedQueueCount: 0,
+    spoilageEventsCount: 0,
+    theftsSufferedCount: 0,
+    recentReviews: [],
+  };
+}
+
+export function getReputationSummary(
+  rawRating: number,
+  metrics?: ReputationMetrics,
+): ReputationSummary {
+  const rating = Math.round(Math.max(1, Math.min(5, rawRating || 3.2)) * 100) / 100;
+  let tierId: ReputationTierId = 'emerging';
+  let tierNameEs = 'Panadería Emergente';
+  let tierNameEn = 'Rising Bakery';
+  let nextTierHintEs = 'Alcanza 3.60★ para Favorita del Barrio (+8% propinas).';
+  let nextTierHintEn = 'Reach 3.60★ for Neighborhood Favorite (+8% tips).';
+  let tipBonusPct = 0;
+  let demandingBonusPct = 0;
+  let patienceFactor = 1.0;
+
+  if (rating >= 4.75) {
+    tierId = 'gourmet_icon';
+    tierNameEs = 'Ícono Gourmet Local';
+    tierNameEn = 'Local Gourmet Icon';
+    nextTierHintEs = '¡Máximo prestigio local alcanzado! Clientes gourmet dejan mejores propinas.';
+    nextTierHintEn = 'Peak local prestige reached! Gourmet guests leave top tips.';
+    tipBonusPct = 24;
+    demandingBonusPct = 22;
+    patienceFactor = 0.93;
+  } else if (rating >= 4.2) {
+    tierId = 'renowned';
+    tierNameEs = 'Prestigio Reconocido';
+    tierNameEn = 'Renowned Craft';
+    nextTierHintEs = 'Alcanza 4.75★ para Ícono Gourmet Local (+24% propinas).';
+    nextTierHintEn = 'Reach 4.75★ for Local Gourmet Icon (+24% tips).';
+    tipBonusPct = 16;
+    demandingBonusPct = 15;
+    patienceFactor = 0.96;
+  } else if (rating >= 3.6) {
+    tierId = 'neighborhood';
+    tierNameEs = 'Favorita del Barrio';
+    tierNameEn = 'Neighborhood Favorite';
+    nextTierHintEs = 'Alcanza 4.20★ para Prestigio Reconocido (+16% propinas).';
+    nextTierHintEn = 'Reach 4.20★ for Renowned Craft (+16% tips).';
+    tipBonusPct = 8;
+    demandingBonusPct = 8;
+    patienceFactor = 0.98;
+  }
+
+  const safeMetrics: ReputationMetrics = metrics
+    ? {
+        freshServiceCount: Math.max(0, Math.floor(metrics.freshServiceCount || 0)),
+        cleanNightsCount: Math.max(0, Math.floor(metrics.cleanNightsCount || 0)),
+        abandonedQueueCount: Math.max(0, Math.floor(metrics.abandonedQueueCount || 0)),
+        spoilageEventsCount: Math.max(0, Math.floor(metrics.spoilageEventsCount || 0)),
+        theftsSufferedCount: Math.max(0, Math.floor(metrics.theftsSufferedCount || 0)),
+        recentReviews: Array.isArray(metrics.recentReviews) ? metrics.recentReviews.slice(0, 4) : [],
+      }
+    : createDefaultReputationMetrics();
+
+  return {
+    rating,
+    score: rating,
+    tierId,
+    tierNameEs,
+    tierNameEn,
+    tierLabelEs: tierNameEs,
+    tierLabelEn: tierNameEn,
+    nextTierHintEs,
+    nextTierHintEn,
+    tipBonusPct,
+    demandingBonusPct,
+    patienceFactor,
+    metrics: safeMetrics,
+  };
+}
+
 

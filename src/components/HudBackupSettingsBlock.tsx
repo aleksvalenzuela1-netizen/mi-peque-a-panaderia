@@ -33,6 +33,7 @@ import {
   HUD_SCALE_STEP,
   saveService,
 } from '../services/saveService';
+import { platformBridge } from '../services/platformBridge';
 
 export interface HudBackupSettingsBlockProps {
   hudScale: number;
@@ -84,6 +85,7 @@ export const HudBackupSettingsBlock: React.FC<HudBackupSettingsBlockProps> = ({
   }, []);
 
   const isCrazyGames = cloudSyncService.isExternalLoginDisabled();
+  const platformSummary = platformBridge.getPlatformSummary();
   const firebaseSignedIn = !isCrazyGames && cloudStatus.isSignedInCloud;
   const cloudAvailable = saveService.isCloudSyncAvailable();
   const defaultScalePct = Math.round(saveService.getDefaultHudScale() * 100);
@@ -548,6 +550,13 @@ export const HudBackupSettingsBlock: React.FC<HudBackupSettingsBlockProps> = ({
             <span>{statusMessage.text}</span>
           </div>
         )}
+
+        <div className="flex items-center justify-between gap-2 border-t border-[#e5c290]/60 pt-1 text-[9.5px] font-semibold text-[#7a4b2a]">
+          <span>{isEn ? `Platform: ${platformSummary.labelEn}` : `Plataforma: ${platformSummary.labelEs}`}</span>
+          <span className="truncate font-bold text-[#5a2813]">
+            {isEn ? platformSummary.adSourceLabelEn : platformSummary.adSourceLabelEs}
+          </span>
+        </div>
       </div>
     </div>
   );

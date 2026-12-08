@@ -162,6 +162,7 @@ interface GoldenShopModalProps {
   onUpgradeItem: (itemId: MovableObjectId) => void;
   onSelectFloorStyle?: (styleId: FloorStyleId) => void;
   onWatchAd: (adType: AdRewardType) => void;
+  keepEditPanelVisible?: boolean;
 }
 
 function normalizeShopTab(tab?: ShopCategoryTab): PrimaryShopTab {
@@ -212,6 +213,7 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
   onUpgradeItem,
   onSelectFloorStyle,
   onWatchAd,
+  keepEditPanelVisible = false,
 }) => {
   const { lang, text } = useLanguage();
   const t = text.shop;
@@ -943,24 +945,50 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
             </span>
           </button>
 
-          <span className="flex h-7 items-center justify-center gap-1 truncate rounded-lg border border-[#e5c290] bg-[#fff4de] px-1.5 text-[9.5px] font-bold text-[#8a5b3c]">
-            {activeSeconds > 0 ? (
-              <span className="font-mono-tabular truncate text-[#b45309]">
-                {t.active} {formatTimer(activeSeconds)}
-              </span>
-            ) : owned ? (
-              <>
-                <Check className="h-3 w-3 shrink-0 text-[#047857]" />
-                <span className="truncate text-[#047857]">
-                  {lang === 'es' ? 'Instalado' : 'Installed'}
+          {owned && item.category === 'decor' ? (
+            (snapshot.storedMovableObjects ?? []).includes(item.id as MovableObjectId) ? (
+              <button
+                type="button"
+                onClick={() => onPlaceStoredItem(item.id as MovableObjectId)}
+                className="flex h-7 cursor-pointer items-center justify-center gap-1 truncate rounded-lg border border-[#d97706]/50 bg-[#fef3c7] px-1.5 text-[10px] font-extrabold text-[#92400e] hover:bg-[#fde68a]"
+              >
+                <MapPin className="h-3 w-3 shrink-0" />
+                <span className="truncate">
+                  {lang === 'es' ? 'Colocar en 3D' : 'Place in 3D'}
                 </span>
-              </>
+              </button>
             ) : (
-              <span className="truncate">
-                {item.category === 'boost' ? t.duration2m : t.permanent}
-              </span>
-            )}
-          </span>
+              <button
+                type="button"
+                onClick={() => onStartMoveItem(item.id as MovableObjectId)}
+                className="flex h-7 cursor-pointer items-center justify-center gap-1 truncate rounded-lg bg-gradient-to-b from-[#20c5b0] to-[#0d9488] px-1.5 text-[10px] font-extrabold text-white shadow-2xs hover:from-[#26d6bf] hover:to-[#0f766e]"
+              >
+                <Move className="h-3 w-3 shrink-0" />
+                <span className="truncate">
+                  {lang === 'es' ? 'Colocar / Mover' : 'Place / Move'}
+                </span>
+              </button>
+            )
+          ) : (
+            <span className="flex h-7 items-center justify-center gap-1 truncate rounded-lg border border-[#e5c290] bg-[#fff4de] px-1.5 text-[9.5px] font-bold text-[#8a5b3c]">
+              {activeSeconds > 0 ? (
+                <span className="font-mono-tabular truncate text-[#b45309]">
+                  {t.active} {formatTimer(activeSeconds)}
+                </span>
+              ) : owned ? (
+                <>
+                  <Check className="h-3 w-3 shrink-0 text-[#047857]" />
+                  <span className="truncate text-[#047857]">
+                    {lang === 'es' ? 'Instalado' : 'Installed'}
+                  </span>
+                </>
+              ) : (
+                <span className="truncate">
+                  {item.category === 'boost' ? t.duration2m : t.permanent}
+                </span>
+              )}
+            </span>
+          )}
         </div>
       </div>
     );
@@ -968,11 +996,19 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center bg-[#241108]/65 p-2 pt-11 sm:p-3 sm:pt-12"
+      className={`fixed inset-0 z-30 flex justify-center p-2 pt-11 sm:p-3 sm:pt-12 ${
+        keepEditPanelVisible
+          ? 'items-start bg-[#241108]/45'
+          : 'items-center bg-[#241108]/65'
+      }`}
       onClick={onClose}
     >
       <div
-        className="flex max-h-[82dvh] w-full max-w-[95vw] flex-col overflow-hidden rounded-2xl border border-[#c87d2e]/45 bg-[#fffcf5] text-[#361c10] shadow-xl sm:max-w-[810px]"
+        className={`flex w-full max-w-[95vw] flex-col overflow-hidden rounded-2xl border border-[#c87d2e]/45 bg-[#fffcf5] text-[#361c10] shadow-xl sm:max-w-[810px] ${
+          keepEditPanelVisible
+            ? 'max-h-[58dvh] sm:max-h-[62dvh]'
+            : 'max-h-[82dvh]'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Cabecera fija compacta */}

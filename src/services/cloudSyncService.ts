@@ -154,7 +154,7 @@ function sanitizeForFirestore(value: unknown, depth = 0): unknown {
 
 function computeFastFingerprint(data: BakerySaveData): string {
   try {
-    const str = JSON.stringify(data);
+    const str = JSON.stringify({ ...data, lastSavedAt: 0 });
     let h = 0x811c9dc5;
     for (let i = 0; i < str.length; i += 1) {
       h ^= str.charCodeAt(i);
@@ -598,6 +598,12 @@ class CloudSyncController {
 
   public scheduleCloudSave(uid: string, saveData: BakerySaveData, immediate = false): void {
     if (!this.isActiveFirebaseAccount(uid)) return;
+    if (!immediate) {
+      const fp = computeFastFingerprint(saveData);
+      if (this.lastSyncedFingerprintByUid.get(uid) === fp && !this.pendingPayload) {
+        return;
+      }
+    }
     this.pendingPayload = { uid, data: saveData };
 
     if (!isNavigatorOnline()) {

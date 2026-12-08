@@ -387,6 +387,7 @@ class RewardedAdService {
    */
   public preloadRewardedAd(rewardType: AdRewardType): void {
     if (!canUseNativeCommunityAdMob()) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
     const adUnitId = AD_PLACEMENTS[rewardType]?.adUnitId || REWARDED_AD_UNIT_ID;
     void this.initialize().then(async () => {
@@ -411,6 +412,7 @@ class RewardedAdService {
    */
   public preloadInterstitialAd(): void {
     if (!canUseNativeCommunityAdMob() || !INTERSTITIAL_AD_UNIT_ID) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     const adUnitId = INTERSTITIAL_AD_UNIT_ID;
     void this.initialize().then(async () => {
       try {
@@ -449,6 +451,10 @@ class RewardedAdService {
     }
     if (now - this.getLastRewardedFinishedAt() < skipIfRecentRewardedMs) {
       return { shown: false, source: 'none', reason: 'recent_rewarded_ad' };
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return { shown: false, source: 'none', reason: 'offline' };
     }
 
     // 1) Android nativo (Google Play / Capacitor AdMob)
@@ -613,6 +619,14 @@ class RewardedAdService {
     this.activeSession = session;
 
     if (canUseNativeCommunityAdMob()) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        session.settled = true;
+        this.activeSession = null;
+        this.isNativeAdActive = false;
+        this.emitState();
+        options?.onFailed?.('offline');
+        return true;
+      }
       this.isNativeAdActive = true;
       this.webAdRequest = null;
       AdManager.beginAdPresentation();

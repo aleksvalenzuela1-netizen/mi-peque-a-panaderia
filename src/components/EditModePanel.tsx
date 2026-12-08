@@ -34,6 +34,7 @@ import {
   getMovableItemStatPoints,
   getMovableItemUpgradeCost,
   getMovableItemUpgradeStatInfo,
+  getMovableRelocationCost,
   LAYOUT_PRESET_SLOTS,
   LayoutPresetSlotId,
   MAX_MOVABLE_ITEM_LEVEL,
@@ -75,6 +76,7 @@ interface EditModePanelProps {
   onApplyPreset: (slotId: LayoutPresetSlotId) => void;
   onSavePreset: (slotId: LayoutPresetSlotId) => void;
   onOpenShop: () => void;
+  shopOpen?: boolean;
 }
 
 function clampPanelPos(
@@ -119,6 +121,7 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
   onApplyPreset,
   onSavePreset,
   onOpenShop,
+  shopOpen = false,
 }) => {
   const { lang, text } = useLanguage();
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -222,6 +225,20 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
   const canAffordStore = snapshot.money >= STORE_ITEM_FEE_USD;
   const bonusTotalPts = draftId ? getMovableItemStatPoints(draftId, itemLv) : 0;
 
+  const baseRelocationCost = draftId ? getMovableRelocationCost(draftId) : 0;
+  const hasTransformChanged = Boolean(
+    placementDraft &&
+      (placementDraft.gx !== (placementDraft.origGx ?? placementDraft.gx) ||
+        placementDraft.gz !== (placementDraft.origGz ?? placementDraft.gz) ||
+        placementDraft.rotSteps !== (placementDraft.origRotSteps ?? placementDraft.rotSteps)),
+  );
+  const relocationFee =
+    placementDraft && !placementDraft.isNewPlacement && hasTransformChanged
+      ? baseRelocationCost
+      : 0;
+  const canAffordRelocation = snapshot.money >= relocationFee;
+  const canConfirmPlacement = !isPlacementInvalid && canAffordRelocation;
+
   const viewLabel =
     placementView === 'top'
       ? text.placement.viewTopLabel
@@ -238,14 +255,14 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
       }
     : {
         left: '50%',
-        bottom: `${Math.round((placementDraft ? 36 : 76) * hudScale)}px`,
+        bottom: `${Math.round(36 * hudScale)}px`,
         transform:
           hudScale !== 1 ? `translateX(-50%) scale(${hudScale})` : 'translateX(-50%)',
         transformOrigin: 'bottom center',
       };
 
   const borderTone = draftId
-    ? isPlacementInvalid
+    ? isPlacementInvalid || !canAffordRelocation
       ? 'border-[#ef4444] bg-[#4e1814]/96 text-[#fff9ef]'
       : 'border-[#f4ba54] bg-[#4e210e]/96 text-[#fff9ef]'
     : 'border-[#2dd4bf] bg-[#134e4a]/96 text-[#f0fdfa]';
@@ -254,7 +271,7 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
     <div
       ref={panelRef}
       style={containerStyle}
-      className={`pointer-events-auto fixed z-20 select-none rounded-xl border-2 shadow-2xl ${borderTone} ${
+      className={`pointer-events-auto fixed z-40 select-none rounded-xl border-2 shadow-2xl ${borderTone} ${
         minimized
           ? 'w-auto max-w-[calc(100vw-16px)]'
           : 'w-[min(760px,calc(100vw-16px))]'
@@ -347,8 +364,20 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
           <button
             type="button"
             onClick={onOpenShop}
-            className="flex min-h-[32px] cursor-pointer items-center gap-1 rounded-lg border border-[#fbbf24]/60 bg-[#92400e] px-2.5 py-1 text-[10.5px] font-extrabold text-[#fef3c7] transition-all hover:bg-[#b45309] active:scale-[0.97] sm:min-h-[28px] sm:px-2"
-            title={lang === 'es' ? 'Abrir tienda sin salir de edición' : 'Open shop while staying in edit mode'}
+            className={`flex min-h-[32px] cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[10.5px] font-extrabold transition-all active:scale-[0.97] sm:min-h-[28px] sm:px-2 ${
+              shopOpen
+                ? 'border-[#fde047] bg-[#d97706] text-white shadow-xs'
+                : 'border-[#fbbf24]/60 bg-[#92400e] text-[#fef3c7] hover:bg-[#b45309]'
+            }`}
+            title={
+              shopOpen
+                ? lang === 'es'
+                  ? 'Cerrar tienda'
+                  : 'Close shop'
+                : lang === 'es'
+                  ? 'Abrir tienda sin salir de edición'
+                  : 'Open shop while staying in edit mode'
+            }
           >
             <ShoppingBag className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
             <span className="hidden sm:inline">
@@ -409,6 +438,33 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                           ? `${statInfo.perLevelEs}/nv (${cityLabel})`
                           : `${statInfo.perLevelEn}/lv (${cityLabel})`}
                       </span>
+                      {placementDraft?.isNewPlacement ? (
+                        <span className="font-mono-tabular rounded-md border border-[#16be7e]/50 bg-[#064e3b] px-1.5 py-0.5 text-[10px] font-extrabold text-[#6ee7b7]">
+                          {lang === 'es' ? 'Colocación inicial gratis' : 'First placement free'}
+                        </span>
+                      ) : (
+                        <span
+                          className={`font-mono-tabular rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${
+                            !hasTransformChanged
+                              ? 'border-[#fde047]/40 bg-black/25 text-[#fde68a]'
+                              : canAffordRelocation
+                                ? 'border-[#fbbf24]/65 bg-[#78350f] text-[#fef08a]'
+                                : 'border-[#ef4444]/70 bg-[#7f1d1d] text-[#fecaca]'
+                          }`}
+                        >
+                          {!hasTransformChanged
+                            ? lang === 'es'
+                              ? `Mover cuesta $${baseRelocationCost} · Sin cambios ($0)`
+                              : `Relocate $${baseRelocationCost} · Unchanged ($0)`
+                            : canAffordRelocation
+                              ? lang === 'es'
+                                ? `Reubicación: $${relocationFee}`
+                                : `Relocate fee: $${relocationFee}`
+                              : lang === 'es'
+                                ? `Saldo insuficiente · $${relocationFee}`
+                                : `Low funds · $${relocationFee}`}
+                        </span>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-[#f6d9b3]">
                       {isPlacementInvalid ? (
@@ -420,6 +476,12 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                                 ? 'Zona inválida o solo interior'
                                 : 'Invalid zone or indoor-only item'
                               : text.placement.invalidSpaceWarning}
+                        </span>
+                      ) : !canAffordRelocation ? (
+                        <span className="font-bold text-[#fca5a5]">
+                          {lang === 'es'
+                            ? `Necesitas $${relocationFee} en caja para confirmar`
+                            : `Need $${relocationFee} cash to confirm move`}
                         </span>
                       ) : (
                         <span className="font-semibold text-[#a7f3d0]">
@@ -526,15 +588,30 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                     <button
                       type="button"
                       onClick={onConfirmPlacement}
-                      disabled={isPlacementInvalid}
+                      disabled={!canConfirmPlacement}
+                      title={
+                        !canAffordRelocation
+                          ? lang === 'es'
+                            ? `Fondos insuficientes: necesitas $${relocationFee}`
+                            : `Insufficient funds: need $${relocationFee}`
+                          : relocationFee > 0
+                            ? lang === 'es'
+                              ? `Confirmar reubicación por $${relocationFee}`
+                              : `Confirm relocation for $${relocationFee}`
+                            : undefined
+                      }
                       className={`flex min-h-[36px] items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-extrabold shadow-xs transition-all sm:min-h-[30px] sm:px-2.5 ${
-                        isPlacementInvalid
+                        !canConfirmPlacement
                           ? 'cursor-not-allowed border border-[#ef4444]/60 bg-[#7f1d1d]/80 text-[#fecaca]'
                           : 'cursor-pointer bg-gradient-to-b from-[#16be7e] to-[#047857] text-white hover:from-[#1ad18c] hover:to-[#058c65] active:scale-[0.97]'
                       }`}
                     >
                       <Check className="h-3.5 w-3.5" />
-                      <span>{text.placement.confirmBtn}</span>
+                      <span className="font-mono-tabular">
+                        {relocationFee > 0
+                          ? `${text.placement.confirmBtn} · $${relocationFee}`
+                          : text.placement.confirmBtn}
+                      </span>
                     </button>
 
                     <button

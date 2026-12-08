@@ -44,6 +44,7 @@ import {
   getPatioGridBounds,
   getSidewalkGridBounds,
   getTableSurfaceHeight,
+  getOvenBatchStage,
   getWallColorConfig,
   GraphicsSettings,
   isDoorReservedCell,
@@ -70,7 +71,11 @@ import {
   disposeDeliveryRiderRig,
   syncObjectVisualEvolution,
 } from './bakeryModels';
-import { createFloatingBadgeTexture, createFloorStyleTexture } from './proceduralTextures';
+import {
+  createFloatingBadgeTexture,
+  createFloorStyleTexture,
+  prewarmSharedWorldTextures,
+} from './proceduralTextures';
 import { soundEngine } from '../audio/soundEngine';
 import { FirstPersonPerspective } from '../components/FirstPersonOverlay';
 
@@ -96,6 +101,10 @@ export interface PlacementDraft {
   gx: number;
   gz: number;
   rotSteps: number;
+  origGx?: number;
+  origGz?: number;
+  origRotSteps?: number;
+  isNewPlacement?: boolean;
   parentTableId?: MovableObjectId | null;
   surfaceY?: number;
 }
@@ -113,16 +122,18 @@ interface BakeryViewportProps {
   placementDraft: PlacementDraft | null;
   placementView?: PlacementCameraView;
   hasModalOpen?: boolean;
+  guidedTarget?: 'oven' | 'display' | 'counter' | 'clean' | null;
   onSyncHud: () => void;
   onSelectStation: (station: StationId) => void;
   onSelectPlacedItem: (itemId: MovableObjectId, anchor?: { x: number; y: number }) => void;
   onSelectEmployee?: (employeeId: PrincipalBakerId, anchor?: { x: number; y: number }) => void;
   onServeCounterCustomer?: (customerId?: string) => void;
   onServeTableCustomer?: (customerId?: string) => void;
-  onCleanBakery?: () => void;
+  onCleanBakery?: (targetTableId?: MovableObjectId) => void;
   onSelectPromoter?: () => void;
   onCatchThief?: () => void;
   onClaimPerfectBake?: () => void;
+  onPullOvenBatch?: (ovenIndex?: number) => void;
   onUnlockFloorZone?: (zoneId: BakeryFloorZoneId) => void;
   onCollectCashPile?: (pileId: string) => void;
   onSelectMovableObject: (id: MovableObjectId) => void;
@@ -237,12 +248,18 @@ function disposeObject3DTree(root: THREE.Object3D): void {
   const textures = new Set<THREE.Texture>();
 
   const collectMaterial = (mat: THREE.Material) => {
-    if (materials.has(mat)) return;
+    if (mat.userData?.sharedResource || materials.has(mat)) return;
     materials.add(mat);
     const record = mat as unknown as Record<string, unknown>;
     for (const key in record) {
       const val = record[key];
-      if (val && typeof val === 'object' && 'isTexture' in val && (val as THREE.Texture).isTexture) {
+      if (
+        val &&
+        typeof val === 'object' &&
+        'isTexture' in val &&
+        (val as THREE.Texture).isTexture &&
+        !(val as THREE.Texture).userData?.sharedResource
+      ) {
         textures.add(val as THREE.Texture);
       }
     }
@@ -253,7 +270,11 @@ function disposeObject3DTree(root: THREE.Object3D): void {
       geometry?: THREE.BufferGeometry;
       material?: THREE.Material | THREE.Material[];
     };
-    if (meshLike.geometry && typeof meshLike.geometry.dispose === 'function') {
+    if (
+      meshLike.geometry &&
+      typeof meshLike.geometry.dispose === 'function' &&
+      !meshLike.geometry.userData?.sharedResource
+    ) {
       geometries.add(meshLike.geometry);
     }
     if (Array.isArray(meshLike.material)) {
@@ -497,6 +518,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   placementDraft,
   placementView = 'top',
   hasModalOpen = false,
+  guidedTarget = null,
   onSyncHud,
   onSelectStation,
   onSelectPlacedItem,
@@ -507,6 +529,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   onSelectPromoter,
   onCatchThief,
   onClaimPerfectBake,
+  onPullOvenBatch,
   onUnlockFloorZone,
   onCollectCashPile,
   onSelectMovableObject,
@@ -528,6 +551,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   const placementDraftRef = useRef<PlacementDraft | null>(placementDraft);
   const placementViewRef = useRef<PlacementCameraView>(placementView);
   const hasModalOpenRef = useRef<boolean>(hasModalOpen);
+  const guidedTargetRef = useRef<'oven' | 'display' | 'counter' | 'clean' | null>(guidedTarget);
   const onSyncHudRef = useRef(onSyncHud);
   const onSelectStationRef = useRef(onSelectStation);
   const onSelectPlacedItemRef = useRef(onSelectPlacedItem);
@@ -538,6 +562,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   const onSelectPromoterRef = useRef(onSelectPromoter);
   const onCatchThiefRef = useRef(onCatchThief);
   const onClaimPerfectBakeRef = useRef(onClaimPerfectBake);
+  const onPullOvenBatchRef = useRef(onPullOvenBatch);
   const onUnlockFloorZoneRef = useRef(onUnlockFloorZone);
   const onCollectCashPileRef = useRef(onCollectCashPile);
   const onSelectMovableObjectRef = useRef(onSelectMovableObject);
@@ -565,6 +590,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   placementDraftRef.current = placementDraft;
   placementViewRef.current = placementView;
   hasModalOpenRef.current = hasModalOpen;
+  guidedTargetRef.current = guidedTarget;
   onSyncHudRef.current = onSyncHud;
   onSelectStationRef.current = onSelectStation;
   onSelectPlacedItemRef.current = onSelectPlacedItem;
@@ -575,6 +601,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   onSelectPromoterRef.current = onSelectPromoter;
   onCatchThiefRef.current = onCatchThief;
   onClaimPerfectBakeRef.current = onClaimPerfectBake;
+  onPullOvenBatchRef.current = onPullOvenBatch;
   onUnlockFloorZoneRef.current = onUnlockFloorZone;
   onCollectCashPileRef.current = onCollectCashPile;
   onSelectMovableObjectRef.current = onSelectMovableObject;
@@ -742,6 +769,71 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         countryCode ?? simRef.current.currentCountryCode,
         expLevel,
       );
+    };
+
+    let fpObstaclesCacheKey = '';
+    let fpObstacleBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
+
+    const getFpObstacleBoxes = () => {
+      const sim = simRef.current;
+      const key = `${sim.currentCountryCode}:${sim.placementVersion}:${sim.expansionLevel}`;
+      if (fpObstaclesCacheKey !== key) {
+        fpObstaclesCacheKey = key;
+        const navBoxes = sim.getNavigationObstacleBoxes();
+        const nextBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
+        for (let i = 0; i < navBoxes.length; i++) {
+          const nb = navBoxes[i];
+          nextBoxes.push({
+            minX: nb.minX + 0.06,
+            maxX: nb.maxX - 0.06,
+            minZ: nb.minZ + 0.06,
+            maxZ: nb.maxZ - 0.06,
+          });
+        }
+        fpObstacleBoxes = nextBoxes;
+      }
+      return fpObstacleBoxes;
+    };
+
+    const resolveFpCollisions = (
+      nextX: number,
+      nextZ: number,
+      prevX: number,
+      prevZ: number,
+      bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
+    ): { x: number; z: number } => {
+      const boxes = getFpObstacleBoxes();
+      const playerRad = 0.2;
+      let rx = THREE.MathUtils.clamp(nextX, bounds.minX, bounds.maxX);
+      let rz = THREE.MathUtils.clamp(prevZ, bounds.minZ, bounds.maxZ);
+
+      for (let i = 0; i < boxes.length; i++) {
+        const b = boxes[i];
+        const minX = b.minX - playerRad;
+        const maxX = b.maxX + playerRad;
+        const minZ = b.minZ - playerRad;
+        const maxZ = b.maxZ + playerRad;
+        if (rx > minX && rx < maxX && rz > minZ && rz < maxZ) {
+          rx = Math.abs(rx - minX) < Math.abs(maxX - rx) ? minX : maxX;
+        }
+      }
+
+      rz = THREE.MathUtils.clamp(nextZ, bounds.minZ, bounds.maxZ);
+      for (let i = 0; i < boxes.length; i++) {
+        const b = boxes[i];
+        const minX = b.minX - playerRad;
+        const maxX = b.maxX + playerRad;
+        const minZ = b.minZ - playerRad;
+        const maxZ = b.maxZ + playerRad;
+        if (rx > minX && rx < maxX && rz > minZ && rz < maxZ) {
+          rz = Math.abs(rz - minZ) < Math.abs(maxZ - rz) ? minZ : maxZ;
+        }
+      }
+
+      return {
+        x: THREE.MathUtils.clamp(rx, bounds.minX, bounds.maxX),
+        z: THREE.MathUtils.clamp(rz, bounds.minZ, bounds.maxZ),
+      };
     };
 
     const findSafeInteriorFpSpawn = () => {
@@ -1003,8 +1095,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     ovenGlowLight.position.set(-2.0, 1.65, -2.2);
     scene.add(ovenGlowLight);
 
-    // 6. Construir mundo 3D de la panadería
+    // 6. Precalentar caché de texturas estáticas y construir mundo 3D de la panadería
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    prewarmSharedWorldTextures(maxAniso);
     const world = buildBakeryWorld(scene, maxAniso, isSoftwareGl);
 
     if (!isSoftwareGl) {
@@ -1017,6 +1110,40 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     const _draftFootprintKeys = new Set<string>();
     const _ovenBusyFlags = [false, false, false, false];
     const displayProductIds = Object.keys(world.displayBreadMeshes) as CoreProductId[];
+    const clonedDisplayMeshes = new Map<string, Record<CoreProductId, THREE.Object3D[]>>();
+
+    // Marcador 3D sutil para los primeros 60 segundos guiados (flecha dorada + aro en el suelo)
+    const guidedMarkerGroup = new THREE.Group();
+    const guidedArrowMat = new THREE.MeshStandardMaterial({
+      color: 0x14b8a6,
+      emissive: 0x0d9488,
+      emissiveIntensity: 0.72,
+      roughness: 0.28,
+    });
+    const guidedRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.8,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const guidedConeGeo = new THREE.ConeGeometry(0.22, 0.34, 12);
+    const guidedStemGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.24, 10);
+    const guidedRingGeo = new THREE.RingGeometry(0.55, 0.72, 24);
+    const guidedCone = new THREE.Mesh(guidedConeGeo, guidedArrowMat);
+    guidedCone.rotation.x = Math.PI;
+    guidedCone.position.y = 0.17;
+    const guidedStem = new THREE.Mesh(guidedStemGeo, guidedArrowMat);
+    guidedStem.position.y = 0.42;
+    const guidedArrowPivot = new THREE.Group();
+    guidedArrowPivot.position.y = 2.35;
+    guidedArrowPivot.add(guidedCone, guidedStem);
+    const guidedRing = new THREE.Mesh(guidedRingGeo, guidedRingMat);
+    guidedRing.rotation.x = -Math.PI / 2;
+    guidedRing.position.y = 0.115;
+    guidedMarkerGroup.add(guidedArrowPivot, guidedRing);
+    guidedMarkerGroup.visible = false;
+    scene.add(guidedMarkerGroup);
     const deliveryPool: DeliveryRiderRig[] = [
       createDeliveryRiderRig(0xf97316),
       createDeliveryRiderRig(0x0ea5e9),
@@ -1062,6 +1189,36 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       const tex = createFloatingBadgeTexture(text, bg, fg);
       floatingBadgeTexCache.set(key, tex);
       return tex;
+    };
+    const disposeFloatingBadgeTexCache = (keepMax = 0) => {
+      if (keepMax <= 0) {
+        for (let i = 0; i < floatingSpritePool.length; i++) {
+          floatingSpritePool[i].active = false;
+          floatingSpritePool[i].sprite.visible = false;
+          floatingSpritePool[i].mat.opacity = 0;
+          floatingSpritePool[i].mat.map = null;
+        }
+        floatingBadgeTexCache.forEach((tex) => tex.dispose());
+        floatingBadgeTexCache.clear();
+        return;
+      }
+      while (floatingBadgeTexCache.size > keepMax) {
+        const oldestKey = floatingBadgeTexCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        const oldTex = floatingBadgeTexCache.get(oldestKey);
+        floatingBadgeTexCache.delete(oldestKey);
+        if (oldTex) {
+          for (let i = 0; i < floatingSpritePool.length; i++) {
+            if (floatingSpritePool[i].mat.map === oldTex) {
+              floatingSpritePool[i].active = false;
+              floatingSpritePool[i].sprite.visible = false;
+              floatingSpritePool[i].mat.opacity = 0;
+              floatingSpritePool[i].mat.map = null;
+            }
+          }
+          oldTex.dispose();
+        }
+      }
     };
     const floatingSpritePool: FloatingSprite[] = [];
     for (let i = 0; i < FLOATING_POOL_SIZE; i++) {
@@ -1489,6 +1646,49 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     }
     let flyingBillCursor = 0;
 
+    // Pool reutilizable de desorden 3D sobre mesas sucias (sin allocs por frame)
+    const messClothGeo = new THREE.BoxGeometry(0.42, 0.014, 0.34);
+    const messCupGeo = new THREE.CylinderGeometry(0.052, 0.042, 0.11, 7);
+    const messCrumbGeo = new THREE.DodecahedronGeometry(0.032, 0);
+    const messClothMat = new THREE.MeshStandardMaterial({
+      color: 0xd6b48a,
+      roughness: 0.9,
+      metalness: 0.02,
+    });
+    const messCupMat = new THREE.MeshStandardMaterial({
+      color: 0xfff7ed,
+      roughness: 0.5,
+      metalness: 0.05,
+    });
+    const messCrumbMat = new THREE.MeshStandardMaterial({
+      color: 0x92400e,
+      roughness: 0.88,
+      metalness: 0.02,
+    });
+    const TABLE_MESS_POOL_SIZE = 10;
+    const tableMessPool: Array<{ group: THREE.Group; tableId: MovableObjectId | null }> = [];
+    for (let mi = 0; mi < TABLE_MESS_POOL_SIZE; mi++) {
+      const group = new THREE.Group();
+      group.visible = false;
+      const cloth = new THREE.Mesh(messClothGeo, messClothMat);
+      cloth.position.set(0.05, 0.01, -0.02);
+      cloth.rotation.y = 0.25 + mi * 0.4;
+      group.add(cloth);
+      const cup = new THREE.Mesh(messCupGeo, messCupMat);
+      cup.position.set(-0.11, 0.055, 0.08);
+      cup.rotation.z = 1.25;
+      cup.rotation.y = mi * 0.8;
+      group.add(cup);
+      const crumbA = new THREE.Mesh(messCrumbGeo, messCrumbMat);
+      crumbA.position.set(0.12, 0.028, 0.07);
+      group.add(crumbA);
+      const crumbB = new THREE.Mesh(messCrumbGeo, messCrumbMat);
+      crumbB.position.set(-0.04, 0.026, -0.1);
+      group.add(crumbB);
+      scene.add(group);
+      tableMessPool.push({ group, tableId: null });
+    }
+
     function launchFlyingBills(
       sx: number,
       sy: number,
@@ -1521,6 +1721,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     // Temporizadores ligeros de rebote de impacto (vitrinas, caja, empleados y zonas desbloqueadas)
     let displayBounceTimer = 0;
     let coldCaseBounceTimer = 0;
+    let coffeeBarBounceTimer = 0;
     let counterBounceTimer = 0;
     let bakerBounceTimer = 0;
     let cashierBounceTimer = 0;
@@ -1543,6 +1744,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       canela: 0,
     };
     let prevColdPastryVisibleCount = 0;
+    let prevCoffeeDrinkVisibleCount = 0;
+    let prevCounterPastryVisibleCount = 0;
     const floorZoneUnlockBounce: Partial<Record<BakeryFloorZoneId, number>> = {};
     const prevUnlockedFloorZones = new Set<BakeryFloorZoneId>();
 
@@ -1671,6 +1874,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     let activeWeather: WeatherKind = 'clear';
     let lastImmediateCountry = '';
     let lastCityTransitionNonce = -1;
+    let lastDayNumberSeen = 0;
     let activeWeatherCount = WEATHER_COUNT;
 
     // Destello 3D dorado para QTE opcional "Horneo Perfecto" sobre el horno listo
@@ -1735,7 +1939,11 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       }
       displayBounceTimer = 0;
       coldCaseBounceTimer = 0;
+      coffeeBarBounceTimer = 0;
       counterBounceTimer = 0;
+      prevColdPastryVisibleCount = 0;
+      prevCoffeeDrinkVisibleCount = 0;
+      prevCounterPastryVisibleCount = 0;
       bakerBounceTimer = 0;
       cashierBounceTimer = 0;
       serverBounceTimer = 0;
@@ -1767,11 +1975,26 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       resetFpKeys();
     };
 
+    const navHardware = typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { deviceMemory?: number })
+      : undefined;
+    const isMidRangeHardware =
+      (typeof navHardware?.hardwareConcurrency === 'number' && navHardware.hardwareConcurrency <= 4) ||
+      (typeof navHardware?.deviceMemory === 'number' && navHardware.deviceMemory <= 4) ||
+      platformBridge.isMobileTouchDevice();
+
     // Aplicador en tiempo real de los ajustes de rendimiento (portada y partida sincronizadas)
     const applyGraphicsSettings = (settings: GraphicsSettings) => {
       maxFloatingSprites = settings.quality === 'low' ? 6 : 14;
-      const baseDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
-      const scaledDpr = Math.max(0.45, baseDpr * settings.resolutionScale);
+      const maxDprCap = isSoftwareGl
+        ? 1
+        : settings.quality === 'low'
+          ? 1.25
+          : settings.quality === 'medium' || isMidRangeHardware
+            ? 1.5
+            : 2;
+      const baseDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDprCap);
+      const scaledDpr = Math.max(0.5, Math.min(maxDprCap, baseDpr * settings.resolutionScale));
       renderer.setPixelRatio(scaledDpr);
       renderer.setSize(
         Math.max(1, container.clientWidth),
@@ -1780,7 +2003,13 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
 
       const wantShadows = !isSoftwareGl && settings.shadowsEnabled;
       const targetShadowSize =
-        settings.quality === 'low' ? 512 : settings.quality === 'medium' ? 1024 : 2048;
+        settings.quality === 'low'
+          ? 512
+          : settings.quality === 'medium'
+            ? 1024
+            : isMidRangeHardware
+              ? 1536
+              : 2048;
       const targetShadowRadius =
         settings.quality === 'low' ? 1 : settings.quality === 'medium' ? 2 : 2.8;
 
@@ -2269,16 +2498,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         const rot = latestDraft && latestDraft.itemId === finished.itemId
           ? latestDraft.rotSteps
           : finished.rotSteps;
-        const valid =
-          simRef.current.validatePlacementCell(
-            finished.curGx,
-            finished.curGz,
-            finished.itemId,
-            rot,
-          ) === 'ok';
-        if (valid) {
-          onPlacementDragCommitRef.current(finished.itemId, finished.curGx, finished.curGz, rot);
-        }
+        onPlacementDragCommitRef.current(finished.itemId, finished.curGx, finished.curGz, rot);
       }
       return true;
     };
@@ -2417,6 +2637,17 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
               onUnlockFloorZoneRef.current?.(zId);
               return;
             }
+          }
+        }
+        const fpVisibleTableMess = tableMessPool
+          .filter((slot) => slot.group.visible && slot.tableId !== null)
+          .map((slot) => slot.group);
+        if (fpVisibleTableMess.length > 0) {
+          const tableMessHits = raycaster.intersectObjects(fpVisibleTableMess, true);
+          if (tableMessHits.length > 0) {
+            const tid = findUserDataUp<MovableObjectId>(tableMessHits[0].object, 'dirtyTableId');
+            onCleanBakeryRef.current?.(tid ?? undefined);
+            return;
           }
         }
         const fpVisibleGrime = world.floorGrimeSpots.filter((s) => s.visible);
@@ -2630,6 +2861,14 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             onSelectStationRef.current('display');
             return;
           }
+          if (action === 'oven_pull') {
+            const oi =
+              typeof hitCue.userData?.ovenIndex === 'number'
+                ? hitCue.userData.ovenIndex
+                : undefined;
+            onPullOvenBatchRef.current?.(oi);
+            return;
+          }
           if (action === 'oven_ready') {
             onSelectStationRef.current('oven');
             return;
@@ -2666,7 +2905,18 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         }
       }
 
-      // 1aa) Comprobar si el jugador tocó una mancha de suciedad/migas para limpiar manualmente
+      // 1aa) Comprobar si el jugador tocó una mesa sucia o mancha del piso para limpiar manualmente
+      const visibleTableMess = tableMessPool
+        .filter((slot) => slot.group.visible && slot.tableId !== null)
+        .map((slot) => slot.group);
+      if (visibleTableMess.length > 0) {
+        const tableMessHits = raycaster.intersectObjects(visibleTableMess, true);
+        if (tableMessHits.length > 0) {
+          const tid = findUserDataUp<MovableObjectId>(tableMessHits[0].object, 'dirtyTableId');
+          onCleanBakeryRef.current?.(tid ?? undefined);
+          return;
+        }
+      }
       const visibleGrime = world.floorGrimeSpots.filter((s) => s.visible);
       if (visibleGrime.length > 0) {
         const grimeHits = raycaster.intersectObjects(visibleGrime, true);
@@ -2741,13 +2991,18 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             // Si toca un horno mientras brilla el QTE de Horneo Perfecto, reclama el bono al instante
             const baseMovId = getBaseMovableId(movableId);
             if (
-              simRef.current.perfectBakeOpportunity &&
-              (baseMovId === 'machArtisanOven' ||
-                baseMovId === 'station_oven_0' ||
-                baseMovId === 'station_oven_1')
+              baseMovId === 'machArtisanOven' ||
+              baseMovId === 'station_oven_0' ||
+              baseMovId === 'station_oven_1'
             ) {
-              onClaimPerfectBakeRef.current?.();
-              return;
+              if (simRef.current.perfectBakeOpportunity) {
+                onClaimPerfectBakeRef.current?.();
+                return;
+              }
+              if (simRef.current.activeBatches.some((b) => b.elapsed >= b.duration)) {
+                onPullOvenBatchRef.current?.();
+                return;
+              }
             }
             // Si toca la caja registradora habiendo clientes esperando cobro manual, cobra al instante
             if (
@@ -2775,6 +3030,13 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       if (hits.length > 0) {
         const station = findUserDataUp<StationId>(hits[0].object, 'station');
         if (station) {
+          if (
+            station === 'oven' &&
+            simRef.current.activeBatches.some((b) => b.elapsed >= b.duration)
+          ) {
+            onPullOvenBatchRef.current?.();
+            return;
+          }
           if (
             station === 'register' &&
             waitingPaying.length > 0 &&
@@ -3272,8 +3534,12 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         }
 
         if (didCitySwitch) {
-          // Limpiar escena anterior (partículas, efectos, drags, NPCs fantasmas, pilas, ladrón)
+          // Limpiar escena anterior (partículas, efectos, drags, NPCs fantasmas, pilas, ladrón y texturas cacheadas)
           clearTransientEffects();
+          disposeFloatingBadgeTexCache(0);
+          cachedGridValidity.clear();
+          cachedGridValidityKey = '';
+          fpObstaclesCacheKey = '';
           cancelActiveDrag();
           hoveredCell.active = false;
           selectionRing.visible = false;
@@ -3283,6 +3549,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             delete lastRenderedObjectLevels[k];
           }
           lastLevelCityCode = sim.currentCountryCode;
+          lastDayNumberSeen = sim.dayNumber;
 
           const liveCustomerIds = new Set(sim.customers.map((c) => c.id));
           customerRigs.forEach((rig, id) => {
@@ -3366,6 +3633,19 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           fpTargetPitch = -0.05;
           fpCamera.position.copy(fpPos);
           fpCamera.rotation.set(fpPitch, fpYaw, 0, 'YXZ');
+        }
+      }
+
+      if (lastDayNumberSeen !== sim.dayNumber) {
+        const hadPrevDay = lastDayNumberSeen > 0;
+        lastDayNumberSeen = sim.dayNumber;
+        if (hadPrevDay && !didCitySwitch) {
+          disposeFloatingBadgeTexCache(12);
+          for (const k of Object.keys(objectUpgradeBounceTimers)) {
+            if ((objectUpgradeBounceTimers[k] ?? 0) <= 0) {
+              delete objectUpgradeBounceTimers[k];
+            }
+          }
         }
       }
 
@@ -3727,11 +4007,18 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         fpVelX = THREE.MathUtils.damp(fpVelX, desiredVelX, 11, rawDt);
         fpVelZ = THREE.MathUtils.damp(fpVelZ, desiredVelZ, 11, rawDt);
 
-        // Aplicar límites físicos estrictos del interior de la panadería (bloqueo invisible en puertas y paredes)
+        // Aplicar límites físicos del interior y colisiones dinámicas con estaciones/muebles (sin colisión con NPCs)
         const prevX = fpPos.x;
         const prevZ = fpPos.z;
-        fpPos.x = THREE.MathUtils.clamp(fpPos.x + fpVelX * rawDt, fpBounds.minX, fpBounds.maxX);
-        fpPos.z = THREE.MathUtils.clamp(fpPos.z + fpVelZ * rawDt, fpBounds.minZ, fpBounds.maxZ);
+        const resolved = resolveFpCollisions(
+          fpPos.x + fpVelX * rawDt,
+          fpPos.z + fpVelZ * rawDt,
+          prevX,
+          prevZ,
+          fpBounds,
+        );
+        fpPos.x = resolved.x;
+        fpPos.z = resolved.z;
 
         const actualStep = Math.hypot(fpPos.x - prevX, fpPos.z - prevZ);
         if (actualStep > 0.0015) {
@@ -4061,6 +4348,27 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         world.floorGrimeSpots[gIdx].visible = gIdx < visibleGrimeCount;
       }
 
+      const dirtyTableIds = sim.getDirtyTableIds();
+      for (let mi = 0; mi < tableMessPool.length; mi++) {
+        const slot = tableMessPool[mi];
+        const tid = dirtyTableIds[mi];
+        if (tid) {
+          const tf = sim.getMovablePlacement(tid);
+          const center = getObjectWorldCenter(tid, tf);
+          const surfY = getTableSurfaceHeight(tid);
+          slot.tableId = tid;
+          slot.group.userData.dirtyTableId = tid;
+          slot.group.traverse((child) => {
+            child.userData.dirtyTableId = tid;
+          });
+          slot.group.position.set(center.x, surfY + 0.008, center.z);
+          slot.group.visible = true;
+        } else {
+          slot.tableId = null;
+          slot.group.visible = false;
+        }
+      }
+
       if (isCustomSkin) {
         const pal = skinCfg.palette;
         if (lastAppliedSkinId !== skinKey) {
@@ -4259,17 +4567,36 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         posAttr.needsUpdate = true;
       }
 
-      // A) Hornos y brasas (soporta de 1 a 4 Hornos Artesanales unificados) + destello QTE dorado
+      // A) Hornos y brasas (soporta de 1 a 4 Hornos Artesanales unificados) + Punto Dorado / riesgo de pasarse
       const anyOvenBusy = sim.activeBatches.length > 0;
-      const pulse = 0.8 + Math.sin(now * 0.008) * 0.25;
+      const anyOverbaking = sim.activeBatches.some(
+        (b) => b.elapsed >= b.duration && getOvenBatchStage(b) === 'overbaking',
+      );
+      const anyGoldenReady = sim.activeBatches.some(
+        (b) => b.elapsed >= b.duration && getOvenBatchStage(b) === 'golden',
+      );
+      const pulse = anyOverbaking
+        ? 0.9 + Math.abs(Math.sin(now * 0.016)) * 0.75
+        : anyGoldenReady
+          ? 1.0 + Math.sin(now * 0.01) * 0.35
+          : 0.8 + Math.sin(now * 0.008) * 0.25;
       const emberBoost = 1 + nightMix * 0.35;
+      const emberHex = anyOverbaking ? 0xef4444 : anyGoldenReady ? 0xfbbf24 : 0xff6b2c;
       if (world.ovenEmbers[0]) {
-        world.ovenEmbers[0].emissiveIntensity = (anyOvenBusy ? 1.75 * pulse : 0.28) * emberBoost;
+        world.ovenEmbers[0].emissive.setHex(emberHex);
+        world.ovenEmbers[0].emissiveIntensity = (anyOvenBusy ? 1.85 * pulse : 0.28) * emberBoost;
       }
       if (world.ovenEmbers[1]) {
-        world.ovenEmbers[1].emissiveIntensity = (anyOvenBusy ? 1.75 * pulse : 0.28) * emberBoost;
+        world.ovenEmbers[1].emissive.setHex(emberHex);
+        world.ovenEmbers[1].emissiveIntensity = (anyOvenBusy ? 1.85 * pulse : 0.28) * emberBoost;
       }
-      const baseOvenIntensity = anyOvenBusy ? 2.45 * pulse : 0.75;
+      const baseOvenIntensity = anyOverbaking
+        ? 3.1 * pulse
+        : anyGoldenReady
+          ? 2.85 * pulse
+          : anyOvenBusy
+            ? 2.45 * pulse
+            : 0.75;
       ovenGlowLight.intensity = baseOvenIntensity * THREE.MathUtils.lerp(1.0, 1.35, nightMix);
 
       if (sim.perfectBakeOpportunity && phaseRef.current === 'playing' && !hasModalOpenRef.current) {
@@ -4350,11 +4677,15 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         coffeeSteamAccum += rawDt;
         if (coffeeSteamAccum >= 1.05) {
           coffeeSteamAccum = 0;
-          emitCoffeeSteam(1.65, 1.38, -3.05);
+          const coffeeCenter = getObjectWorldCenter(
+            'zone_coffee_bar',
+            sim.getMovablePlacement('zone_coffee_bar'),
+          );
+          emitCoffeeSteam(coffeeCenter.x, 1.38, coffeeCenter.z - 0.12);
         }
       }
 
-      // B) Panes apilados físicamente en vitrinas, charolas de horno y vitrina fría según stock real
+      // B) Panes apilados físicamente en vitrinas, mostrador, barra de café, charolas y vitrina fría en tiempo real
       const maxStockPerProd = Math.max(1, sim.getMaxStockPerProduct());
       for (let pi = 0; pi < displayProductIds.length; pi++) {
         const pid = displayProductIds[pi];
@@ -4390,13 +4721,95 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         }
       }
 
-      // Charolas físicas de salida en cada horno según actividad y stock recién horneado
+      // Sincronizar también vitrinas adicionales compradas/clonadas (machArtisanDisplay__2..4)
+      clonedDisplayMeshes.forEach((breadMap, cloneId) => {
+        const cloneGrp = world.movableGroups[cloneId as MovableObjectId];
+        if (!cloneGrp || !cloneGrp.visible) return;
+        for (let pi = 0; pi < displayProductIds.length; pi++) {
+          const pid = displayProductIds[pi];
+          const cMeshes = breadMap[pid];
+          if (!cMeshes) continue;
+          const stock = sim.products[pid].unlocked ? sim.products[pid].stock : 0;
+          const ratio = stock / maxStockPerProd;
+          const visCount = stock === 0 ? 0 : Math.max(1, Math.ceil(ratio * cMeshes.length));
+          for (let ci = 0; ci < cMeshes.length; ci++) {
+            cMeshes[ci].visible = ci < visCount;
+          }
+        }
+      });
+
+      // Especialidades, recetas por país y piezas listas en la charola del mostrador principal
       const totalStockNow = sim.getTotalOrderableStock();
+      const chocoStock = sim.products.pan_chocolate?.stock ?? 0;
+      const pretzelStock = sim.products.pretzel_artesanal?.stock ?? 0;
+      const activeCountryRecipeId = `recipe_${sim.currentCountryCode}` as ProductId;
+      const regionalStock = sim.products[activeCountryRecipeId]?.stock ?? 0;
+      const bakeryBreadStock =
+        (sim.products.baguette?.stock ?? 0) +
+        (sim.products.croissant?.stock ?? 0) +
+        (sim.products.hogaza?.stock ?? 0) +
+        (sim.products.brioche?.stock ?? 0) +
+        (sim.products.tarta?.stock ?? 0) +
+        (sim.products.canela?.stock ?? 0);
+
+      let counterVisibleNow = 0;
+      const counterSlotActive = [
+        (sim.products.croissant?.stock ?? 0) > 0 || bakeryBreadStock >= 4,
+        chocoStock > 0 || bakeryBreadStock >= 8,
+        pretzelStock > 0 || bakeryBreadStock >= 12,
+        regionalStock > 0 || totalStockNow >= 14,
+        (sim.products.brioche?.stock ?? 0) > 0 || totalStockNow >= 6,
+        (sim.products.tarta?.stock ?? 0) > 0 || totalStockNow >= 18,
+      ];
+      for (let i = 0; i < world.counterPastryMeshes.length; i++) {
+        const showSlot = totalStockNow > 0 && Boolean(counterSlotActive[i]);
+        world.counterPastryMeshes[i].visible = showSlot;
+        if (showSlot) counterVisibleNow++;
+      }
+      if (counterVisibleNow > prevCounterPastryVisibleCount) {
+        counterBounceTimer = Math.max(counterBounceTimer, 0.24);
+      }
+      prevCounterPastryVisibleCount = counterVisibleNow;
+
+      // Bebidas preparadas en tiempo real sobre la Barra de Café
+      const espStock = sim.products.cafe_espresso?.stock ?? 0;
+      const capStock = sim.products.cappuccino?.stock ?? 0;
+      const matStock = sim.products.matcha_latte?.stock ?? 0;
+      const drinkSlotCounts = [
+        espStock >= 1,
+        espStock >= 4,
+        capStock >= 1,
+        capStock >= 3,
+        matStock >= 1,
+        matStock >= 3,
+      ];
+      let coffeeVisibleNow = 0;
+      for (let i = 0; i < world.coffeeBarDrinkMeshes.length; i++) {
+        const showCup = Boolean(drinkSlotCounts[i]);
+        world.coffeeBarDrinkMeshes[i].visible = showCup;
+        if (showCup) coffeeVisibleNow++;
+      }
+      if (coffeeVisibleNow > prevCoffeeDrinkVisibleCount) {
+        coffeeBarBounceTimer = 0.28;
+      }
+      prevCoffeeDrinkVisibleCount = coffeeVisibleNow;
+      if (coffeeBarBounceTimer > 0) {
+        coffeeBarBounceTimer = Math.max(0, coffeeBarBounceTimer - rawDt);
+      }
+
+      // Charolas físicas de salida en cada horno según cocción en curso / Punto Dorado / stock recién horneado
       for (let oi = 0; oi < world.ovenTrayStacks.length; oi++) {
         const trayItems = world.ovenTrayStacks[oi];
+        const batchHere = sim.activeBatches.find((b) => b.ovenIndex === oi);
         const ovenBusy = _ovenBusyFlags[oi] === true;
-        const visibleTrayCount =
-          totalStockNow <= 0 ? 0 : Math.min(trayItems.length, ovenBusy ? 2 : Math.ceil(totalStockNow / 5));
+        let visibleTrayCount = 0;
+        if (batchHere && batchHere.elapsed >= batchHere.duration) {
+          visibleTrayCount = trayItems.length;
+        } else if (ovenBusy) {
+          visibleTrayCount = totalStockNow > 0 ? Math.min(trayItems.length, 2) : 1;
+        } else if (totalStockNow > 0) {
+          visibleTrayCount = Math.min(trayItems.length, Math.max(1, Math.ceil(totalStockNow / 5)));
+        }
         for (let k = 0; k < trayItems.length; k++) {
           trayItems[k].visible = k < visibleTrayCount;
         }
@@ -4471,26 +4884,24 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         }
 
         if (cfg.id === 'second_oven') {
-          if (unlocked) {
+          const secondOvenId = 'machArtisanOven__2' as ShopItemId;
+          const ownsSecondArtisan =
+            sim.ownedShopItems.has(secondOvenId) ||
+            sim.placedObjects.has(secondOvenId) ||
+            sim.storedShopItems.includes(secondOvenId);
+          if (ownsSecondArtisan) {
+            node.structureGroup.visible = false;
+          } else if (unlocked) {
             node.structureGroup.visible = true;
           }
-        } else {
-          node.structureGroup.visible = unlocked;
         }
 
-        const zBounce = floorZoneUnlockBounce[cfg.id] ?? 0;
-        if (zBounce > 0) {
-          floorZoneUnlockBounce[cfg.id] = Math.max(0, zBounce - rawDt);
-          const tNorm = 1 - zBounce / 0.52;
-          const overshoot = 1 + Math.sin(tNorm * Math.PI) * 0.16;
-          const s = THREE.MathUtils.lerp(0.35, 1, Math.min(1, tNorm * 1.35)) * overshoot;
-          node.structureGroup.scale.set(s, s, s);
-        } else if (cfg.id === 'cold_pastry_case' && coldCaseBounceTimer > 0) {
+        const curZoneBounce = floorZoneUnlockBounce[cfg.id] ?? 0;
+        if (curZoneBounce > 0) {
+          floorZoneUnlockBounce[cfg.id] = Math.max(0, curZoneBounce - rawDt);
+        }
+        if (cfg.id === 'cold_pastry_case' && coldCaseBounceTimer > 0) {
           coldCaseBounceTimer = Math.max(0, coldCaseBounceTimer - rawDt);
-          const cb = Math.sin((coldCaseBounceTimer / 0.28) * Math.PI) * 0.055;
-          node.structureGroup.scale.set(1 - cb * 0.35, 1 + cb, 1 - cb * 0.35);
-        } else if (cfg.id !== 'second_oven') {
-          node.structureGroup.scale.set(1, 1, 1);
         }
       }
 
@@ -4518,11 +4929,49 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             ovenReadyCueTimers[oi] = Math.max(0, ovenReadyCueTimers[oi] - rawDt);
           }
           const cue = ovenReadyCues[oi];
-          const ovenBusy = sim.activeBatches.some((b) => b.ovenIndex === oi);
+          const batchHere = sim.activeBatches.find((b) => b.ovenIndex === oi);
+          const ovenBusy = Boolean(batchHere);
           const hasQteHere =
             sim.perfectBakeOpportunity !== null && sim.perfectBakeOpportunity.ovenIndex === oi;
-          if (ovenReadyCueTimers[oi] > 0 && !ovenBusy && !hasQteHere) {
+          if (batchHere && batchHere.elapsed >= batchHere.duration && !hasQteHere) {
+            const stg = getOvenBatchStage(batchHere);
             const op = sim.getOvenWorldPos(oi);
+            cue.sprite.userData.cueAction = 'oven_pull';
+            cue.sprite.userData.ovenIndex = oi;
+            if (stg === 'overbaking') {
+              updateWorldCueGraphic(
+                cue,
+                curLangZones === 'en' ? '🔥 Overbaking! Pull' : '🔥 ¡Se pasa! Sacar',
+                'rgba(254, 226, 226, 0.98)',
+                '#dc2626',
+                '#991b1b',
+              );
+              cue.sprite.position.set(
+                op.x,
+                2.44 + Math.sin(nowSec * 6.5 + oi) * 0.075 * cueBobAmp,
+                op.z,
+              );
+            } else {
+              updateWorldCueGraphic(
+                cue,
+                curLangZones === 'en' ? '✨ Golden Bake!' : '✨ ¡Punto Dorado!',
+                'rgba(255, 251, 235, 0.98)',
+                '#d97706',
+                '#78350f',
+              );
+              cue.sprite.position.set(
+                op.x,
+                2.4 + Math.sin(nowSec * 4.4 + oi) * 0.06 * cueBobAmp,
+                op.z,
+              );
+            }
+            cue.mat.opacity = 1;
+            cue.sprite.visible = true;
+            anyCueVisibleNow = true;
+          } else if (ovenReadyCueTimers[oi] > 0 && !ovenBusy && !hasQteHere) {
+            const op = sim.getOvenWorldPos(oi);
+            cue.sprite.userData.cueAction = 'oven_ready';
+            cue.sprite.userData.ovenIndex = oi;
             updateWorldCueGraphic(
               cue,
               curLangZones === 'en' ? '🔥 Fresh & ready!' : '🔥 ¡Pan listo!',
@@ -4631,6 +5080,67 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         worldCuesWereVisible = anyCueVisibleNow;
       }
 
+      // B2c) Marcador 3D discreto del onboarding guiado (primeros 60 segundos)
+      const activeGuidedTarget = guidedTargetRef.current;
+      if (
+        activeGuidedTarget &&
+        curPhase === 'playing' &&
+        !editModeRef.current &&
+        !hasModalOpenRef.current &&
+        !firstPersonModeRef.current
+      ) {
+        let gx = 0;
+        let gz = 0;
+        let arrowBaseY = 2.45;
+        if (activeGuidedTarget === 'oven') {
+          const op = sim.getOvenWorldPos(0);
+          gx = op.x;
+          gz = op.z;
+          arrowBaseY = 2.95;
+        } else if (activeGuidedTarget === 'display') {
+          const dp = getObjectWorldCenter(
+            'machArtisanDisplay',
+            sim.getMovablePlacement('machArtisanDisplay'),
+          );
+          gx = dp.x;
+          gz = dp.z;
+          arrowBaseY = 2.25;
+        } else if (activeGuidedTarget === 'counter') {
+          if (sim.cashPiles.length > 0) {
+            gx = sim.cashPiles[0].x;
+            gz = sim.cashPiles[0].z;
+            arrowBaseY = 1.95;
+          } else {
+            const rp = getObjectWorldCenter(
+              'station_register',
+              sim.getMovablePlacement('station_register'),
+            );
+            gx = rp.x;
+            gz = rp.z;
+            arrowBaseY = 2.2;
+          }
+        } else {
+          const grime = world.floorGrimeSpots.find((g) => g.visible);
+          if (grime) {
+            gx = grime.position.x;
+            gz = grime.position.z;
+          } else {
+            gx = 0;
+            gz = 1.65;
+          }
+          arrowBaseY = 1.55;
+        }
+        guidedMarkerGroup.visible = true;
+        guidedMarkerGroup.position.set(gx, 0, gz);
+        guidedArrowPivot.position.y = arrowBaseY + Math.sin(nowSec * 4.5) * 0.14 * cueBobAmp;
+        guidedArrowPivot.rotation.y = nowSec * 1.8;
+        const ringPulse = 1 + Math.sin(nowSec * 3.8) * 0.1 * cueBobAmp;
+        guidedRing.scale.setScalar(ringPulse);
+        guidedRingMat.opacity = 0.62 + Math.sin(nowSec * 4.2) * 0.22;
+      } else {
+        guidedMarkerGroup.visible = false;
+      }
+
       // B3) Pilas físicas de billetes y monedas sobre mostrador y mesas (actualización diferencial limpia)
       for (let i = 0; i < cashPilePool.length; i++) {
         const slot = cashPilePool[i];
@@ -4702,7 +5212,6 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       );
 
       // E) Arco floral (fachada) y sincronización unificada de TODOS los objetos movibles de la panadería
-      world.decorFloralArch.visible = sim.unlockedRewards.has('decorFloralArch');
       if (lastLevelCityCode !== sim.currentCountryCode) {
         lastLevelCityCode = sim.currentCountryCode;
         for (const k of Object.keys(lastRenderedObjectLevels)) {
@@ -4733,6 +5242,23 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             if (isShopItemId(id)) {
               world.shopItemClickTargets.push(grp);
             }
+            if (baseId === 'machArtisanDisplay') {
+              const cloneMap: Record<CoreProductId, THREE.Object3D[]> = {
+                baguette: [],
+                croissant: [],
+                hogaza: [],
+                brioche: [],
+                tarta: [],
+                canela: [],
+              };
+              grp.traverse((ch) => {
+                const dPid = ch.userData?.displayProductId as CoreProductId | undefined;
+                if (dPid && cloneMap[dPid]) {
+                  cloneMap[dPid].push(ch);
+                }
+              });
+              clonedDisplayMeshes.set(id, cloneMap);
+            }
             scene.add(grp);
           }
         }
@@ -4744,16 +5270,19 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         const worldCenter = getObjectWorldCenter(id, tf);
         const placedZone = sim.getGridZone(tf.gx, tf.gz);
         const isOnSidewalk = placedZone === 'sidewalk';
-        let baseY = isOnSidewalk
-          ? 0.105
-          : isShopItemId(id) ||
-              id === 'station_plant_a' ||
-              id === 'station_plant_b' ||
-              id === 'station_plant_c' ||
-              id === 'decorBrassLamp' ||
-              id === 'decorGoldenMonument'
-            ? 0.07
-            : 0.04;
+        let baseY = id.startsWith('zone_')
+          ? 0
+          : isOnSidewalk
+            ? 0.105
+            : isShopItemId(id) ||
+                id === 'station_plant_a' ||
+                id === 'station_plant_b' ||
+                id === 'station_plant_c' ||
+                id === 'decorFloralArch' ||
+                id === 'decorBrassLamp' ||
+                id === 'decorGoldenMonument'
+              ? 0.07
+              : 0.04;
         if (isTabletopMovable(id)) {
           const parentTableId =
             sim.findTableSurfaceAtCell(tf.gx, tf.gz, id) ?? tf.parentTableId ?? null;
@@ -4779,7 +5308,27 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
 
         if (!world.ovenGroups.includes(grp)) {
           const bounceT = objectUpgradeBounceTimers[id] ?? 0;
-          if (bounceT > 0) {
+          const zoneKey =
+            id === 'zone_coffee_bar'
+              ? 'coffee_bar'
+              : id === 'zone_cold_pastry_case'
+                ? 'cold_pastry_case'
+                : id === 'zone_vip_tables'
+                  ? 'vip_tables_zone'
+                  : null;
+          const zBounce = zoneKey ? (floorZoneUnlockBounce[zoneKey] ?? 0) : 0;
+          if (zBounce > 0) {
+            const tNorm = 1 - zBounce / 0.52;
+            const overshoot = 1 + Math.sin(tNorm * Math.PI) * 0.16;
+            const s = THREE.MathUtils.lerp(0.35, 1, Math.min(1, tNorm * 1.35)) * overshoot;
+            grp.scale.set(s, s, s);
+          } else if (id === 'zone_cold_pastry_case' && coldCaseBounceTimer > 0) {
+            const cb = Math.sin((coldCaseBounceTimer / 0.28) * Math.PI) * 0.055;
+            grp.scale.set(1 - cb * 0.35, 1 + cb, 1 - cb * 0.35);
+          } else if (id === 'zone_coffee_bar' && coffeeBarBounceTimer > 0) {
+            const cfb = Math.sin((coffeeBarBounceTimer / 0.28) * Math.PI) * 0.05;
+            grp.scale.set(1 - cfb * 0.35, 1 + cfb, 1 - cfb * 0.35);
+          } else if (bounceT > 0) {
             const nextT = Math.max(0, bounceT - rawDt);
             objectUpgradeBounceTimers[id] = nextT;
             const pop = Math.sin((nextT / 0.46) * Math.PI) * 0.14;
@@ -5845,6 +6394,21 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
               : `✓ Meta del turno ${amtText}${xpText}`;
           spawnFloatingBadge(goalBadge, '#047857', '#ecfdf5', evt.x, evt.y + 0.15, evt.z);
           if (isPlayingNow) soundEngine.playPerfectBake();
+        } else if (evt.type === 'contract_complete') {
+          emitSparkBurst(evt.x, evt.y, evt.z, 0x38bdf8, 12);
+          const amtText = evt.amount && evt.amount > 0 ? `+$${Math.round(evt.amount)}` : '';
+          const badge =
+            curLang === 'en'
+              ? `🤝 Local Contract ${amtText}`
+              : `🤝 Contrato local ${amtText}`;
+          spawnFloatingBadge(badge, '#0369a1', '#f0f9ff', evt.x, evt.y + 0.2, evt.z);
+          if (isPlayingNow) soundEngine.playCash();
+        } else if (evt.type === 'maintenance_done') {
+          emitSparkBurst(evt.x, evt.y, evt.z, 0x10b981, 10);
+          const badge =
+            curLang === 'en' ? '🛠️ 100% Optimal' : '🛠️ Equipo 100%';
+          spawnFloatingBadge(badge, '#047857', '#ecfdf5', evt.x, evt.y + 0.15, evt.z);
+          if (isPlayingNow) soundEngine.playUpgrade();
         } else if (evt.type === 'angry') {
           const angryLabel =
             evt.eventKey === 'no_stock'
@@ -6150,6 +6714,12 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       billBandMat.dispose();
       coinGoldMat.dispose();
       cashHitMat.dispose();
+      messClothGeo.dispose();
+      messCupGeo.dispose();
+      messCrumbGeo.dispose();
+      messClothMat.dispose();
+      messCupMat.dispose();
+      messCrumbMat.dispose();
       sparkPool.forEach((sk) => sk.mat.dispose());
       sparkTex.dispose();
       weatherGeo.dispose();
@@ -6159,8 +6729,14 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       perfectRingMat.dispose();
       perfectStarGeo.dispose();
       perfectStarMat.dispose();
+      guidedArrowMat.dispose();
+      guidedRingMat.dispose();
+      guidedConeGeo.dispose();
+      guidedStemGeo.dispose();
+      guidedRingGeo.dispose();
       floorTexCache.forEach((tex) => tex.dispose());
       floorTexCache.clear();
+      clonedDisplayMeshes.clear();
       // Liberar todas las mallas, geometrías, materiales y texturas del mundo 3D (incluidos clones movibles)
       disposeObject3DTree(scene);
       world.movableClickTargets.length = 0;

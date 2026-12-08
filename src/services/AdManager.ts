@@ -665,6 +665,12 @@ class WebAdManagerController {
     const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
     const provider = AD_MANAGER_CONFIG.provider;
 
+    // Sin conexión en portal web real (CrazyGames / Poki): avisar de forma limpia sin errores ni cuelgues
+    if (!isOnline && (this.isCrazyGamesPortal() || Boolean(typeof window !== 'undefined' && window.PokiSDK))) {
+      options?.onFailed?.('offline');
+      return;
+    }
+
     // 1) CrazyGames SDK v3 (prioridad máxima cuando corre en CrazyGames)
     if (
       isOnline &&

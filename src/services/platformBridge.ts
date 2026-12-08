@@ -24,7 +24,22 @@ import {
   ShowRewardedAdOptions,
 } from './AdService';
 
-export type PlatformRuntime = 'crazygames' | 'android_capacitor' | 'poki' | 'web';
+export type PlatformRuntime = 'crazygames' | 'android_capacitor' | 'google_play_twa' | 'poki' | 'web';
+export type PlatformChannel = 'crazygames' | 'google_play' | 'poki' | 'web';
+
+export interface PlatformRuntimeSummary {
+  runtime: PlatformRuntime;
+  channel: PlatformChannel;
+  labelEs: string;
+  labelEn: string;
+  adSourceLabelEs: string;
+  adSourceLabelEn: string;
+  isCrazyGames: boolean;
+  isGooglePlay: boolean;
+  isNativeAndroid: boolean;
+  isAndroidTWA: boolean;
+  isOffline: boolean;
+}
 
 export interface PlatformSessionContext {
   accountId?: string;
@@ -88,8 +103,31 @@ class PlatformBridgeController {
   private lastNotifiedCityCode: string | null = null;
   private lastNotifiedCityLevel = new Map<string, number>();
 
+  private isAndroidTWAOrBridge(): boolean {
+    if (typeof window === 'undefined') return false;
+    try {
+      const ref = (typeof document !== 'undefined' ? document.referrer : '').toLowerCase();
+      if (ref.startsWith('android-app://')) return true;
+      const winAny = window as unknown as Record<string, unknown>;
+      if (Boolean(winAny.AndroidBridge || winAny.PlayGames || winAny.GooglePlayBilling)) {
+        return true;
+      }
+      const ua = (typeof navigator !== 'undefined' ? navigator.userAgent : '').toLowerCase();
+      const isAndroidUa = ua.includes('android');
+      const isStandalone =
+        window.matchMedia?.('(display-mode: standalone)').matches === true ||
+        window.matchMedia?.('(display-mode: fullscreen)').matches === true;
+      if (isAndroidUa && (isStandalone || ua.includes('; wv)'))) {
+        return true;
+      }
+    } catch {
+      // Ignorar errores de inspección de entorno
+    }
+    return false;
+  }
+
   /**
-   * Detecta la plataforma de ejecución actual de manera segura.
+   * Detecta la plataforma de ejecución actual de manera automática y segura.
    */
   public getRuntime(): PlatformRuntime {
     try {
@@ -105,7 +143,86 @@ class PlatformBridgeController {
     if (typeof window !== 'undefined' && Boolean(window.PokiSDK)) {
       return 'poki';
     }
+    if (this.isAndroidTWAOrBridge()) {
+      return 'google_play_twa';
+    }
     return 'web';
+  }
+
+  public getPlatformSummary(): PlatformRuntimeSummary {
+    const runtime = this.getRuntime();
+    const isOffline = typeof navigator !== 'undefined' ? !navigator.onLine : false;
+    const isNativeAndroid = runtime === 'android_capacitor';
+    const isAndroidTWA = runtime === 'google_play_twa';
+    const isCrazyGames = runtime === 'crazygames';
+    const isGooglePlay = isNativeAndroid || isAndroidTWA;
+    const channel: PlatformChannel = isCrazyGames
+      ? 'crazygames'
+      : isGooglePlay
+        ? 'google_play'
+        : runtime === 'poki'
+          ? 'poki'
+          : 'web';
+
+    const labelEs =
+      channel === 'crazygames'
+        ? 'CrazyGames Web'
+        : channel === 'google_play'
+          ? isNativeAndroid
+            ? 'Google Play (Android)'
+            : 'Google Play (Android Web)'
+          : channel === 'poki'
+            ? 'Poki Web'
+            : 'Navegador Web';
+
+    const labelEn =
+      channel === 'crazygames'
+        ? 'CrazyGames Web'
+        : channel === 'google_play'
+          ? isNativeAndroid
+            ? 'Google Play (Android)'
+            : 'Google Play (Android Web)'
+          : channel === 'poki'
+            ? 'Poki Web'
+            : 'Web Browser';
+
+    const adSourceLabelEs = isOffline
+      ? 'Sin conexión (anuncios en pausa)'
+      : isNativeAndroid
+        ? 'AdMob Android'
+        : isCrazyGames
+          ? 'CrazyGames SDK v3'
+          : channel === 'poki'
+            ? 'Poki SDK'
+            : AdManager.isLiveAdSenseConfigured()
+              ? 'AdSense H5'
+              : 'Vista previa Web';
+
+    const adSourceLabelEn = isOffline
+      ? 'Offline (ads paused)'
+      : isNativeAndroid
+        ? 'Android AdMob'
+        : isCrazyGames
+          ? 'CrazyGames SDK v3'
+          : channel === 'poki'
+            ? 'Poki SDK'
+            : AdManager.isLiveAdSenseConfigured()
+              ? 'AdSense H5'
+              : 'Web Preview';
+
+    return {
+      runtime,
+      channel,
+      labelEs,
+      labelEn,
+      adSourceLabelEs,
+      adSourceLabelEn,
+      isCrazyGames,
+      isGooglePlay,
+      isNativeAndroid,
+      isAndroidTWA,
+      isOffline,
+    };
   }
 
   public isMobileTouchDevice(): boolean {
@@ -292,6 +409,13 @@ class PlatformBridgeController {
     }, 150);
   };
 
+  private handleNetworkOnline = (): void => {
+    this.emitPortalEvent('network_online', {});
+    AdService.preloadRewardedAd('double_revenue');
+    AdService.preloadInterstitialAd();
+    this.notifyViewportChange();
+  };
+
   private attachGlobalListeners(): void {
     if (this.listenersAttached || typeof window === 'undefined' || typeof document === 'undefined') {
       return;
@@ -309,6 +433,7 @@ class PlatformBridgeController {
     window.addEventListener('pagehide', this.handlePageHide);
     window.addEventListener('pageshow', this.handlePageShow);
     window.addEventListener('beforeunload', this.handleBeforeUnload);
+    window.addEventListener('online', this.handleNetworkOnline);
     window.addEventListener('pointerdown', this.handleUserReturn, { passive: true });
     window.addEventListener('keydown', this.handleUserReturn);
     window.addEventListener('resize', this.notifyViewportChange);
@@ -337,6 +462,7 @@ class PlatformBridgeController {
     window.removeEventListener('pagehide', this.handlePageHide);
     window.removeEventListener('pageshow', this.handlePageShow);
     window.removeEventListener('beforeunload', this.handleBeforeUnload);
+    window.removeEventListener('online', this.handleNetworkOnline);
     window.removeEventListener('pointerdown', this.handleUserReturn);
     window.removeEventListener('keydown', this.handleUserReturn);
     window.removeEventListener('resize', this.notifyViewportChange);
