@@ -299,7 +299,7 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeTab('tools')}
-                className={`flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold transition-colors ${
+                className={`flex min-h-[30px] cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[10px] font-extrabold transition-all active:scale-[0.97] sm:min-h-[26px] sm:px-1.5 sm:py-0.5 ${
                   activeTab === 'tools'
                     ? 'bg-[#0d9488] text-white'
                     : 'text-[#ccfbf1]/85 hover:bg-white/10'
@@ -313,7 +313,7 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeTab('presets')}
-                className={`flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold transition-colors ${
+                className={`flex min-h-[30px] cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[10px] font-extrabold transition-all active:scale-[0.97] sm:min-h-[26px] sm:px-1.5 sm:py-0.5 ${
                   activeTab === 'presets'
                     ? 'bg-[#0d9488] text-white'
                     : 'text-[#ccfbf1]/85 hover:bg-white/10'
@@ -327,7 +327,7 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeTab('warehouse')}
-                className={`flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold transition-colors ${
+                className={`flex min-h-[30px] cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[10px] font-extrabold transition-all active:scale-[0.97] sm:min-h-[26px] sm:px-1.5 sm:py-0.5 ${
                   activeTab === 'warehouse'
                     ? 'bg-[#0d9488] text-white'
                     : 'text-[#ccfbf1]/85 hover:bg-white/10'
@@ -347,10 +347,10 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
           <button
             type="button"
             onClick={onOpenShop}
-            className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#fbbf24]/60 bg-[#92400e] px-2 py-1 text-[10.5px] font-extrabold text-[#fef3c7] transition-colors hover:bg-[#b45309]"
+            className="flex min-h-[32px] cursor-pointer items-center gap-1 rounded-lg border border-[#fbbf24]/60 bg-[#92400e] px-2.5 py-1 text-[10.5px] font-extrabold text-[#fef3c7] transition-all hover:bg-[#b45309] active:scale-[0.97] sm:min-h-[28px] sm:px-2"
             title={lang === 'es' ? 'Abrir tienda sin salir de edición' : 'Open shop while staying in edit mode'}
           >
-            <ShoppingBag className="h-3 w-3 shrink-0" />
+            <ShoppingBag className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
             <span className="hidden sm:inline">
               {lang === 'es' ? 'Tienda' : 'Shop'}
             </span>
@@ -359,7 +359,7 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
           <button
             type="button"
             onClick={onToggleMinimized}
-            className="flex cursor-pointer items-center justify-center rounded-lg border border-white/20 bg-black/25 p-1 text-[#fde68a] transition-colors hover:bg-white/15"
+            className="flex min-h-[32px] min-w-[32px] cursor-pointer items-center justify-center rounded-lg border border-white/20 bg-black/25 p-1 text-[#fde68a] transition-all hover:bg-white/15 active:scale-95 sm:min-h-[28px] sm:min-w-[28px]"
             title={
               minimized
                 ? lang === 'es'
@@ -382,9 +382,9 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
             <button
               type="button"
               onClick={onExitEditMode}
-              className="flex cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-1 text-[10.5px] font-extrabold text-white shadow-xs hover:from-[#1ad18c] hover:to-[#058c65]"
+              className="flex min-h-[32px] cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-2.5 py-1 text-[10.5px] font-extrabold text-white shadow-xs transition-transform hover:from-[#1ad18c] hover:to-[#058c65] active:scale-[0.97] sm:min-h-[28px] sm:px-2"
             >
-              <Check className="h-3 w-3" />
+              <Check className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
               <span>{text.placement.doneBtn}</span>
             </button>
           )}
@@ -449,11 +449,11 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                           ? `${statInfo.perLevelEs} en ${cityLabel} (máx. Nivel ${MAX_MOVABLE_ITEM_LEVEL})`
                           : `${statInfo.perLevelEn} in ${cityLabel} (max Level ${MAX_MOVABLE_ITEM_LEVEL})`
                       }
-                      className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-extrabold shadow-xs transition-colors ${
+                      className={`flex min-h-[36px] items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-extrabold shadow-xs transition-all sm:min-h-[30px] ${
                         nextCost === null
                           ? 'cursor-default border border-[#fde047]/50 bg-[#78350f]/80 text-[#fef08a]'
                           : canAffordUpgrade
-                            ? 'cursor-pointer bg-gradient-to-b from-[#f59e0b] to-[#d97706] text-[#2b1105] hover:from-[#fbbf24] hover:to-[#b45309]'
+                            ? 'cursor-pointer bg-gradient-to-b from-[#f59e0b] to-[#d97706] text-[#2b1105] hover:from-[#fbbf24] hover:to-[#b45309] active:scale-[0.97]'
                             : 'cursor-not-allowed border border-[#f4ba54]/30 bg-black/30 text-[#f6d9b3]/55'
                       }`}
                     >
@@ -482,9 +482,9 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                             ? `Fondos insuficientes: necesitas $${STORE_ITEM_FEE_USD} para almacenar`
                             : `Insufficient funds: need $${STORE_ITEM_FEE_USD} to store`
                       }
-                      className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-extrabold shadow-xs transition-colors ${
+                      className={`flex min-h-[36px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-extrabold shadow-xs transition-all sm:min-h-[30px] ${
                         canAffordStore
-                          ? 'cursor-pointer border-[#f59e0b]/70 bg-[#78350f] text-[#fef3c7] hover:bg-[#92400e]'
+                          ? 'cursor-pointer border-[#f59e0b]/70 bg-[#78350f] text-[#fef3c7] hover:bg-[#92400e] active:scale-[0.97]'
                           : 'cursor-not-allowed border-[#ef4444]/45 bg-[#451a14]/70 text-[#fca5a5]/75'
                       }`}
                     >
@@ -508,7 +508,7 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                       type="button"
                       onClick={onCycleView}
                       title={text.placement.switchViewTitle}
-                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#38bdf8]/55 bg-[#0e4f68] px-2 py-1.5 text-xs font-bold text-[#e0f2fe] transition-colors hover:bg-[#156d89]"
+                      className="flex min-h-[36px] cursor-pointer items-center gap-1 rounded-lg border border-[#38bdf8]/55 bg-[#0e4f68] px-2.5 py-1.5 text-xs font-bold text-[#e0f2fe] transition-all hover:bg-[#156d89] active:scale-[0.97] sm:min-h-[30px] sm:px-2"
                     >
                       <Eye className="h-3.5 w-3.5 text-[#4ae2cd]" />
                       <span>{viewLabel}</span>
@@ -517,7 +517,7 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                     <button
                       type="button"
                       onClick={onRotatePlacement}
-                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/55 bg-[#703318] px-2 py-1.5 text-xs font-bold text-[#fff9ef] transition-colors hover:bg-[#843d1d]"
+                      className="flex min-h-[36px] cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/55 bg-[#703318] px-2.5 py-1.5 text-xs font-bold text-[#fff9ef] transition-all hover:bg-[#843d1d] active:scale-[0.97] sm:min-h-[30px] sm:px-2"
                     >
                       <RotateCw className="h-3.5 w-3.5" />
                       <span>{text.placement.rotateBtn}</span>
@@ -527,10 +527,10 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                       type="button"
                       onClick={onConfirmPlacement}
                       disabled={isPlacementInvalid}
-                      className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-extrabold shadow-xs transition-colors ${
+                      className={`flex min-h-[36px] items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-extrabold shadow-xs transition-all sm:min-h-[30px] sm:px-2.5 ${
                         isPlacementInvalid
                           ? 'cursor-not-allowed border border-[#ef4444]/60 bg-[#7f1d1d]/80 text-[#fecaca]'
-                          : 'cursor-pointer bg-gradient-to-b from-[#16be7e] to-[#047857] text-white hover:from-[#1ad18c] hover:to-[#058c65]'
+                          : 'cursor-pointer bg-gradient-to-b from-[#16be7e] to-[#047857] text-white hover:from-[#1ad18c] hover:to-[#058c65] active:scale-[0.97]'
                       }`}
                     >
                       <Check className="h-3.5 w-3.5" />
@@ -540,7 +540,7 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                     <button
                       type="button"
                       onClick={onCancelPlacement}
-                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/45 bg-[#fffcf5]/15 px-2 py-1.5 text-xs font-bold text-[#fff9ef] transition-colors hover:bg-[#fffcf5]/25"
+                      className="flex min-h-[36px] cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/45 bg-[#fffcf5]/15 px-2.5 py-1.5 text-xs font-bold text-[#fff9ef] transition-all hover:bg-[#fffcf5]/25 active:scale-[0.97] sm:min-h-[30px] sm:px-2"
                     >
                       <X className="h-3.5 w-3.5" />
                       <span>{text.placement.cancelBtn}</span>
@@ -550,7 +550,7 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                       <button
                         type="button"
                         onClick={onExitEditMode}
-                        className="cursor-pointer rounded-lg border border-[#2dd4bf]/60 bg-[#0f766e] px-2.5 py-1.5 text-xs font-extrabold text-white transition-colors hover:bg-[#115e59]"
+                        className="min-h-[36px] cursor-pointer rounded-lg border border-[#2dd4bf]/60 bg-[#0f766e] px-2.5 py-1.5 text-xs font-extrabold text-white transition-all hover:bg-[#115e59] active:scale-[0.97] sm:min-h-[30px]"
                       >
                         {text.placement.doneBtn}
                       </button>
@@ -566,7 +566,7 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                     <button
                       type="button"
                       onClick={onStoreAllObjects}
-                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#f59e0b]/60 bg-[#d97706] px-2.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-[#b45309]"
+                      className="flex min-h-[36px] cursor-pointer items-center gap-1 rounded-lg border border-[#f59e0b]/60 bg-[#d97706] px-2.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition-all hover:bg-[#b45309] active:scale-[0.97] sm:min-h-[30px]"
                       title={
                         lang === 'es'
                           ? 'Guardar todos los objetos colocados en el Almacén'
@@ -585,7 +585,7 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                       type="button"
                       onClick={onCycleView}
                       title={text.placement.switchViewTitle}
-                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#5eead4]/50 bg-[#0e4f68] px-2.5 py-1.5 text-xs font-bold text-[#e0f2fe] transition-colors hover:bg-[#156d89]"
+                      className="flex min-h-[36px] cursor-pointer items-center gap-1 rounded-lg border border-[#5eead4]/50 bg-[#0e4f68] px-2.5 py-1.5 text-xs font-bold text-[#e0f2fe] transition-all hover:bg-[#156d89] active:scale-[0.97] sm:min-h-[30px]"
                     >
                       <Eye className="h-3.5 w-3.5 text-[#4ae2cd]" />
                       <span>
@@ -596,7 +596,7 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                     <button
                       type="button"
                       onClick={onExitEditMode}
-                      className="flex cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:from-[#1ad18c] hover:to-[#058c65]"
+                      className="flex min-h-[36px] cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition-transform hover:from-[#1ad18c] hover:to-[#058c65] active:scale-[0.97] sm:min-h-[30px]"
                     >
                       <Check className="h-3.5 w-3.5" />
                       <span>{text.placement.doneBtn}</span>

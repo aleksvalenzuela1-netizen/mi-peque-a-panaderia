@@ -86,7 +86,7 @@ export const FirstPersonOverlay: React.FC<FirstPersonOverlayProps> = ({
       <div
         className="pointer-events-auto fixed z-20 flex items-center gap-1 rounded-xl border border-[#f4ba54]/80 bg-[#3a190a]/95 px-2 py-1 text-[#fff9ef] shadow-lg"
         style={{
-          bottom: 'calc(3rem + var(--sab))',
+          bottom: 'calc(3.25rem + var(--sab))',
           right: 'max(0.5rem, var(--sar))',
           maxWidth: 'calc(100vw - 1rem - var(--sal) - var(--sar))',
         }}
@@ -94,20 +94,20 @@ export const FirstPersonOverlay: React.FC<FirstPersonOverlayProps> = ({
         <button
           type="button"
           onClick={onToggleMinimize}
-          className="flex cursor-pointer items-center gap-1 rounded-lg px-1.5 py-0.5 text-[10px] font-extrabold text-[#ffd54f] hover:bg-white/10"
+          className="flex min-h-[34px] cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-extrabold text-[#ffd54f] transition-transform hover:bg-white/10 active:scale-95 sm:min-h-[28px] sm:px-1.5 sm:py-0.5 sm:text-[10px]"
           title={isEn ? 'Open walk controls' : 'Abrir controles de recorrido'}
         >
           <Footprints strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
           <span>{isEn ? 'Walk Controls' : 'Controles de paseo'}</span>
-          <ChevronUp strokeWidth={2.2} className="h-3 w-3" />
+          <ChevronUp strokeWidth={2.2} className="h-3.5 w-3.5" />
         </button>
-        <div className="h-3.5 w-px bg-[#f4ba54]/35" />
+        <div className="h-4 w-px bg-[#f4ba54]/35" />
         <button
           type="button"
           onClick={onExit}
-          className="flex cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#ef4444] to-[#b91c1c] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-2xs hover:from-[#f87171] hover:to-[#dc2626]"
+          className="flex min-h-[34px] cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#ef4444] to-[#b91c1c] px-2.5 py-1 text-[10.5px] font-extrabold text-white shadow-2xs transition-transform hover:from-[#f87171] hover:to-[#dc2626] active:scale-95 sm:min-h-[28px] sm:px-2 sm:py-0.5 sm:text-[10px]"
         >
-          <LogOut strokeWidth={2.2} className="h-3 w-3 shrink-0" />
+          <LogOut strokeWidth={2.2} className="h-3.5 w-3.5 shrink-0" />
           <span>{isEn ? 'Overview' : 'Salir'}</span>
         </button>
       </div>
@@ -127,9 +127,9 @@ export const FirstPersonOverlay: React.FC<FirstPersonOverlayProps> = ({
   return (
     <aside
       aria-label={isEn ? 'First-person interior controls' : 'Controles de recorrido en primera persona'}
-      className="bakery-scroll pointer-events-auto fixed z-20 w-[238px] overflow-y-auto select-none rounded-2xl border-2 border-[#f4ba54]/80 bg-[#3a190a]/95 p-2 text-[#fff9ef] shadow-[0_10px_28px_rgba(24,8,2,0.52)]"
+      className="bakery-scroll pointer-events-auto fixed z-20 w-[252px] overflow-y-auto select-none rounded-2xl border-2 border-[#f4ba54]/80 bg-[#3a190a]/95 p-2 text-[#fff9ef] shadow-[0_10px_28px_rgba(24,8,2,0.52)] sm:w-[242px]"
       style={{
-        bottom: 'calc(3rem + var(--sab))',
+        bottom: 'calc(3.25rem + var(--sab))',
         right: 'max(0.5rem, var(--sar))',
         maxWidth: 'calc(100vw - 1rem - var(--sal) - var(--sar))',
         maxHeight: 'calc(100dvh - 6.75rem - var(--sat) - var(--sab))',
@@ -156,11 +156,11 @@ export const FirstPersonOverlay: React.FC<FirstPersonOverlayProps> = ({
             stopMove();
             onToggleMinimize();
           }}
-          className="cursor-pointer rounded-md p-1 text-[#f6d9b3] hover:bg-white/15"
+          className="flex min-h-[32px] min-w-[32px] cursor-pointer items-center justify-center rounded-lg text-[#f6d9b3] transition-colors hover:bg-white/15 active:scale-95 sm:min-h-[26px] sm:min-w-[26px]"
           title={isEn ? 'Minimize panel' : 'Minimizar ventana'}
           aria-label={isEn ? 'Minimize panel' : 'Minimizar ventana'}
         >
-          <ChevronDown strokeWidth={2.2} className="h-3.5 w-3.5" />
+          <ChevronDown strokeWidth={2.2} className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
         </button>
       </div>
 
@@ -171,10 +171,10 @@ export const FirstPersonOverlay: React.FC<FirstPersonOverlayProps> = ({
           <button
             type="button"
             onClick={onRecenterView}
-            className="flex cursor-pointer items-center gap-0.5 rounded bg-white/10 px-1.5 py-0.5 text-[8.5px] font-bold text-[#ffd54f] hover:bg-white/20"
+            className="flex min-h-[28px] cursor-pointer items-center gap-1 rounded-md bg-white/10 px-2 py-0.5 text-[9px] font-bold text-[#ffd54f] transition-colors hover:bg-white/20 active:scale-95 sm:min-h-[24px] sm:px-1.5 sm:text-[8.5px]"
             title={isEn ? 'Recenter view' : 'Centrar vista'}
           >
-            <Compass strokeWidth={2} className="h-2.5 w-2.5" />
+            <Compass strokeWidth={2} className="h-3 w-3 sm:h-2.5 sm:w-2.5" />
             <span>{isEn ? 'Center' : 'Centrar'}</span>
           </button>
         </div>
@@ -186,7 +186,7 @@ export const FirstPersonOverlay: React.FC<FirstPersonOverlayProps> = ({
                 key={opt.id}
                 type="button"
                 onClick={() => onChangePerspective(opt.id)}
-                className={`cursor-pointer rounded-lg px-1.5 py-1 text-[9.5px] font-extrabold transition-colors ${
+                className={`min-h-[34px] cursor-pointer rounded-lg px-1.5 py-1 text-[10px] font-extrabold transition-all active:scale-95 sm:min-h-[28px] sm:text-[9.5px] ${
                   active
                     ? 'bg-gradient-to-b from-[#ffe066] to-[#f4a623] text-[#3f1a06] shadow-2xs'
                     : 'bg-white/10 text-[#fde6c4] hover:bg-white/18'
@@ -207,39 +207,39 @@ export const FirstPersonOverlay: React.FC<FirstPersonOverlayProps> = ({
           <button
             type="button"
             {...holdBtnHandlers(1, 0, 0)}
-            className="flex h-7 w-7 cursor-pointer touch-none items-center justify-center rounded-lg bg-[#6b3117] text-[#fff8ec] shadow-2xs active:scale-95 active:bg-[#0d9488]"
+            className="flex h-10 w-10 cursor-pointer touch-none items-center justify-center rounded-lg bg-[#6b3117] text-[#fff8ec] shadow-2xs active:scale-95 active:bg-[#0d9488] sm:h-8 sm:w-8"
             title={isEn ? 'Walk forward (W / ↑)' : 'Avanzar (W / ↑)'}
             aria-label={isEn ? 'Walk forward' : 'Avanzar'}
           >
-            <ArrowUp strokeWidth={2.4} className="h-3.5 w-3.5" />
+            <ArrowUp strokeWidth={2.4} className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
           </button>
           <div />
           <button
             type="button"
             {...holdBtnHandlers(0, -1, 0)}
-            className="flex h-7 w-7 cursor-pointer touch-none items-center justify-center rounded-lg bg-[#6b3117] text-[#fff8ec] shadow-2xs active:scale-95 active:bg-[#0d9488]"
+            className="flex h-10 w-10 cursor-pointer touch-none items-center justify-center rounded-lg bg-[#6b3117] text-[#fff8ec] shadow-2xs active:scale-95 active:bg-[#0d9488] sm:h-8 sm:w-8"
             title={isEn ? 'Step left (A / ←)' : 'Izquierda (A / ←)'}
             aria-label={isEn ? 'Step left' : 'Izquierda'}
           >
-            <ArrowLeft strokeWidth={2.4} className="h-3.5 w-3.5" />
+            <ArrowLeft strokeWidth={2.4} className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
           </button>
           <button
             type="button"
             {...holdBtnHandlers(-1, 0, 0)}
-            className="flex h-7 w-7 cursor-pointer touch-none items-center justify-center rounded-lg bg-[#6b3117] text-[#fff8ec] shadow-2xs active:scale-95 active:bg-[#0d9488]"
+            className="flex h-10 w-10 cursor-pointer touch-none items-center justify-center rounded-lg bg-[#6b3117] text-[#fff8ec] shadow-2xs active:scale-95 active:bg-[#0d9488] sm:h-8 sm:w-8"
             title={isEn ? 'Walk backward (S / ↓)' : 'Retroceder (S / ↓)'}
             aria-label={isEn ? 'Walk backward' : 'Retroceder'}
           >
-            <ArrowDown strokeWidth={2.4} className="h-3.5 w-3.5" />
+            <ArrowDown strokeWidth={2.4} className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
           </button>
           <button
             type="button"
             {...holdBtnHandlers(0, 1, 0)}
-            className="flex h-7 w-7 cursor-pointer touch-none items-center justify-center rounded-lg bg-[#6b3117] text-[#fff8ec] shadow-2xs active:scale-95 active:bg-[#0d9488]"
+            className="flex h-10 w-10 cursor-pointer touch-none items-center justify-center rounded-lg bg-[#6b3117] text-[#fff8ec] shadow-2xs active:scale-95 active:bg-[#0d9488] sm:h-8 sm:w-8"
             title={isEn ? 'Step right (D / →)' : 'Derecha (D / →)'}
             aria-label={isEn ? 'Step right' : 'Derecha'}
           >
-            <ArrowRight strokeWidth={2.4} className="h-3.5 w-3.5" />
+            <ArrowRight strokeWidth={2.4} className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
           </button>
         </div>
 
@@ -252,20 +252,20 @@ export const FirstPersonOverlay: React.FC<FirstPersonOverlayProps> = ({
             <button
               type="button"
               {...holdBtnHandlers(0, 0, 1)}
-              className="flex h-7 cursor-pointer touch-none items-center justify-center rounded-lg bg-[#5b2610] text-[#ffd54f] shadow-2xs active:scale-95 active:bg-[#0d9488] active:text-white"
+              className="flex h-10 cursor-pointer touch-none items-center justify-center rounded-lg bg-[#5b2610] text-[#ffd54f] shadow-2xs active:scale-95 active:bg-[#0d9488] active:text-white sm:h-8"
               title={isEn ? 'Look left (Q)' : 'Mirar a la izquierda (Q)'}
               aria-label={isEn ? 'Look left' : 'Mirar a la izquierda'}
             >
-              <RotateCcw strokeWidth={2.2} className="h-3.5 w-3.5" />
+              <RotateCcw strokeWidth={2.2} className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
             </button>
             <button
               type="button"
               {...holdBtnHandlers(0, 0, -1)}
-              className="flex h-7 cursor-pointer touch-none items-center justify-center rounded-lg bg-[#5b2610] text-[#ffd54f] shadow-2xs active:scale-95 active:bg-[#0d9488] active:text-white"
+              className="flex h-10 cursor-pointer touch-none items-center justify-center rounded-lg bg-[#5b2610] text-[#ffd54f] shadow-2xs active:scale-95 active:bg-[#0d9488] active:text-white sm:h-8"
               title={isEn ? 'Look right (E)' : 'Mirar a la derecha (E)'}
               aria-label={isEn ? 'Look right' : 'Mirar a la derecha'}
             >
-              <RotateCw strokeWidth={2.2} className="h-3.5 w-3.5" />
+              <RotateCw strokeWidth={2.2} className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
             </button>
           </div>
         </div>
@@ -285,7 +285,7 @@ export const FirstPersonOverlay: React.FC<FirstPersonOverlayProps> = ({
           stopMove();
           onExit();
         }}
-        className="mt-1.5 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#20c5b0] to-[#0d9488] px-2.5 py-1.5 text-[10.5px] font-extrabold text-white shadow-xs transition-colors hover:from-[#26d6bf] hover:to-[#0f766e]"
+        className="mt-1.5 flex min-h-[36px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#20c5b0] to-[#0d9488] px-2.5 py-1.5 text-[10.5px] font-extrabold text-white shadow-xs transition-all hover:from-[#26d6bf] hover:to-[#0f766e] active:scale-[0.98] sm:min-h-[32px]"
       >
         <LogOut strokeWidth={2.2} className="h-3.5 w-3.5 shrink-0" />
         <span>{isEn ? 'Back to Bakery View' : 'Volver a la vista normal'}</span>

@@ -30,13 +30,17 @@ export const BakeryNamingModal: React.FC<BakeryNamingModalProps> = ({
   const t = text.bakeryNaming;
   const c = text.common;
 
-  const [value, setValue] = useState(initialValue);
+  const defaultOnboardingName =
+    mode === 'onboarding' ? (initialValue.trim() || t.suggestions[0] || '') : initialValue;
+  const [value, setValue] = useState(defaultOnboardingName);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    setValue(initialValue);
+    const nextVal =
+      mode === 'onboarding' ? (initialValue.trim() || t.suggestions[0] || '') : initialValue;
+    setValue(nextVal);
     setErrorMsg(null);
-  }, [initialValue, mode]);
+  }, [initialValue, mode, t.suggestions]);
 
   useEffect(() => {
     if (mode !== 'rename' || !onCancel) return;
@@ -169,7 +173,7 @@ export const BakeryNamingModal: React.FC<BakeryNamingModalProps> = ({
                 key={suggestion}
                 type="button"
                 onClick={() => handlePickSuggestion(suggestion)}
-                className="cursor-pointer rounded-lg border border-[#e3be8a] bg-[#fff5e2] px-2 py-1 text-[11px] font-semibold text-[#5a2e16] transition-colors hover:border-[#d97706] hover:bg-[#ffe8bf] whitespace-nowrap"
+                className="min-h-[32px] cursor-pointer rounded-lg border border-[#e3be8a] bg-[#fff5e2] px-2.5 py-1 text-[11px] font-semibold text-[#5a2e16] transition-all hover:border-[#d97706] hover:bg-[#ffe8bf] active:scale-[0.97] whitespace-nowrap"
               >
                 {suggestion}
               </button>

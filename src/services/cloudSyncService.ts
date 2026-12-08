@@ -58,11 +58,39 @@ export type CloudSaveResult =
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 const SAFE_COUNTRY_PATTERN = /^[a-zA-Z0-9_-]{2,16}$/;
 const CLOUD_WRITE_DEBOUNCE_MS = 4500;
+const CLOUD_NETWORK_TIMEOUT_MS = 8500;
 const MAX_BAKERY_NAME_LEN = 64;
 const MAX_DISPLAY_NAME_LEN = 80;
 const MAX_EMAIL_LEN = 254;
 const MAX_MONEY_VALUE = 1_000_000_000_000;
 const MAX_XP_VALUE = 1_000_000_000_000;
+
+function withNetworkTimeout<T>(promise: Promise<T>, label: string, timeoutMs = CLOUD_NETWORK_TIMEOUT_MS): Promise<T> {
+  if (typeof window === 'undefined') return promise;
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timerId = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(`network_timeout_${label}`));
+    }, timeoutMs);
+
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timerId);
+        resolve(value);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timerId);
+        reject(err);
+      },
+    );
+  });
+}
 const MAX_TICKETS_VALUE = 1_000_000_000;
 const MAX_LEVEL_VALUE = 10_000;
 
@@ -285,7 +313,7 @@ class CloudSyncController {
     const userRef = doc(db, 'users', identity.uid);
     let exists = false;
     try {
-      const existingSnap = await getDoc(userRef);
+      const existingSnap = await withNetworkTimeout(getDoc(userRef), 'profile_read');
       exists = existingSnap.exists();
     } catch (err) {
       if (isPermissionDeniedError(err)) {
@@ -296,11 +324,14 @@ class CloudSyncController {
 
     if (exists) {
       try {
-        await updateDoc(userRef, {
-          displayName: identity.displayName,
-          email: identity.email,
-          updatedAt: serverTimestamp(),
-        });
+        await withNetworkTimeout(
+          updateDoc(userRef, {
+            displayName: identity.displayName,
+            email: identity.email,
+            updatedAt: serverTimestamp(),
+          }),
+          'profile_update',
+        );
       } catch (err) {
         if (isPermissionDeniedError(err)) {
           handleFirestoreError(err, OperationType.UPDATE, path);
@@ -309,13 +340,16 @@ class CloudSyncController {
       }
     } else {
       try {
-        await setDoc(userRef, {
-          uid: identity.uid,
-          displayName: identity.displayName,
-          email: identity.email,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        await withNetworkTimeout(
+          setDoc(userRef, {
+            uid: identity.uid,
+            displayName: identity.displayName,
+            email: identity.email,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          'profile_create',
+        );
       } catch (err) {
         if (isPermissionDeniedError(err)) {
           handleFirestoreError(err, OperationType.CREATE, path);
@@ -386,7 +420,7 @@ class CloudSyncController {
     this.updateStatus({ state: 'syncing', isOnline: true, errorCode: null });
     const path = `bakerySaves/${uid}`;
     try {
-      const snap = await getDoc(doc(db, 'bakerySaves', uid));
+      const snap = await withNetworkTimeout(getDoc(doc(db, 'bakerySaves', uid)), 'save_read');
       if (!snap.exists()) {
         this.existingSaveDocUids.delete(uid);
         this.updateStatus({ state: 'synced', lastSyncedAt: Date.now(), errorCode: null });
@@ -428,10 +462,11 @@ class CloudSyncController {
         handleFirestoreError(err, OperationType.GET, path);
       }
       const message = err instanceof Error ? err.message : String(err);
-      const offlineErr = message.toLowerCase().includes('offline');
+      const lowerMsg = message.toLowerCase();
+      const offlineErr = lowerMsg.includes('offline') || lowerMsg.includes('network_timeout');
       this.updateStatus({
         state: offlineErr ? 'offline' : 'error',
-        isOnline: offlineErr ? false : isNavigatorOnline(),
+        isOnline: lowerMsg.includes('offline') ? false : isNavigatorOnline(),
         errorCode: offlineErr ? 'offline' : 'load_failed',
       });
       return offlineErr ? { status: 'offline' } : { status: 'error', message };
@@ -479,6 +514,12 @@ class CloudSyncController {
       saveState: sanitizedSaveState,
     };
 
+    // Si ya hay una escritura en curso, encolar el snapshot más reciente sin empalmar peticiones
+    if (this.activeWritePromise) {
+      this.pendingPayload = { uid, data: saveData };
+      return this.activeWritePromise;
+    }
+
     this.lastWriteStartedAt = Date.now();
     this.updateStatus({ state: 'syncing', isOnline: true, errorCode: null });
 
@@ -489,7 +530,7 @@ class CloudSyncController {
       try {
         let docExists = this.existingSaveDocUids.has(uid);
         if (!docExists) {
-          const checkSnap = await getDoc(saveRef);
+          const checkSnap = await withNetworkTimeout(getDoc(saveRef), 'save_check');
           docExists = checkSnap.exists();
           if (docExists) {
             this.existingSaveDocUids.add(uid);
@@ -497,17 +538,23 @@ class CloudSyncController {
         }
 
         if (docExists) {
-          await updateDoc(saveRef, {
-            ...docPayload,
-            updatedAt: serverTimestamp(),
-          });
+          await withNetworkTimeout(
+            updateDoc(saveRef, {
+              ...docPayload,
+              updatedAt: serverTimestamp(),
+            }),
+            'save_update',
+          );
         } else {
-          await setDoc(saveRef, {
-            ownerId: uid,
-            ...docPayload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+          await withNetworkTimeout(
+            setDoc(saveRef, {
+              ownerId: uid,
+              ...docPayload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            }),
+            'save_create',
+          );
           this.existingSaveDocUids.add(uid);
         }
 
@@ -524,10 +571,11 @@ class CloudSyncController {
           );
         }
         const message = err instanceof Error ? err.message : String(err);
-        const offlineErr = message.toLowerCase().includes('offline');
+        const lowerMsg = message.toLowerCase();
+        const offlineErr = lowerMsg.includes('offline') || lowerMsg.includes('network_timeout');
         this.updateStatus({
           state: offlineErr ? 'offline' : 'error',
-          isOnline: offlineErr ? false : isNavigatorOnline(),
+          isOnline: lowerMsg.includes('offline') ? false : isNavigatorOnline(),
           errorCode: offlineErr ? 'offline' : 'save_failed',
         });
         return offlineErr ? { status: 'offline' } : { status: 'error', message };
@@ -541,6 +589,9 @@ class CloudSyncController {
     } finally {
       if (this.activeWritePromise === promise) {
         this.activeWritePromise = null;
+      }
+      if (this.pendingPayload && isNavigatorOnline()) {
+        void this.flushPendingSave();
       }
     }
   }

@@ -222,6 +222,45 @@ function dampAngle(current: number, target: number, lambda: number, dt: number):
   return current + diff * (1 - Math.exp(-lambda * dt));
 }
 
+function disposeObject3DTree(root: THREE.Object3D): void {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  const textures = new Set<THREE.Texture>();
+
+  const collectMaterial = (mat: THREE.Material) => {
+    if (materials.has(mat)) return;
+    materials.add(mat);
+    const record = mat as unknown as Record<string, unknown>;
+    for (const key in record) {
+      const val = record[key];
+      if (val && typeof val === 'object' && 'isTexture' in val && (val as THREE.Texture).isTexture) {
+        textures.add(val as THREE.Texture);
+      }
+    }
+  };
+
+  root.traverse((obj) => {
+    const meshLike = obj as {
+      geometry?: THREE.BufferGeometry;
+      material?: THREE.Material | THREE.Material[];
+    };
+    if (meshLike.geometry && typeof meshLike.geometry.dispose === 'function') {
+      geometries.add(meshLike.geometry);
+    }
+    if (Array.isArray(meshLike.material)) {
+      for (let i = 0; i < meshLike.material.length; i++) {
+        if (meshLike.material[i]) collectMaterial(meshLike.material[i]);
+      }
+    } else if (meshLike.material) {
+      collectMaterial(meshLike.material);
+    }
+  });
+
+  textures.forEach((tex) => tex.dispose());
+  materials.forEach((mat) => mat.dispose());
+  geometries.forEach((geo) => geo.dispose());
+}
+
 function setLivelyColor(
   target: THREE.Color,
   hex: number,
@@ -656,6 +695,12 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     let fpTargetPitch = -0.05;
     let fpEyeHeight = 1.46;
     let fpWalkPhase = 0;
+    let fpVelX = 0;
+    let fpVelZ = 0;
+    const fpReduceMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let wasFirstPersonActive = false;
     let fpWalkTarget: { x: number; z: number } | null = null;
     const fpKeys = {
@@ -666,7 +711,15 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       turnLeft: false,
       turnRight: false,
     };
-    let fpLookDrag: { pointerId: number; lastX: number; lastY: number; moved: boolean } | null = null;
+    let fpLookDrag: {
+      pointerId: number;
+      startX: number;
+      startY: number;
+      lastX: number;
+      lastY: number;
+      pointerType: string;
+      moved: boolean;
+    } | null = null;
 
     const getInteriorFpBounds = (expLevel: number, countryCode?: string) => {
       return getCityMapInteriorBounds(
@@ -746,6 +799,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       fpUiInputRef.current.right = 0;
       fpUiInputRef.current.turn = 0;
       fpWalkTarget = null;
+      fpVelX = 0;
+      fpVelZ = 0;
     };
 
     const onFpKeyDown = (e: KeyboardEvent) => {
@@ -826,10 +881,18 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.copy(DEFAULT_TARGET);
     controls.enableDamping = !isSoftwareGl;
-    controls.dampingFactor = 0.07;
+    controls.dampingFactor = 0.085;
     controls.enableRotate = true;
+    controls.rotateSpeed = 0.72;
     controls.enableZoom = true;
+    controls.zoomSpeed = 0.9;
     controls.enablePan = true;
+    controls.panSpeed = 0.85;
+    controls.screenSpacePanning = false;
+    controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
     controls.minZoom = 0.42;
     controls.maxZoom = 2.15;
     controls.minPolarAngle = 0.35;
@@ -845,6 +908,15 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     let placementCamTransitionActive = false;
     let lastPlacementView: PlacementCameraView = placementViewRef.current;
 
+    // Protección estricta gesto vs toque: evita que orbitar, hacer zoom o pellizcar active compras o mueva muebles
+    const activePointers = new Map<number, { startX: number; startY: number; pointerType: string }>();
+    let multiTouchGestureActive = false;
+    let cameraMovedDuringPointer = false;
+    let lastCameraGestureTs = 0;
+    const camSnapPos = new THREE.Vector3();
+    const camSnapTarget = new THREE.Vector3();
+    let camSnapZoom = 1.0;
+
     controls.addEventListener('start', () => {
       camTransitionRef.current.active = false;
       camTransitionRef.current.resetToDefault = false;
@@ -854,6 +926,18 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       placementCamTransitionActive = false;
       if (phaseRef.current === 'title' || phaseRef.current === 'intro') {
         titleOrbitPauseTimer = 2.4;
+      }
+    });
+
+    controls.addEventListener('change', () => {
+      if (activePointers.size > 0) {
+        const posDelta = camera.position.distanceTo(camSnapPos);
+        const tgtDelta = controls.target.distanceTo(camSnapTarget);
+        const zoomDelta = Math.abs(camera.zoom - camSnapZoom);
+        if (posDelta > 0.04 || tgtDelta > 0.04 || zoomDelta > 0.008) {
+          cameraMovedDuringPointer = true;
+          lastCameraGestureTs = performance.now();
+        }
       }
     });
 
@@ -1123,7 +1207,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       metalness: 0.65,
     });
     const cashHitMat = new THREE.MeshBasicMaterial({ visible: false });
-    const cashHitGeo = new THREE.BoxGeometry(0.68, 0.65, 0.56);
+    const cashHitGeo = new THREE.BoxGeometry(0.92, 0.84, 0.82);
 
     interface CashPileVisualSlot {
       group: THREE.Group;
@@ -1140,7 +1224,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       const group = new THREE.Group();
       group.visible = false;
       const hitBox = new THREE.Mesh(cashHitGeo, cashHitMat);
-      hitBox.position.y = 0.24;
+      hitBox.position.y = 0.34;
       group.add(hitBox);
 
       const bills: THREE.Group[] = [];
@@ -1589,6 +1673,12 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         delete objectUpgradeBounceTimers[k];
       }
       fpWalkTarget = null;
+      fpVelX = 0;
+      fpVelZ = 0;
+      fpWalkPhase = 0;
+      fpUiInputRef.current.forward = 0;
+      fpUiInputRef.current.right = 0;
+      fpUiInputRef.current.turn = 0;
       resetFpKeys();
     };
 
@@ -1818,12 +1908,30 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     let pointerDownPos = { x: 0, y: 0 };
     let activeDrag: {
       pointerId: number;
+      pointerType: string;
+      startX: number;
+      startY: number;
       itemId: MovableObjectId;
       rotSteps: number;
       curGx: number;
       curGz: number;
+      grabOffsetX: number;
+      grabOffsetZ: number;
       didMove: boolean;
     } | null = null;
+
+    const findUserDataUp = <T = string>(
+      obj: THREE.Object3D | null | undefined,
+      key: string,
+    ): T | undefined => {
+      let node: THREE.Object3D | null | undefined = obj;
+      while (node) {
+        const val = node.userData?.[key] as T | undefined;
+        if (val !== undefined && val !== null) return val;
+        node = node.parent;
+      }
+      return undefined;
+    };
 
     const updateNdcFromEvent = (e: PointerEvent): boolean => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -1846,8 +1954,41 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     const getVisibleMovableRoots = () =>
       world.movableClickTargets.filter((obj) => obj.visible);
 
+    const onCanvasWheel = () => {
+      lastCameraGestureTs = performance.now();
+    };
+
     const onPointerDown = (e: PointerEvent) => {
-      // Evitar conflicto si ya hay un arrastre activo con otro dedo (multi-touch)
+      activePointers.set(e.pointerId, {
+        startX: e.clientX,
+        startY: e.clientY,
+        pointerType: e.pointerType,
+      });
+
+      // Si entran 2 o más dedos (pinch-zoom o paneo táctil), priorizar el gesto de cámara y jamás disparar un clic/arrastre accidental
+      if (activePointers.size >= 2) {
+        multiTouchGestureActive = true;
+        cameraMovedDuringPointer = true;
+        lastCameraGestureTs = performance.now();
+        if (activeDrag && !activeDrag.didMove) {
+          releaseDragCapture(activeDrag.pointerId);
+          activeDrag = null;
+          controls.enabled = !firstPersonModeRef.current && !hasModalOpenRef.current;
+        }
+        if (fpLookDrag) {
+          releaseDragCapture(fpLookDrag.pointerId);
+          fpLookDrag = null;
+        }
+        return;
+      }
+
+      // Primer puntero activo: guardar referencia exacta de cámara para detectar si realmente orbitó/paneó
+      cameraMovedDuringPointer = false;
+      camSnapPos.copy(camera.position);
+      camSnapTarget.copy(controls.target);
+      camSnapZoom = camera.zoom;
+
+      // Evitar conflicto si ya hay un arrastre activo con otro dedo
       if (activeDrag && activeDrag.pointerId !== e.pointerId) return;
       pointerDownPos = { x: e.clientX, y: e.clientY };
 
@@ -1864,8 +2005,11 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         if (!fpLookDrag) {
           fpLookDrag = {
             pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
             lastX: e.clientX,
             lastY: e.clientY,
+            pointerType: e.pointerType,
             moved: false,
           };
           try {
@@ -1879,6 +2023,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
 
       const isEditing = editModeRef.current || placementDraftRef.current !== null;
       if (!isEditing || hasModalOpenRef.current) return;
+      // En ratón solo iniciar arrastre de mueble con botón principal (deja clic derecho/central libre para cámara)
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
 
       if (!updateNdcFromEvent(e)) return;
       raycaster.setFromCamera(pointerNdc, camera);
@@ -1887,19 +2033,32 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
 
       const hits = raycaster.intersectObjects(visibleMovables, true);
       if (hits.length > 0) {
-        const movableId = hits[0].object.userData.movableId as MovableObjectId | undefined;
+        const movableId =
+          findUserDataUp<MovableObjectId>(hits[0].object, 'movableId') ??
+          findUserDataUp<MovableObjectId>(hits[0].object, 'shopItemId');
         if (movableId && simRef.current.isMovableObjectActive(movableId)) {
           const curDraft = placementDraftRef.current;
           const tf =
             curDraft && curDraft.itemId === movableId
               ? curDraft
               : simRef.current.getMovablePlacement(movableId);
+          let grabOffsetX = 0;
+          let grabOffsetZ = 0;
+          if (raycaster.ray.intersectPlane(_gridPlane, _planeHit)) {
+            grabOffsetX = _planeHit.x - tf.gx;
+            grabOffsetZ = _planeHit.z - tf.gz;
+          }
           activeDrag = {
             pointerId: e.pointerId,
+            pointerType: e.pointerType,
+            startX: e.clientX,
+            startY: e.clientY,
             itemId: movableId,
             rotSteps: tf.rotSteps,
             curGx: tf.gx,
             curGz: tf.gz,
+            grabOffsetX,
+            grabOffsetZ,
             didMove: false,
           };
           try {
@@ -1926,12 +2085,13 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         const dy = e.clientY - fpLookDrag.lastY;
         fpLookDrag.lastX = e.clientX;
         fpLookDrag.lastY = e.clientY;
-        if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 5) {
+        const dragThreshold = fpLookDrag.pointerType === 'touch' ? 12 : 6;
+        if (Math.hypot(e.clientX - fpLookDrag.startX, e.clientY - fpLookDrag.startY) > dragThreshold) {
           fpLookDrag.moved = true;
         }
-        const sensitivity = e.pointerType === 'touch' ? 0.0052 : 0.0042;
+        const sensitivity = e.pointerType === 'touch' ? 0.0044 : 0.0036;
         fpTargetYaw -= dx * sensitivity;
-        fpTargetPitch = THREE.MathUtils.clamp(fpTargetPitch - dy * sensitivity, -0.52, 0.45);
+        fpTargetPitch = THREE.MathUtils.clamp(fpTargetPitch - dy * sensitivity, -0.55, 0.48);
         return;
       }
 
@@ -1942,10 +2102,21 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
 
       if (activeDrag) {
         if (e.pointerId !== activeDrag.pointerId) return;
+        const startThreshold = activeDrag.pointerType === 'touch' ? 9 : 4;
+        if (
+          !activeDrag.didMove &&
+          Math.hypot(e.clientX - activeDrag.startX, e.clientY - activeDrag.startY) < startThreshold
+        ) {
+          return;
+        }
         if (!updateNdcFromEvent(e)) return;
         raycaster.setFromCamera(pointerNdc, camera);
         if (raycaster.ray.intersectPlane(_gridPlane, _planeHit)) {
-          const picked = pickGridCellFromPlaneHit(_planeHit.x, _planeHit.z, true);
+          const picked = pickGridCellFromPlaneHit(
+            _planeHit.x - activeDrag.grabOffsetX,
+            _planeHit.z - activeDrag.grabOffsetZ,
+            true,
+          );
           if (picked) {
             hoveredCell.gx = picked.gx;
             hoveredCell.gz = picked.gz;
@@ -1962,7 +2133,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       }
 
       const isEditing = editModeRef.current || placementDraftRef.current !== null;
-      if (!isEditing || hasModalOpenRef.current) {
+      if (!isEditing || hasModalOpenRef.current || multiTouchGestureActive) {
         hoveredCell.active = false;
         return;
       }
@@ -1990,7 +2161,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       const finished = activeDrag;
       activeDrag = null;
       releaseDragCapture(finished.pointerId);
-      controls.enabled = !firstPersonModeRef.current;
+      controls.enabled = !firstPersonModeRef.current && !hasModalOpenRef.current;
       if (finished.didMove) {
         const latestDraft = placementDraftRef.current;
         const rot = latestDraft && latestDraft.itemId === finished.itemId
@@ -2011,6 +2182,28 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      const pointerInfo = activePointers.get(e.pointerId);
+      activePointers.delete(e.pointerId);
+
+      // Si veníamos de un gesto multi-touch (pinch-zoom o paneo de 2 dedos), absorber todos los pointerup sin disparar clics
+      if (multiTouchGestureActive) {
+        lastCameraGestureTs = performance.now();
+        if (activePointers.size === 0) {
+          multiTouchGestureActive = false;
+          cameraMovedDuringPointer = false;
+        }
+        if (activeDrag && activeDrag.pointerId === e.pointerId) {
+          releaseDragCapture(activeDrag.pointerId);
+          activeDrag = null;
+          controls.enabled = !firstPersonModeRef.current && !hasModalOpenRef.current;
+        }
+        if (fpLookDrag && fpLookDrag.pointerId === e.pointerId) {
+          releaseDragCapture(fpLookDrag.pointerId);
+          fpLookDrag = null;
+        }
+        return;
+      }
+
       if (fpLookDrag && e.pointerId === fpLookDrag.pointerId) {
         const wasDrag = fpLookDrag.moved;
         const pid = fpLookDrag.pointerId;
@@ -2018,9 +2211,15 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         releaseDragCapture(pid);
         if (wasDrag || phaseRef.current !== 'playing') return;
 
-        // Toque limpio en modo Primera Persona: permitir recoger dinero/atrapar ladrón o caminar al punto tocado del piso interior
+        // Toque limpio en modo Primera Persona: interactuar primero con elementos clave y si no, caminar hacia el piso interior
         if (!updateNdcFromEvent(e)) return;
         raycaster.setFromCamera(pointerNdc, fpCamera);
+        if (perfectBakeGroup.visible && simRef.current.perfectBakeOpportunity) {
+          if (raycaster.intersectObject(perfectBakeGroup, true).length > 0) {
+            onClaimPerfectBakeRef.current?.();
+            return;
+          }
+        }
         if (world.thiefGroup.visible) {
           const thiefHits = raycaster.intersectObject(world.thiefGroup, true);
           if (thiefHits.length > 0) {
@@ -2034,12 +2233,94 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         if (activeCashGroups.length > 0) {
           const cashHits = raycaster.intersectObjects(activeCashGroups, true);
           if (cashHits.length > 0) {
-            const pId = cashHits[0].object.userData.cashPileId as string | undefined;
+            const pId = findUserDataUp<string>(cashHits[0].object, 'cashPileId');
             if (pId) {
               onCollectCashPileRef.current?.(pId);
               return;
             }
           }
+        }
+        const fpWaitingPaying = simRef.current.customers.filter((c) => c.state === 'paying');
+        if (fpWaitingPaying.length > 0 && !simRef.current.staff.cashierActive) {
+          const waitingRoots = fpWaitingPaying
+            .map((c) => {
+              const rig = customerRigs.get(c.id);
+              return rig && rig.group.visible ? { id: c.id, group: rig.group } : null;
+            })
+            .filter((x): x is { id: string; group: THREE.Group } => x !== null);
+          if (waitingRoots.length > 0) {
+            const custHits = raycaster.intersectObjects(
+              waitingRoots.map((w) => w.group),
+              true,
+            );
+            if (custHits.length > 0) {
+              let obj: THREE.Object3D | null = custHits[0].object;
+              let matchedId: string | undefined;
+              while (obj) {
+                const found = waitingRoots.find((w) => w.group === obj);
+                if (found) {
+                  matchedId = found.id;
+                  break;
+                }
+                obj = obj.parent;
+              }
+              onServeCounterCustomerRef.current?.(matchedId);
+              return;
+            }
+          }
+        }
+        if (!simRef.current.staff.serverActive) {
+          const seatedWaiting = simRef.current.customers.filter(
+            (c) =>
+              c.state === 'sitting' &&
+              c.seatedTableId &&
+              !c.hasWaitedInSeat &&
+              Math.hypot(c.targetX - c.x, c.targetZ - c.z) <= 0.4,
+          );
+          if (seatedWaiting.length > 0) {
+            const seatRoots = seatedWaiting
+              .map((c) => {
+                const rig = customerRigs.get(c.id);
+                return rig && rig.group.visible ? { id: c.id, group: rig.group } : null;
+              })
+              .filter((x): x is { id: string; group: THREE.Group } => x !== null);
+            if (seatRoots.length > 0) {
+              const seatHits = raycaster.intersectObjects(
+                seatRoots.map((s) => s.group),
+                true,
+              );
+              if (seatHits.length > 0) {
+                let obj: THREE.Object3D | null = seatHits[0].object;
+                let matchedId: string | undefined;
+                while (obj) {
+                  const found = seatRoots.find((s) => s.group === obj);
+                  if (found) {
+                    matchedId = found.id;
+                    break;
+                  }
+                  obj = obj.parent;
+                }
+                onServeTableCustomerRef.current?.(matchedId);
+                return;
+              }
+            }
+          }
+        }
+        const fpVisiblePlots = world.floorZoneClickTargets.filter((p) => p.visible);
+        if (fpVisiblePlots.length > 0) {
+          const plotHits = raycaster.intersectObjects(fpVisiblePlots, true);
+          if (plotHits.length > 0) {
+            const zId = findUserDataUp<BakeryFloorZoneId>(plotHits[0].object, 'floorZoneId');
+            if (zId) {
+              onUnlockFloorZoneRef.current?.(zId);
+              return;
+            }
+          }
+        }
+        const fpVisibleGrime = world.floorGrimeSpots.filter((s) => s.visible);
+        if (fpVisibleGrime.length > 0 && raycaster.intersectObjects(fpVisibleGrime, true).length > 0) {
+          onCleanBakeryRef.current?.();
+          return;
         }
         if (raycaster.ray.intersectPlane(_gridPlane, _planeHit)) {
           const b = getInteriorFpBounds(
@@ -2069,8 +2350,20 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         return;
       }
       if (phaseRef.current !== 'playing') return;
-      const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-      if (moved > 8) return; // Fue un arrastre de cámara
+      // En ratón, ignorar clic derecho/central (usados para pan/rotación de cámara)
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      const startX = pointerInfo ? pointerInfo.startX : pointerDownPos.x;
+      const startY = pointerInfo ? pointerInfo.startY : pointerDownPos.y;
+      const moved = Math.hypot(e.clientX - startX, e.clientY - startY);
+      const tapMaxMove = e.pointerType === 'touch' ? 14 : 7;
+      if (
+        moved > tapMaxMove ||
+        cameraMovedDuringPointer ||
+        performance.now() - lastCameraGestureTs < 170
+      ) {
+        return; // Fue un gesto de cámara (orbitar, paneo o zoom): jamás activar compras ni mover muebles
+      }
 
       if (!updateNdcFromEvent(e)) return;
       const isFpPointerNow =
@@ -2108,7 +2401,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         if (visibleMovables.length > 0) {
           const hits = raycaster.intersectObjects(visibleMovables, true);
           if (hits.length > 0) {
-            const movableId = hits[0].object.userData.movableId as MovableObjectId | undefined;
+            const movableId =
+              findUserDataUp<MovableObjectId>(hits[0].object, 'movableId') ??
+              findUserDataUp<MovableObjectId>(hits[0].object, 'shopItemId');
             if (movableId && simRef.current.isMovableObjectActive(movableId)) {
               onSelectMovableObjectRef.current(movableId);
               return;
@@ -2248,15 +2543,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           true,
         );
         if (cashHits.length > 0) {
-          let hitNode: THREE.Object3D | null = cashHits[0].object;
-          let matchedPileId: string | null = null;
-          while (hitNode) {
-            if (typeof hitNode.userData?.cashPileId === 'string') {
-              matchedPileId = hitNode.userData.cashPileId;
-              break;
-            }
-            hitNode = hitNode.parent;
-          }
+          const matchedPileId = findUserDataUp<string>(cashHits[0].object, 'cashPileId');
           if (matchedPileId) {
             onCollectCashPileRef.current?.(matchedPileId);
             return;
@@ -2269,7 +2556,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       if (visibleFloorPlots.length > 0) {
         const plotHits = raycaster.intersectObjects(visibleFloorPlots, true);
         if (plotHits.length > 0) {
-          const zId = plotHits[0].object.userData.floorZoneId as BakeryFloorZoneId | undefined;
+          const zId = findUserDataUp<BakeryFloorZoneId>(plotHits[0].object, 'floorZoneId');
           if (zId) {
             onUnlockFloorZoneRef.current?.(zId);
             return;
@@ -2301,13 +2588,11 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         const bakerHits = raycaster.intersectObject(world.bakerGroup, true);
         if (bakerHits.length > 0) {
           const rect = renderer.domElement.getBoundingClientRect();
-          const proj = new THREE.Vector3(
-            world.bakerGroup.position.x,
-            1.45,
-            world.bakerGroup.position.z,
-          ).project(camera);
-          const screenX = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
-          const screenY = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+          _projVec
+            .set(world.bakerGroup.position.x, 1.45, world.bakerGroup.position.z)
+            .project(camera);
+          const screenX = rect.left + (_projVec.x * 0.5 + 0.5) * rect.width;
+          const screenY = rect.top + (-_projVec.y * 0.5 + 0.5) * rect.height;
           onSelectEmployeeRef.current?.('master_baker', { x: screenX, y: screenY });
           return;
         }
@@ -2317,13 +2602,11 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         const cashierHits = raycaster.intersectObject(world.panBotGroup, true);
         if (cashierHits.length > 0) {
           const rect = renderer.domElement.getBoundingClientRect();
-          const proj = new THREE.Vector3(
-            world.panBotGroup.position.x,
-            1.35,
-            world.panBotGroup.position.z,
-          ).project(camera);
-          const screenX = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
-          const screenY = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+          _projVec
+            .set(world.panBotGroup.position.x, 1.35, world.panBotGroup.position.z)
+            .project(camera);
+          const screenX = rect.left + (_projVec.x * 0.5 + 0.5) * rect.width;
+          const screenY = rect.top + (-_projVec.y * 0.5 + 0.5) * rect.height;
           onSelectEmployeeRef.current?.('master_cashier', { x: screenX, y: screenY });
           return;
         }
@@ -2333,13 +2616,11 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         const baristaHits = raycaster.intersectObject(world.baristaGroup, true);
         if (baristaHits.length > 0) {
           const rect = renderer.domElement.getBoundingClientRect();
-          const proj = new THREE.Vector3(
-            world.baristaGroup.position.x,
-            1.35,
-            world.baristaGroup.position.z,
-          ).project(camera);
-          const screenX = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
-          const screenY = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+          _projVec
+            .set(world.baristaGroup.position.x, 1.35, world.baristaGroup.position.z)
+            .project(camera);
+          const screenX = rect.left + (_projVec.x * 0.5 + 0.5) * rect.width;
+          const screenY = rect.top + (-_projVec.y * 0.5 + 0.5) * rect.height;
           onSelectEmployeeRef.current?.('master_barista', { x: screenX, y: screenY });
           return;
         }
@@ -2351,8 +2632,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         const movableHits = raycaster.intersectObjects(visibleMovables, true);
         if (movableHits.length > 0) {
           const hitObj = movableHits[0].object;
-          const movableId = (hitObj.userData.movableId ??
-            hitObj.userData.shopItemId) as MovableObjectId | undefined;
+          const movableId =
+            findUserDataUp<MovableObjectId>(hitObj, 'movableId') ??
+            findUserDataUp<MovableObjectId>(hitObj, 'shopItemId');
           if (movableId && simRef.current.isMovableObjectActive(movableId)) {
             // Si toca un horno mientras brilla el QTE de Horneo Perfecto, reclama el bono al instante
             const baseMovId = getBaseMovableId(movableId);
@@ -2377,9 +2659,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             const rect = renderer.domElement.getBoundingClientRect();
             const tf = simRef.current.getMovablePlacement(movableId);
             const center = getObjectWorldCenter(movableId, tf);
-            const proj = new THREE.Vector3(center.x, 1.35, center.z).project(camera);
-            const screenX = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
-            const screenY = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+            _projVec.set(center.x, 1.35, center.z).project(camera);
+            const screenX = rect.left + (_projVec.x * 0.5 + 0.5) * rect.width;
+            const screenY = rect.top + (-_projVec.y * 0.5 + 0.5) * rect.height;
             onSelectPlacedItemRef.current(movableId, { x: screenX, y: screenY });
             return;
           }
@@ -2389,7 +2671,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       // 3) Comprobar estaciones (horno, vitrina, caja, harina, mesas) para abrir su pestaña
       const hits = raycaster.intersectObjects(world.clickTargets, true);
       if (hits.length > 0) {
-        const station = hits[0].object.userData.station as StationId | undefined;
+        const station = findUserDataUp<StationId>(hits[0].object, 'station');
         if (station) {
           if (
             station === 'register' &&
@@ -2405,11 +2687,14 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     };
 
     const cancelActiveDrag = () => {
+      activePointers.clear();
+      multiTouchGestureActive = false;
+      cameraMovedDuringPointer = false;
       if (activeDrag) {
         const pid = activeDrag.pointerId;
         activeDrag = null;
         releaseDragCapture(pid);
-        controls.enabled = !firstPersonModeRef.current;
+        controls.enabled = !firstPersonModeRef.current && !hasModalOpenRef.current;
       }
       if (fpLookDrag) {
         const pid = fpLookDrag.pointerId;
@@ -2421,6 +2706,13 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     };
 
     const onPointerCancel = (e?: PointerEvent) => {
+      if (e) {
+        activePointers.delete(e.pointerId);
+        if (activePointers.size === 0) {
+          multiTouchGestureActive = false;
+          cameraMovedDuringPointer = false;
+        }
+      }
       if (e && fpLookDrag && e.pointerId === fpLookDrag.pointerId) {
         const pid = fpLookDrag.pointerId;
         fpLookDrag = null;
@@ -2434,6 +2726,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointercancel', onPointerCancel);
+    renderer.domElement.addEventListener('wheel', onCanvasWheel, { passive: true });
     window.addEventListener('blur', cancelActiveDrag);
 
     // Resize listener
@@ -2476,6 +2769,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     const lastRenderedObjectLevels: Record<string, number> = {};
     const objectUpgradeBounceTimers: Record<string, number> = {};
     let lastLevelCityCode = '';
+    let lastSimInstance: BakerySimulation | null = null;
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -2912,13 +3206,13 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         curPhase !== 'intro'
       ) {
         if (ct.resetToDefault) {
-          camera.position.x = THREE.MathUtils.damp(camera.position.x, DEFAULT_ISO_POS.x, 7, rawDt);
-          camera.position.y = THREE.MathUtils.damp(camera.position.y, DEFAULT_ISO_POS.y, 7, rawDt);
-          camera.position.z = THREE.MathUtils.damp(camera.position.z, DEFAULT_ISO_POS.z, 7, rawDt);
-          controls.target.x = THREE.MathUtils.damp(controls.target.x, DEFAULT_TARGET.x, 7, rawDt);
-          controls.target.y = THREE.MathUtils.damp(controls.target.y, DEFAULT_TARGET.y, 7, rawDt);
-          controls.target.z = THREE.MathUtils.damp(controls.target.z, DEFAULT_TARGET.z, 7, rawDt);
-          camera.zoom = THREE.MathUtils.damp(camera.zoom, 1.0, 7, rawDt);
+          camera.position.x = THREE.MathUtils.damp(camera.position.x, DEFAULT_ISO_POS.x, 8.5, rawDt);
+          camera.position.y = THREE.MathUtils.damp(camera.position.y, DEFAULT_ISO_POS.y, 8.5, rawDt);
+          camera.position.z = THREE.MathUtils.damp(camera.position.z, DEFAULT_ISO_POS.z, 8.5, rawDt);
+          controls.target.x = THREE.MathUtils.damp(controls.target.x, DEFAULT_TARGET.x, 8.5, rawDt);
+          controls.target.y = THREE.MathUtils.damp(controls.target.y, DEFAULT_TARGET.y, 8.5, rawDt);
+          controls.target.z = THREE.MathUtils.damp(controls.target.z, DEFAULT_TARGET.z, 8.5, rawDt);
+          camera.zoom = THREE.MathUtils.damp(camera.zoom, 1.0, 8.5, rawDt);
           camera.updateProjectionMatrix();
           if (
             camera.position.distanceTo(DEFAULT_ISO_POS) < 0.05 &&
@@ -2929,7 +3223,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           }
         } else {
           if (Math.abs(ct.desiredAzimuthDelta) > 0.002) {
-            const step = THREE.MathUtils.damp(0, ct.desiredAzimuthDelta, 8, rawDt);
+            const step = THREE.MathUtils.damp(0, ct.desiredAzimuthDelta, 9.5, rawDt);
             ct.desiredAzimuthDelta -= step;
             _offsetVec.copy(camera.position).sub(controls.target);
             const c = Math.cos(step);
@@ -2941,7 +3235,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             camera.position.copy(controls.target).add(_offsetVec);
           }
           if (ct.desiredZoom !== null) {
-            camera.zoom = THREE.MathUtils.damp(camera.zoom, ct.desiredZoom, 8, rawDt);
+            camera.zoom = THREE.MathUtils.damp(camera.zoom, ct.desiredZoom, 9.5, rawDt);
             camera.updateProjectionMatrix();
             if (Math.abs(camera.zoom - ct.desiredZoom) < 0.005) {
               ct.desiredZoom = null;
@@ -2983,6 +3277,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         fpTargetPitch = -0.05;
         fpEyeHeight = 1.46;
         fpWalkPhase = 0;
+        fpVelX = 0;
+        fpVelZ = 0;
         fpWalkTarget = null;
         fpCamera.fov = 65;
         fpCamera.updateProjectionMatrix();
@@ -2990,6 +3286,12 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       } else if (!isFpActive && wasFirstPersonActive) {
         resetFpKeys();
         fpWalkTarget = null;
+        fpVelX = 0;
+        fpVelZ = 0;
+        fpWalkPhase = 0;
+        fpUiInputRef.current.forward = 0;
+        fpUiInputRef.current.right = 0;
+        fpUiInputRef.current.turn = 0;
         if (fpLookDrag) {
           releaseDragCapture(fpLookDrag.pointerId);
           fpLookDrag = null;
@@ -3016,25 +3318,25 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         const persp = firstPersonPerspectiveRef.current;
         const goalHeight = persp === 'low' ? 1.14 : persp === 'wide' ? 1.52 : 1.46;
         const goalFov = persp === 'wide' ? 82 : persp === 'low' ? 68 : 65;
-        fpEyeHeight = THREE.MathUtils.damp(fpEyeHeight, goalHeight, 8, rawDt);
+        fpEyeHeight = THREE.MathUtils.damp(fpEyeHeight, goalHeight, 8.5, rawDt);
         if (Math.abs(fpCamera.fov - goalFov) > 0.05) {
-          fpCamera.fov = THREE.MathUtils.damp(fpCamera.fov, goalFov, 8, rawDt);
+          fpCamera.fov = THREE.MathUtils.damp(fpCamera.fov, goalFov, 8.5, rawDt);
           fpCamera.updateProjectionMatrix();
         }
 
-        // Giro de mirada por teclado (Q/E) o botones táctiles
+        // Giro de mirada por teclado (Q/E) o botones táctiles con amortiguación sedosa
         const turnInput =
           (fpKeys.turnLeft ? 1 : 0) -
           (fpKeys.turnRight ? 1 : 0) +
           fpUiInputRef.current.turn;
         if (turnInput !== 0) {
-          fpTargetYaw += turnInput * 1.95 * rawDt;
+          fpTargetYaw += turnInput * 1.9 * rawDt;
         }
 
-        fpYaw = THREE.MathUtils.damp(fpYaw, fpTargetYaw, 12, rawDt);
-        fpPitch = THREE.MathUtils.damp(fpPitch, fpTargetPitch, 12, rawDt);
+        fpYaw = THREE.MathUtils.damp(fpYaw, fpTargetYaw, 14, rawDt);
+        fpPitch = THREE.MathUtils.damp(fpPitch, fpTargetPitch, 14, rawDt);
 
-        // Movimiento interior (WASD / Flechas / Pad táctil / Toque en el piso) — sin colisión con NPCs
+        // Movimiento interior amortiguado (WASD / Flechas / Pad táctil / Toque en el piso) — sin colisión con NPCs
         const fwdInput =
           (fpKeys.forward ? 1 : 0) -
           (fpKeys.backward ? 1 : 0) +
@@ -3044,9 +3346,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           (fpKeys.left ? 1 : 0) +
           fpUiInputRef.current.right;
 
-        let moveDx = 0;
-        let moveDz = 0;
-        const walkSpeed = 2.65;
+        let desiredVelX = 0;
+        let desiredVelZ = 0;
+        const walkSpeed = 2.7;
 
         if (Math.abs(fwdInput) > 0.01 || Math.abs(rightInput) > 0.01) {
           fpWalkTarget = null;
@@ -3063,47 +3365,55 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           if (len > 0.001) {
             dirX /= len;
             dirZ /= len;
-            moveDx = dirX * walkSpeed * rawDt;
-            moveDz = dirZ * walkSpeed * rawDt;
+            desiredVelX = dirX * walkSpeed;
+            desiredVelZ = dirZ * walkSpeed;
           }
         } else if (fpWalkTarget) {
           const dx = fpWalkTarget.x - fpPos.x;
           const dz = fpWalkTarget.z - fpPos.z;
           const dist = Math.hypot(dx, dz);
-          if (dist < 0.12) {
+          if (dist < 0.14) {
             fpWalkTarget = null;
           } else {
-            const step = Math.min(dist, walkSpeed * rawDt);
-            moveDx = (dx / dist) * step;
-            moveDz = (dz / dist) * step;
+            const slowFactor = Math.min(1, dist / 0.65);
+            desiredVelX = (dx / dist) * walkSpeed * slowFactor;
+            desiredVelZ = (dz / dist) * walkSpeed * slowFactor;
           }
         }
+
+        fpVelX = THREE.MathUtils.damp(fpVelX, desiredVelX, 11, rawDt);
+        fpVelZ = THREE.MathUtils.damp(fpVelZ, desiredVelZ, 11, rawDt);
 
         // Aplicar límites físicos estrictos del interior de la panadería (bloqueo invisible en puertas y paredes)
         const prevX = fpPos.x;
         const prevZ = fpPos.z;
-        fpPos.x = THREE.MathUtils.clamp(fpPos.x + moveDx, fpBounds.minX, fpBounds.maxX);
-        fpPos.z = THREE.MathUtils.clamp(fpPos.z + moveDz, fpBounds.minZ, fpBounds.maxZ);
+        fpPos.x = THREE.MathUtils.clamp(fpPos.x + fpVelX * rawDt, fpBounds.minX, fpBounds.maxX);
+        fpPos.z = THREE.MathUtils.clamp(fpPos.z + fpVelZ * rawDt, fpBounds.minZ, fpBounds.maxZ);
 
         const actualStep = Math.hypot(fpPos.x - prevX, fpPos.z - prevZ);
-        if (actualStep > 0.002) {
-          fpWalkPhase += actualStep * 5.8;
+        if (actualStep > 0.0015) {
+          fpWalkPhase += actualStep * 5.6;
         }
-        const headBob = actualStep > 0.002 ? Math.sin(fpWalkPhase) * 0.022 : 0;
+        const speedRatio = Math.min(1, Math.hypot(fpVelX, fpVelZ) / walkSpeed);
+        const headBob =
+          !fpReduceMotion && speedRatio > 0.08 ? Math.sin(fpWalkPhase) * 0.018 * speedRatio : 0;
         fpPos.y = fpEyeHeight + headBob;
 
         fpCamera.position.copy(fpPos);
         fpCamera.rotation.set(fpPitch, fpYaw, 0, 'YXZ');
       } else {
-        // Limitar paneo de OrbitControls dentro del vecindario expandido
+        // Limitar paneo de OrbitControls con amortiguación suave dentro del vecindario expandido
         if (curPhase !== 'title' && curPhase !== 'naming' && !isPlacementActive) {
           const patioPanBonus = sim.patioLeftUnlocked || sim.patioRightUnlocked ? 4.4 : 0;
           const panX = 4.5 + Math.max(0, curExtraHalfW) + patioPanBonus;
           const panMinZ = -3.5 - Math.max(0, curExtraBackZ);
           const panMaxZ = sim.parkingUnlocked ? 7.6 : 5.2;
-          controls.target.x = THREE.MathUtils.clamp(controls.target.x, -panX, panX);
-          controls.target.z = THREE.MathUtils.clamp(controls.target.z, panMinZ, panMaxZ);
-          controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.2, 1.9);
+          const clampedX = THREE.MathUtils.clamp(controls.target.x, -panX, panX);
+          const clampedZ = THREE.MathUtils.clamp(controls.target.z, panMinZ, panMaxZ);
+          const clampedY = THREE.MathUtils.clamp(controls.target.y, 0.2, 1.9);
+          controls.target.x = THREE.MathUtils.damp(controls.target.x, clampedX, 16, rawDt);
+          controls.target.z = THREE.MathUtils.damp(controls.target.z, clampedZ, 16, rawDt);
+          controls.target.y = THREE.MathUtils.damp(controls.target.y, clampedY, 16, rawDt);
         }
         controls.update();
       }
@@ -3238,10 +3548,13 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       const cityTheme = getWorldCityByCode(sim.currentCountryCode).theme3D;
       const cityEnv = getCityEnvironmentProfile(sim.currentCountryCode);
       const isInitialCountry = lastImmediateCountry === '';
+      const didSimSwap = lastSimInstance !== null && lastSimInstance !== sim;
+      lastSimInstance = sim;
       const didCitySwitch =
-        !isInitialCountry &&
-        (lastImmediateCountry !== sim.currentCountryCode ||
-          lastCityTransitionNonce !== sim.cityTransitionNonce);
+        didSimSwap ||
+        (!isInitialCountry &&
+          (lastImmediateCountry !== sim.currentCountryCode ||
+            lastCityTransitionNonce !== sim.cityTransitionNonce));
       const snapCityNow = isInitialCountry || didCitySwitch;
       const blend = snapCityNow ? 1 : 1 - Math.exp(-3.2 * rawDt);
 
@@ -3267,6 +3580,10 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           selectionRing.visible = false;
           perfectBakeGroup.visible = false;
           world.thiefGroup.visible = false;
+          for (const k of Object.keys(lastRenderedObjectLevels)) {
+            delete lastRenderedObjectLevels[k];
+          }
+          lastLevelCityCode = sim.currentCountryCode;
 
           const liveCustomerIds = new Set(sim.customers.map((c) => c.id));
           customerRigs.forEach((rig, id) => {
@@ -3308,8 +3625,10 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             sim.parkingUnlocked,
           );
           lastAppliedSkinId = '';
+          lastAppliedUniformKey = '';
           lastAppliedWallColor = '';
           lastAppliedFloorStyle = '';
+          lastRenderedSignKey = '';
 
           // Reencuadrar la cámara de entrada limpia hacia la sucursal destino (evita cámaras desfasadas)
           camTransitionRef.current.active = false;
@@ -5386,6 +5705,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
+      renderer.domElement.removeEventListener('wheel', onCanvasWheel);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       if (keyLight.shadow.map) {
@@ -5447,6 +5767,12 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       perfectStarMat.dispose();
       floorTexCache.forEach((tex) => tex.dispose());
       floorTexCache.clear();
+      // Liberar todas las mallas, geometrías, materiales y texturas del mundo 3D (incluidos clones movibles)
+      disposeObject3DTree(scene);
+      world.movableClickTargets.length = 0;
+      world.shopItemClickTargets.length = 0;
+      scene.environment = null;
+      scene.fog = null;
       envRT.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {

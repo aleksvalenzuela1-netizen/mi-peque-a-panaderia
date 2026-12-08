@@ -215,8 +215,15 @@ export const StoryIntroOverlay: React.FC<StoryIntroOverlayProps> = ({
       aria-label={lang === 'en' ? 'Opening Story' : 'Historia de Apertura'}
       className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col justify-between overflow-hidden bg-[#110804] text-[#fff9ef] select-none"
     >
-      {/* Barra superior compacta: escena actual, ES/EN, sonido, SIGUIENTE / NEXT y SALTAR / SKIP */}
-      <div className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 bg-gradient-to-b from-black/85 via-black/55 to-transparent px-3 py-2 sm:px-5 sm:py-2.5">
+      {/* Barra superior compacta: escena actual, ES/EN, sonido, Siguiente y Saltar */}
+      <div
+        className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 bg-gradient-to-b from-black/85 via-black/55 to-transparent py-2 sm:py-2.5"
+        style={{
+          paddingTop: 'max(0.5rem, var(--sat))',
+          paddingLeft: 'max(0.75rem, var(--sal))',
+          paddingRight: 'max(0.75rem, var(--sar))',
+        }}
+      >
         <div className="flex min-w-0 items-center gap-2 text-xs font-semibold text-[#ffe8ba]">
           <span className="truncate font-bold text-[#ffd54f]">
             {lang === 'en' ? currentScene.titleEn : currentScene.titleEs}
@@ -301,24 +308,32 @@ export const StoryIntroOverlay: React.FC<StoryIntroOverlayProps> = ({
             )}
           </button>
 
-          {/* Botón SIGUIENTE / NEXT para pasar a la Escena 2 o comenzar al terminar */}
+          {/* Botón Siguiente para pasar a la Escena 2 o comenzar al terminar */}
           <button
             type="button"
             onClick={handleNextScene}
-            className="flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#2dd4bf]/70 bg-gradient-to-b from-[#16be7e] to-[#047857] px-2.5 py-1.5 text-[11px] font-extrabold text-white shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap sm:px-3 sm:text-xs"
+            className="flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#2dd4bf]/70 bg-gradient-to-b from-[#16be7e] to-[#047857] px-3 py-1.5 text-[11px] font-extrabold text-white shadow-md transition-transform hover:scale-[1.02] active:scale-[0.97] whitespace-nowrap sm:text-xs"
           >
-            <span>SIGUIENTE / NEXT</span>
+            <span>
+              {isLastScene
+                ? lang === 'en'
+                  ? 'Open Bakery'
+                  : 'Abrir local'
+                : lang === 'en'
+                  ? 'Next'
+                  : 'Siguiente'}
+            </span>
             <ArrowRight className="h-3.5 w-3.5 shrink-0" />
           </button>
 
-          {/* Botón SALTAR / SKIP para ir directo al juego */}
+          {/* Botón Saltar para ir directo al mostrador */}
           <button
             type="button"
             onClick={handleSkip}
-            className="flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#ffd54f]/70 bg-gradient-to-b from-[#ffbe42] to-[#e47924] px-2.5 py-1.5 text-[11px] font-extrabold text-[#2b1105] shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap sm:px-3 sm:text-xs"
+            className="flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#ffd54f]/70 bg-gradient-to-b from-[#ffbe42] to-[#e47924] px-3 py-1.5 text-[11px] font-extrabold text-[#2b1105] shadow-md transition-transform hover:scale-[1.02] active:scale-[0.97] whitespace-nowrap sm:text-xs"
           >
             <SkipForward className="h-3.5 w-3.5 shrink-0" />
-            <span>SALTAR / SKIP</span>
+            <span>{lang === 'en' ? 'Skip' : 'Saltar'}</span>
           </button>
         </div>
       </div>
@@ -363,7 +378,14 @@ export const StoryIntroOverlay: React.FC<StoryIntroOverlayProps> = ({
       </div>
 
       {/* Barra discreta de progreso inferior con indicador de Escena 1 -> 2 */}
-      <div className="relative z-20 shrink-0 px-3 pt-1.5 pb-2.5 sm:px-6 sm:pb-3">
+      <div
+        className="relative z-20 shrink-0 pt-1.5 sm:px-6"
+        style={{
+          paddingBottom: 'max(0.625rem, var(--sab))',
+          paddingLeft: 'max(0.75rem, var(--sal))',
+          paddingRight: 'max(0.75rem, var(--sar))',
+        }}
+      >
         <div className="mx-auto flex w-full max-w-4xl items-center gap-3">
           <div className="flex shrink-0 items-center gap-1" aria-hidden="true">
             {INTRO_SCENES.map((sc, idx) => (

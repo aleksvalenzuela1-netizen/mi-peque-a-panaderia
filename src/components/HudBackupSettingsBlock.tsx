@@ -6,7 +6,7 @@
  * Compartido entre Ajustes en Portada y Ajustes en Pausa para mantener comportamiento idéntico.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -138,6 +138,17 @@ export const HudBackupSettingsBlock: React.FC<HudBackupSettingsBlockProps> = ({
     });
   };
 
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const handleCopyExported = async () => {
     if (!exportedCode) return;
     try {
@@ -145,7 +156,13 @@ export const HudBackupSettingsBlock: React.FC<HudBackupSettingsBlockProps> = ({
         await navigator.clipboard.writeText(exportedCode);
       }
       setExportCopied(true);
-      window.setTimeout(() => setExportCopied(false), 1800);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setExportCopied(false);
+      }, 1800);
     } catch {
       setExportCopied(false);
     }

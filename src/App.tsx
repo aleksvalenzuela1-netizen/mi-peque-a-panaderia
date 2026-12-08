@@ -559,16 +559,39 @@ function AppContent() {
   }, [phase, activeLoader, snapshot.lastDaySummaryNonce, snapshot.lastDaySummary, closeAllOverlays]);
 
   useEffect(() => {
+    const isFreshDayOneFirstAction =
+      snapshot.level === 1 &&
+      snapshot.dayNumber === 1 &&
+      snapshot.economy.customersServed === 0;
     if (
       phase === 'playing' &&
       !activeLoader &&
+      !guideOpen &&
+      !offlineReport &&
+      !changelogOpen &&
+      !activeStoryScene &&
+      !activeEndOfDaySummary &&
+      !isFreshDayOneFirstAction &&
       dailyStreakStatus.canClaimToday &&
       !dailyStreakAutoOpened
     ) {
       setDailyStreakAutoOpened(true);
       setDailyStreakOpen(true);
     }
-  }, [phase, activeLoader, dailyStreakStatus.canClaimToday, dailyStreakAutoOpened]);
+  }, [
+    phase,
+    activeLoader,
+    guideOpen,
+    offlineReport,
+    changelogOpen,
+    activeStoryScene,
+    activeEndOfDaySummary,
+    snapshot.level,
+    snapshot.dayNumber,
+    snapshot.economy.customersServed,
+    dailyStreakStatus.canClaimToday,
+    dailyStreakAutoOpened,
+  ]);
 
   const handleViewportReady = useCallback(() => {
     setSceneReady(true);
@@ -1411,6 +1434,18 @@ function AppContent() {
     [persistNow, syncHud],
   );
 
+  const handleStartBatchBake = useCallback(
+    (pid: ProductId, batchCount = 2) => {
+      const started = simRef.current.startBatchBake(pid, batchCount);
+      if (started > 0) {
+        soundEngine.playUiTap();
+      }
+      persistNow();
+      syncHud();
+    },
+    [persistNow, syncHud],
+  );
+
   const handleAdjustPrice = useCallback(
     (pid: ProductId, delta: number) => {
       simRef.current.adjustPrice(pid, delta);
@@ -2066,7 +2101,26 @@ function AppContent() {
 
   // Disparadores automáticos de eventos narrativos conectados a los sistemas
   useEffect(() => {
-    if (phase !== 'playing' || Boolean(activeLoader) || guideOpen || Boolean(activeStoryScene)) return;
+    if (
+      phase !== 'playing' ||
+      Boolean(activeLoader) ||
+      guideOpen ||
+      Boolean(activeStoryScene) ||
+      Boolean(offlineReport) ||
+      changelogOpen ||
+      dailyStreakOpen ||
+      Boolean(activeEndOfDaySummary)
+    ) {
+      return;
+    }
+    // En la primera ciudad a nivel 1, deja que el jugador hornee y atienda primero sin interrupciones
+    if (
+      snapshot.currentCountryCode === 'mx' &&
+      snapshot.level === 1 &&
+      snapshot.economy.customersServed < 2
+    ) {
+      return;
+    }
     const accountId = getAccountProfileId(userRef.current);
     if (!storyService.isSceneSeen(accountId, snapshot.currentCountryCode, 'city_arrival')) {
       const timer = window.setTimeout(() => {
@@ -2074,7 +2128,20 @@ function AppContent() {
       }, 1200);
       return () => window.clearTimeout(timer);
     }
-  }, [phase, activeLoader, guideOpen, activeStoryScene, snapshot.currentCountryCode, triggerStoryScene]);
+  }, [
+    phase,
+    activeLoader,
+    guideOpen,
+    activeStoryScene,
+    offlineReport,
+    changelogOpen,
+    dailyStreakOpen,
+    activeEndOfDaySummary,
+    snapshot.currentCountryCode,
+    snapshot.level,
+    snapshot.economy.customersServed,
+    triggerStoryScene,
+  ]);
 
   useEffect(() => {
     if (phase !== 'playing' || Boolean(activeLoader) || Boolean(activeStoryScene)) return;
@@ -3580,6 +3647,7 @@ function AppContent() {
             onChangeTab={setActiveTab}
             onBuyFlour={handleBuyFlour}
             onStartBake={handleStartBake}
+            onStartBatchBake={handleStartBatchBake}
             onAdjustPrice={handleAdjustPrice}
             onSetPricingTier={handleSetPricingTier}
             onBuyUpgrade={handleBuyUpgrade}
@@ -4097,7 +4165,10 @@ function AppContent() {
               </div>
             )}
 
-          {phase === 'playing' && !offlineReport && (
+          {phase === 'playing' &&
+            !offlineReport &&
+            !changelogOpen &&
+            !activeEndOfDaySummary && (
             <GuideAvatar
               isOpen={guideOpen}
               step={guideStep}

@@ -21,9 +21,12 @@ import {
   BakeryFloorZoneId,
   BakerySaveData,
   BakerySnapshot,
+  CareerStatsSummary,
   CashPileEntity,
+  CityChainBonusSummary,
   FLOOR_ZONES_CATALOG,
   getHelperSkillUpgradeCost,
+  getStationStarRecipeForProduct,
   MAX_HELPER_SKILL_LEVEL,
   canPlaceMovableInPatio,
   canPlaceMovableOnSidewalk,
@@ -103,6 +106,7 @@ import {
   PlacedItemTransform,
   PlacementValidationReason,
   PRESTIGE_BONUS_PER_CITY_PCT,
+  PriorityProductRecommendation,
   computePriceForTier,
   getPricingTierFromRatio,
   PricingTier,
@@ -112,6 +116,7 @@ import {
   PROMOTER_SKINS_CATALOG,
   PromoterSkinId,
   SALON_SEATING_UNLOCK_LEVEL,
+  STATION_STAR_RECIPES,
   SecurityUpgradeId,
   SessionMissionItem,
   ShopItemId,
@@ -392,6 +397,9 @@ export class BakerySimulation {
   thievesFoiled = 0;
   nightsSecured = 0;
   lifetimeRevenueAllCycles = 0;
+  careerBreadsBaked = 0;
+  careerCustomersServed = 0;
+  careerBestStreak = 0;
   private lastClockHour = 8;
 
   // --- Expansión v1.2: Panaderos Principales, Crítico VIP, Súper Panadería Central, Racha y x3 ---
@@ -511,6 +519,198 @@ export class BakerySimulation {
 
   getPrestigeBonusPct(): number {
     return this.conqueredCountries.length * PRESTIGE_BONUS_PER_CITY_PCT;
+  }
+
+  isHighDemandActive(): boolean {
+    if (this.rushHourActive || this.weatherId === 'festival') return true;
+    let activeQueue = 0;
+    for (let i = 0; i < this.customers.length; i++) {
+      const st = this.customers[i].state;
+      if (st === 'queuing' || st === 'paying') {
+        activeQueue++;
+        if (activeQueue >= 2) return true;
+      }
+    }
+    return false;
+  }
+
+  getCityChainBonusSummary(
+    precomputedSummary?: Record<string, CityBranchSummary>,
+    precomputedUnlocked?: string[],
+  ): CityChainBonusSummary {
+    const unlockedCities = (precomputedUnlocked ?? this.getUnlockedCountryCodes()).length;
+    const summary = precomputedSummary ?? this.buildCityProgressSummary();
+    const branches = Object.values(summary);
+    const activeBranches = Math.max(1, branches.length);
+    const developedBranches = branches.filter(
+      (b) =>
+        b.level >= 2 ||
+        (b.staffCount ?? 0) >= 1 ||
+        (b.zonesCount ?? 0) >= 1 ||
+        (b.expansionLevel ?? 0) >= 1,
+    ).length;
+
+    const cityUnlockBonus = Math.min(40, Math.max(0, unlockedCities - 1) * 4);
+    const branchDevBonus = Math.min(30, developedBranches * 3);
+    const incomeBonusPct = cityUnlockBonus + branchDevBonus;
+    const prestigeBonusPct = Math.round(incomeBonusPct * 0.5);
+
+    const nextMilestoneEs =
+      unlockedCities <= 1
+        ? 'Desbloquea tu 2ª ciudad (+4% cadena) o mejora tu sucursal actual (+3%).'
+        : developedBranches < unlockedCities
+          ? `Mejora ${unlockedCities - developedBranches} sucursal(es) desbloqueada(s) a Nv.2 o con zona/equipo (+3% c/u).`
+          : 'Desbloquea nuevas ciudades en el mapa para seguir acumulando +4% por sucursal.';
+    const nextMilestoneEn =
+      unlockedCities <= 1
+        ? 'Unlock a 2nd city (+4% chain) or develop your current branch (+3%).'
+        : developedBranches < unlockedCities
+          ? `Upgrade ${unlockedCities - developedBranches} unlocked branch(es) to Lv.2 or add a zone/staff (+3% each).`
+          : 'Unlock more cities on the map to keep stacking +4% per branch.';
+
+    return {
+      unlockedCities,
+      activeBranches,
+      developedBranches,
+      incomeBonusPct,
+      prestigeBonusPct,
+      nextMilestoneEs,
+      nextMilestoneEn,
+    };
+  }
+
+  private computePriorityRecommendation(
+    safeProducts: Record<ProductId, ProductState>,
+    urgentOrders: UrgentOrderSummary[],
+  ): PriorityProductRecommendation | null {
+    const isHighDemand = this.isHighDemandActive();
+    const maxStock = this.getMaxStockPerProduct();
+
+    // 1. Prioridad máxima: producto agotado que clientes en fila están esperando ya
+    const urgentOos = urgentOrders.find((u) => u.outOfStock && this.isProductOrderable(u.productId));
+    if (urgentOos) {
+      const starCfg = getStationStarRecipeForProduct(urgentOos.productId, this.unlockedFloorZones);
+      const featuredBonus = urgentOos.productId === this.dailyFeaturedProductId ? 35 : 0;
+      const starBonus = starCfg && isHighDemand ? starCfg.highDemandBonusPct : 0;
+      return {
+        productId: urgentOos.productId,
+        reason: 'urgent_out_of_stock',
+        bonusPct: Math.max(featuredBonus, starBonus),
+        stationZoneId: starCfg?.zoneId ?? null,
+        waitingCount: urgentOos.waitingCount,
+        isHighDemand,
+      };
+    }
+
+    // 2. Receta estrella de estación desbloqueada con alta demanda activa
+    const orderableIds = this.getOrderableProductIds();
+    const starCandidates = orderableIds
+      .map((pid) => ({
+        pid,
+        star: getStationStarRecipeForProduct(pid, this.unlockedFloorZones),
+        stock: safeProducts[pid]?.stock ?? 0,
+        price: safeProducts[pid]?.price ?? PRODUCTS_CATALOG[pid].fairPrice,
+      }))
+      .filter((item): item is typeof item & { star: NonNullable<typeof item.star> } => item.star !== null);
+
+    if (isHighDemand && starCandidates.length > 0) {
+      const needStockStars = starCandidates
+        .filter((item) => item.stock < maxStock)
+        .sort((a, b) => {
+          const scoreA = a.star.highDemandBonusPct * 1.4 + a.price * 3 - a.stock * 4;
+          const scoreB = b.star.highDemandBonusPct * 1.4 + b.price * 3 - b.stock * 4;
+          return scoreB - scoreA;
+        });
+      const pick = needStockStars[0] ?? starCandidates[0];
+      return {
+        productId: pick.pid,
+        reason: 'star_high_demand',
+        bonusPct:
+          pick.star.highDemandBonusPct + (pick.pid === this.dailyFeaturedProductId ? 35 : 0),
+        stationZoneId: pick.star.zoneId,
+        waitingCount: urgentOrders.find((u) => u.productId === pick.pid)?.waitingCount ?? 0,
+        isHighDemand: true,
+      };
+    }
+
+    // 3. Producto estrella del día durante alta demanda o con stock bajo
+    if (
+      this.dailyFeaturedProductId &&
+      this.isProductOrderable(this.dailyFeaturedProductId) &&
+      (isHighDemand || (safeProducts[this.dailyFeaturedProductId]?.stock ?? 0) < Math.ceil(maxStock * 0.65))
+    ) {
+      const starCfg = getStationStarRecipeForProduct(
+        this.dailyFeaturedProductId,
+        this.unlockedFloorZones,
+      );
+      return {
+        productId: this.dailyFeaturedProductId,
+        reason: 'featured_high_demand',
+        bonusPct: 35 + (starCfg && isHighDemand ? starCfg.highDemandBonusPct : 0),
+        stationZoneId: starCfg?.zoneId ?? null,
+        waitingCount:
+          urgentOrders.find((u) => u.productId === this.dailyFeaturedProductId)?.waitingCount ?? 0,
+        isHighDemand,
+      };
+    }
+
+    // 4. Receta estrella de estación con menor inventario disponible para preparar antes de la siguiente oleada
+    if (starCandidates.length > 0) {
+      starCandidates.sort((a, b) => a.stock - b.stock || b.price - a.price);
+      const pick = starCandidates[0];
+      return {
+        productId: pick.pid,
+        reason: 'low_stock_star',
+        bonusPct: pick.star.highDemandBonusPct,
+        stationZoneId: pick.star.zoneId,
+        waitingCount: urgentOrders.find((u) => u.productId === pick.pid)?.waitingCount ?? 0,
+        isHighDemand,
+      };
+    }
+
+    return null;
+  }
+
+  private buildCareerStatsSummary(chainBonus: CityChainBonusSummary): CareerStatsSummary {
+    let topProductId: ProductId | null = null;
+    let topProductSold = 0;
+    for (const [pid, st] of Object.entries(this.products)) {
+      const sold = Math.max(0, Math.floor(st?.totalSold ?? 0));
+      if (sold > topProductSold) {
+        topProductSold = sold;
+        topProductId = pid as ProductId;
+      }
+    }
+
+    const totalBreadsBaked = Math.max(
+      this.careerBreadsBaked,
+      Math.floor(this.economy.totalBreadsBaked ?? 0),
+    );
+    const totalCustomersServed = Math.max(
+      this.careerCustomersServed,
+      Math.floor(this.economy.customersServed ?? 0),
+    );
+    const bestServiceStreak = Math.max(
+      this.careerBestStreak,
+      this.serviceStreak,
+      Math.floor(this.economy.bestHappyStreak ?? 0),
+    );
+    const lifetimeRevenue =
+      Math.round(Math.max(this.lifetimeRevenueAllCycles, this.economy.totalRevenue) * 100) / 100;
+
+    return {
+      totalBreadsBaked,
+      totalCustomersServed,
+      bestServiceStreak,
+      lifetimeRevenue,
+      totalBatchesBaked: Math.max(0, Math.floor(this.economy.batchesBaked ?? 0)),
+      perfectBakesCount: Math.max(0, Math.floor(this.perfectBakesCount)),
+      nightsSurvived: Math.max(0, Math.floor(this.nightsSurvived)),
+      unlockedCitiesCount: chainBonus.unlockedCities,
+      developedBranchesCount: chainBonus.developedBranches,
+      topProductId,
+      topProductSold,
+    };
   }
 
   canRelocateCity(): boolean {
@@ -4498,6 +4698,31 @@ export class BakerySimulation {
     return true;
   }
 
+  /**
+   * Horneado por tandas: inicia hasta `batchCount` charolas simultáneas en hornos libres.
+   * Desde la 2ª charola de la tanda se aplica un ahorro estratégico de 10% en harina (mín. 1 kg).
+   */
+  startBatchBake(pid: ProductId, batchCount = 2): number {
+    const targetCount = Math.max(1, Math.min(3, Math.floor(batchCount)));
+    const cfg = PRODUCTS_CATALOG[pid];
+    if (!cfg || !this.isProductOrderable(pid)) return 0;
+
+    let started = 0;
+    for (let i = 0; i < targetCount; i++) {
+      const flourBefore = this.flourKg;
+      if (!this.startBake(pid)) break;
+      started++;
+      // Reembolso de ahorro por horneado en tanda (10% harina en charolas adicionales)
+      if (i >= 1 && cfg.flourCost >= 2) {
+        const rebate = Math.round(cfg.flourCost * 0.1 * 10) / 10;
+        if (rebate > 0 && this.flourKg < flourBefore) {
+          this.flourKg = clampStockValue(this.flourKg + rebate, this.maxFlourKg);
+        }
+      }
+    }
+    return started;
+  }
+
   buyFlour(): boolean {
     if (this.money < FLOUR_PACK_COST) {
       this.setNotice(`Requiere $${FLOUR_PACK_COST} para comprar harina`);
@@ -4886,10 +5111,12 @@ export class BakerySimulation {
         )
       : 1;
     const cashierCapValuePct = hasCashier ? Math.max(0, cashierCapLv - 1) * 2.5 : 0;
+    const chainBonus = this.getCityChainBonusSummary();
     const saleValueBonusPct =
       this.getPlacedItemStatBonusPct('sale_value') +
       this.getSecretRecipeBonusPct() +
       this.getGoldenCrumbsBonusPct() +
+      chainBonus.incomeBonusPct +
       cashierCapValuePct;
     const itemTipBonusPct = this.getPlacedItemStatBonusPct('tips');
     const weatherTipBonusPct = DYNAMIC_WEATHER_CONFIG[this.weatherId].tipBonusPct;
@@ -4912,7 +5139,17 @@ export class BakerySimulation {
       Boolean(PRODUCTS_CATALOG[c.desiredProduct]?.isBeverage)
         ? 25
         : 0;
-    let salePrice = pState.price * (1 + (saleValueBonusPct + coldPastryBonusPct + coffeeBarBonusPct) / 100);
+    const starRecipeCfg = getStationStarRecipeForProduct(c.desiredProduct, this.unlockedFloorZones);
+    const highDemandStarBonusPct =
+      starRecipeCfg && this.isHighDemandActive() ? starRecipeCfg.highDemandBonusPct : 0;
+    let salePrice =
+      pState.price *
+      (1 +
+        (saleValueBonusPct +
+          coldPastryBonusPct +
+          coffeeBarBonusPct +
+          highDemandStarBonusPct) /
+          100);
     let usedGoldenLoaf = false;
     if ((pState.goldenStock ?? 0) > 0) {
       pState.goldenStock = Math.max(0, Math.min(pState.stock, (pState.goldenStock ?? 0) - 1));
@@ -4972,7 +5209,8 @@ export class BakerySimulation {
           } else {
             bakeryPortion += pairPrice;
           }
-          salonComboTip = Math.round(salePrice * 0.2 * 100) / 100;
+          const comboTipRate = this.unlockedFloorZones.has('coffee_bar') ? 0.35 : 0.2;
+          salonComboTip = Math.round(salePrice * comboTipRate * 100) / 100;
           salonExtraXp = 5;
           comboTriggered = true;
           c.hasSalonCombo = true;
@@ -5014,6 +5252,9 @@ export class BakerySimulation {
     let triggeredFestiveMilestone = false;
     if (waitRatio < 0.72) {
       this.serviceStreak++;
+      if (this.serviceStreak > this.careerBestStreak) {
+        this.careerBestStreak = this.serviceStreak;
+      }
       if (this.serviceStreak >= 5 && this.serviceStreak % 5 === 0) {
         this.festiveStreakRemaining = 30;
         this.festiveStreakNonce++;
@@ -5021,7 +5262,7 @@ export class BakerySimulation {
       }
     }
 
-    const prestigePct = this.getPrestigeBonusPct();
+    const prestigePct = this.getPrestigeBonusPct() + chainBonus.prestigeBonusPct;
     const sanitationTipPct = (this.upgrades.sanitationCare ?? 0) * 2.4;
     const promoterSkinCfg = PROMOTER_SKINS_CATALOG.find((s) => s.id === this.promoterSkinId);
     const promoterTipPct =
@@ -5114,6 +5355,10 @@ export class BakerySimulation {
       this.spawnCashPile('register', cashSpot.x, cashSpot.z, totalEarned);
     }
     this.economy.customersServed++;
+    this.careerCustomersServed = Math.max(
+      this.careerCustomersServed + 1,
+      this.economy.customersServed,
+    );
     this.addXp(4 + salonExtraXp + personalityExtraXp);
 
     // Emitir moneda flotante dorada directamente sobre la caja registradora (solo si > 0)
@@ -5784,6 +6029,10 @@ export class BakerySimulation {
 
             this.economy.batchesBaked++;
             this.economy.totalBreadsBaked += stockRes.actualDelta;
+            this.careerBreadsBaked = Math.max(
+              this.careerBreadsBaked + stockRes.actualDelta,
+              this.economy.totalBreadsBaked,
+            );
             this.addXp(6);
             const ovenPos = this.getOvenWorldPos(b.ovenIndex);
             this.pendingEvents.push({
@@ -6382,6 +6631,9 @@ export class BakerySimulation {
     this.perfectFreshCharges = Math.min(9, this.perfectFreshCharges + 3);
     this.perfectFreshProductId = opp.productId as ProductId;
     this.serviceStreak += 2;
+    if (this.serviceStreak > this.careerBestStreak) {
+      this.careerBestStreak = this.serviceStreak;
+    }
 
     const baseBonus = 18 + this.level * 8;
     const bonusMult = 1 + (this.getSecretRecipeBonusPct() + this.getGoldenCrumbsBonusPct()) / 100;
@@ -6404,6 +6656,10 @@ export class BakerySimulation {
         pState.stock = stockRes.next;
         bonusBreadAdded = stockRes.actualDelta;
         this.economy.totalBreadsBaked += bonusBreadAdded;
+        this.careerBreadsBaked = Math.max(
+          this.careerBreadsBaked + bonusBreadAdded,
+          this.economy.totalBreadsBaked,
+        );
       }
     }
 
@@ -6574,6 +6830,9 @@ export class BakerySimulation {
     this.activeVipCritic = null;
     this.economy.vipServed++;
     this.serviceStreak += 3;
+    if (this.serviceStreak > this.careerBestStreak) {
+      this.careerBestStreak = this.serviceStreak;
+    }
     this.vipCriticSpawnTimer = 72;
     this.setNotice('¡Pedido VIP entregado! Abre tu Cofre de Recompensa.');
     return true;
@@ -7051,6 +7310,13 @@ export class BakerySimulation {
       dayExtendedShiftCost: this.dayExtendedShiftCost,
       unlockedFloorZones: Array.from(this.unlockedFloorZones),
       pendingCashPiles: this.cashPiles.map((p) => ({ ...p })),
+      careerBreadsBaked: Math.max(this.careerBreadsBaked, this.economy.totalBreadsBaked ?? 0),
+      careerCustomersServed: Math.max(this.careerCustomersServed, this.economy.customersServed ?? 0),
+      careerBestStreak: Math.max(
+        this.careerBestStreak,
+        this.serviceStreak,
+        this.economy.bestHappyStreak ?? 0,
+      ),
     };
   }
 
@@ -7300,6 +7566,25 @@ export class BakerySimulation {
     if (typeof data.serviceStreak === 'number' && Number.isFinite(data.serviceStreak)) {
       this.serviceStreak = Math.max(0, Math.floor(data.serviceStreak));
     }
+    this.careerBreadsBaked = Math.max(
+      typeof data.careerBreadsBaked === 'number' && Number.isFinite(data.careerBreadsBaked)
+        ? Math.floor(data.careerBreadsBaked)
+        : 0,
+      Math.floor(this.economy.totalBreadsBaked ?? 0),
+    );
+    this.careerCustomersServed = Math.max(
+      typeof data.careerCustomersServed === 'number' && Number.isFinite(data.careerCustomersServed)
+        ? Math.floor(data.careerCustomersServed)
+        : 0,
+      Math.floor(this.economy.customersServed ?? 0),
+    );
+    this.careerBestStreak = Math.max(
+      typeof data.careerBestStreak === 'number' && Number.isFinite(data.careerBestStreak)
+        ? Math.floor(data.careerBestStreak)
+        : 0,
+      this.serviceStreak,
+      Math.floor(this.economy.bestHappyStreak ?? 0),
+    );
     if (typeof data.perfectFreshCharges === 'number' && Number.isFinite(data.perfectFreshCharges)) {
       this.perfectFreshCharges = Math.max(0, Math.min(9, Math.floor(data.perfectFreshCharges)));
     }
@@ -7517,6 +7802,11 @@ export class BakerySimulation {
       }
     }
 
+    const cityProgressSummary = this.buildCityProgressSummary();
+    const chainBonus = this.getCityChainBonusSummary(cityProgressSummary, unlockedCountries);
+    const priorityRecommendation = this.computePriorityRecommendation(safeProducts, urgentOrders);
+    const careerStats = this.buildCareerStatsSummary(chainBonus);
+
     return {
       bakeryName: this.bakeryName,
       expansionLevel: this.expansionLevel,
@@ -7550,7 +7840,7 @@ export class BakerySimulation {
       unlockedCountries,
       unseenUnlockedCountries,
       highestCityLevel: this.getEffectiveWorldUnlockLevel(),
-      cityProgressSummary: this.buildCityProgressSummary(),
+      cityProgressSummary,
       prestigeBonusPct: this.getPrestigeBonusPct(),
       canRelocateCity: this.canRelocateCity(),
       cityMastered: this.cityMastered,
@@ -7715,6 +8005,10 @@ export class BakerySimulation {
         this.cashPiles.reduce((sum, p) => sum + p.amount, 0) * 100,
       ) / 100,
       pendingCashPilesCount: this.cashPiles.length,
+      isHighDemandNow: this.isHighDemandActive(),
+      priorityRecommendation,
+      chainBonus,
+      careerStats,
     };
   }
 }

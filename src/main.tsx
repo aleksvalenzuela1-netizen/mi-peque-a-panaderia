@@ -40,7 +40,11 @@ class RootErrorBoundary extends React.Component<
   }
 }
 
+let appMounted = false;
+
 function mountApp(): void {
+  if (appMounted) return;
+  appMounted = true;
   let rootEl = document.getElementById('root');
   if (!rootEl) {
     rootEl = document.createElement('div');
@@ -104,10 +108,15 @@ if (
           });
         });
 
-        // Re-check for new Vercel builds whenever the player returns to the app
+        // Re-check for new Vercel builds when the player returns (throttled to avoid rapid reload spam)
+        let lastSwUpdateCheckAt = Date.now();
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') {
-            void registration.update().catch(() => {});
+            const now = Date.now();
+            if (now - lastSwUpdateCheckAt >= 5 * 60 * 1000) {
+              lastSwUpdateCheckAt = now;
+              void registration.update().catch(() => {});
+            }
           }
         });
       })

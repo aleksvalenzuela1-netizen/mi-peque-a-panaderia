@@ -152,6 +152,7 @@ class BakerySoundEngine {
       }
     });
     window.addEventListener('pagehide', handleHidden);
+    window.addEventListener('beforeunload', handleHidden);
     window.addEventListener('pageshow', (e) => {
       if (e.persisted || !document.hidden) {
         handleVisible();
@@ -610,16 +611,21 @@ class BakerySoundEngine {
     }
 
     const lookahead = 0.28;
-    // Evitar ráfaga si la pestaña estuvo suspendida mucho tiempo
-    if (this.nextStepTime < this.ctx.currentTime - 0.5) {
+    // Evitar ráfaga de notas encimadas tras suspensión, recarga rápida o estrangulamiento de pestaña
+    if (
+      this.nextStepTime < this.ctx.currentTime - 0.18 ||
+      this.nextStepTime > this.ctx.currentTime + 2.0
+    ) {
       this.nextStepTime = this.ctx.currentTime + 0.06;
     }
 
-    while (this.nextStepTime < this.ctx.currentTime + lookahead) {
+    let scheduledSteps = 0;
+    while (this.nextStepTime < this.ctx.currentTime + lookahead && scheduledSteps < 4) {
       const subStep = this.currentStep % 8;
       this.scheduleStep(this.currentStep, this.nextStepTime);
       this.nextStepTime += this.getStepDurationSeconds(subStep);
       this.currentStep = (this.currentStep + 1) % 32;
+      scheduledSteps += 1;
     }
   }
 

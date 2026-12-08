@@ -32,12 +32,12 @@ const MODE_TIMINGS: Record<
   LoadingScreenMode,
   { minDisplayMs: number; safetyMaxMs: number; holdAtFullMs: number; fadeMs: number }
 > = {
-  // ~5.0s total (4580ms carga + 120ms en 100% + 300ms fade-out)
-  initial: { minDisplayMs: 4580, safetyMaxMs: 5400, holdAtFullMs: 120, fadeMs: 300 },
-  // ~3.0s total (2600ms carga + 100ms en 100% + 300ms fade-out)
-  transition: { minDisplayMs: 2600, safetyMaxMs: 3200, holdAtFullMs: 100, fadeMs: 300 },
-  // ~2.5s total (2100ms carga + 100ms en 100% + 300ms fade-out)
-  account: { minDisplayMs: 2100, safetyMaxMs: 2700, holdAtFullMs: 100, fadeMs: 300 },
+  // Arranque ágil (~1.75s cuando la escena 3D ya está lista)
+  initial: { minDisplayMs: 1450, safetyMaxMs: 2800, holdAtFullMs: 80, fadeMs: 220 },
+  // Transición rápida entre vistas o mapas (~1.2s total)
+  transition: { minDisplayMs: 950, safetyMaxMs: 1600, holdAtFullMs: 70, fadeMs: 200 },
+  // Acceso rápido a cuenta/partida (~0.9s total)
+  account: { minDisplayMs: 650, safetyMaxMs: 1200, holdAtFullMs: 60, fadeMs: 180 },
 };
 
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({

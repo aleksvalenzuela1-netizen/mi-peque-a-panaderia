@@ -282,7 +282,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     const stageTop = (vh - stageH) / 2;
 
     const rawTop = stageTop + stageH * 0.342;
-    const rawHeight = Math.max(36, stageH * 0.062);
+    const rawHeight = Math.max(44, stageH * 0.062);
     const rawLeftContinue = stageLeft + stageW * 0.373;
     const rawLeftPlay = stageLeft + stageW * 0.506;
     const rawBtnWidth = stageW * 0.121;
@@ -300,13 +300,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           left: pairLeft,
           top: rawTop,
           width: clampedBtnW,
-          height: Math.max(42, rawHeight),
+          height: Math.max(44, rawHeight),
         },
         playRect: {
           left: pairLeft + clampedBtnW + gap,
           top: rawTop,
           width: clampedBtnW,
-          height: Math.max(42, rawHeight),
+          height: Math.max(44, rawHeight),
         },
       };
     }
@@ -334,7 +334,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     setExiting(true);
     setAccountModalOpen(false);
     setTitleSettingsOpen(false);
-    const fadeDelay = isLowSpec ? 140 : 280;
+    const fadeDelay = isLowSpec ? 100 : 180;
     exitTimerRef.current = window.setTimeout(() => {
       exitTimerRef.current = null;
       callback();

@@ -20,7 +20,9 @@ import {
   Droplets,
   Expand,
   Film,
+  Flame,
   FlaskConical,
+  Layers,
   Lock,
   MapPin,
   Maximize2,
@@ -31,11 +33,13 @@ import {
   ShieldCheck,
   ShoppingBag,
   TrendingUp,
+  Trophy,
   Tv,
   Users,
   X,
   Zap,
 } from 'lucide-react';
+import { formatCompactCurrency, formatCompactNumber } from '../utils/inventorySafe';
 import {
   ArtisanOvenIcon,
   ArtisanStarIcon,
@@ -88,6 +92,7 @@ import {
   getHelperSkillUpgradeCost,
   getMovableItemStatPoints,
   getPricingTierFromRatio,
+  getStationStarRecipeForProduct,
   hasOwnedShopBaseItem,
   isProductEligibleForOrders,
   MAX_HELPER_SKILL_LEVEL,
@@ -106,6 +111,7 @@ import {
   STAFF_HIRE_COSTS,
   STAFF_SECURITY_UNLOCK_LEVEL,
   StaffRole,
+  STATION_STAR_RECIPES,
   StationId,
   UpgradeId,
   UPGRADES_CATALOG,
@@ -121,6 +127,7 @@ interface ManagementDockProps {
   onChangeTab: (tab: DockTab) => void;
   onBuyFlour: () => void;
   onStartBake: (productId: ProductId) => void;
+  onStartBatchBake?: (productId: ProductId, batchCount?: number) => void;
   onAdjustPrice: (productId: ProductId, delta: number) => void;
   onSetPricingTier?: (productId: ProductId, tier: PricingTier) => void;
   onBuyUpgrade: (upgradeId: UpgradeId) => void;
@@ -163,6 +170,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
   onChangeTab,
   onBuyFlour,
   onStartBake,
+  onStartBatchBake,
   onAdjustPrice,
   onSetPricingTier,
   onBuyUpgrade,
@@ -410,6 +418,18 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 </button>
               );
             })()}
+            <button
+              type="button"
+              onClick={() => onChangeTab('career')}
+              className={`flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-[2px] text-[9.5px] font-bold transition-colors whitespace-nowrap ${
+                activeTab === 'career'
+                  ? 'bg-gradient-to-b from-[#d97706] to-[#9a3412] text-white shadow-2xs'
+                  : 'text-[#fde6c4] hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Trophy strokeWidth={2} className="h-3 w-3 shrink-0" />
+              <span>{lang === 'en' ? 'Career' : 'Trayectoria'}</span>
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-1">
@@ -599,6 +619,105 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                 </div>
               )}
 
+              {snapshot.priorityRecommendation && (() => {
+                const rec = snapshot.priorityRecommendation;
+                const recCfg = PRODUCTS_CATALOG[rec.productId];
+                const recText = getProductText(rec.productId, lang);
+                const recState = snapshot.products[rec.productId];
+                const recStar = getStationStarRecipeForProduct(
+                  rec.productId,
+                  snapshot.unlockedFloorZones,
+                );
+                const freeSlots = Math.max(0, snapshot.maxOvenSlots - snapshot.activeBatches.length);
+                const canOne =
+                  freeSlots >= 1 &&
+                  recState.stock < snapshot.maxStockPerProduct &&
+                  snapshot.flourKg >= recCfg.flourCost;
+                const canTwo =
+                  Boolean(onStartBatchBake) &&
+                  freeSlots >= 2 &&
+                  recState.stock < snapshot.maxStockPerProduct &&
+                  snapshot.flourKg >= recCfg.flourCost * 2;
+                const reasonLabel =
+                  rec.reason === 'urgent_out_of_stock'
+                    ? lang === 'en'
+                      ? `Out of stock · ${rec.waitingCount} waiting`
+                      : `Agotado · ${rec.waitingCount} en fila`
+                    : rec.reason === 'star_high_demand'
+                      ? lang === 'en'
+                        ? `High-demand star · ${recStar?.stationShortEn ?? 'Station'} (+${rec.bonusPct}%)`
+                        : `Estrella en alta demanda · ${recStar?.stationShortEs ?? 'Estación'} (+${rec.bonusPct}%)`
+                      : rec.reason === 'featured_high_demand'
+                        ? lang === 'en'
+                          ? `Daily special in demand (+${rec.bonusPct}%)`
+                          : `Especial del día en auge (+${rec.bonusPct}%)`
+                        : lang === 'en'
+                          ? `Low stock star · ${recStar?.stationShortEn ?? 'Station'} (+${rec.bonusPct}%)`
+                          : `Receta estrella baja · ${recStar?.stationShortEs ?? 'Estación'} (+${rec.bonusPct}%)`;
+                return (
+                  <div
+                    className={`flex flex-wrap items-center justify-between gap-1.5 rounded-lg border px-2 py-1 text-[10px] ${
+                      rec.reason === 'urgent_out_of_stock'
+                        ? 'border-[#ef4444]/60 bg-[#fff5f5] text-[#7f1d1d]'
+                        : rec.isHighDemand
+                          ? 'border-[#d97706]/65 bg-gradient-to-r from-[#fffbeb] via-[#fef3c7]/80 to-[#fffbeb] text-[#5a2813]'
+                          : 'border-[#0d9488]/45 bg-[#f0fdfa] text-[#115e59]'
+                    }`}
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <Flame
+                        strokeWidth={2}
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          rec.reason === 'urgent_out_of_stock'
+                            ? 'text-[#dc2626]'
+                            : rec.isHighDemand
+                              ? 'text-[#d97706]'
+                              : 'text-[#0d9488]'
+                        }`}
+                      />
+                      <span className="truncate">
+                        <span className="font-extrabold">
+                          {lang === 'en' ? 'Prioritize:' : 'Priorizar:'}{' '}
+                        </span>
+                        <span className="font-extrabold text-[#361c10]">{recText.name}</span>
+                        <span aria-hidden="true" className="mx-1 opacity-50">
+                          ·
+                        </span>
+                        <span className="font-semibold opacity-90">{reasonLabel}</span>
+                      </span>
+                    </div>
+                    {!snapshot.hasBakerStaff && (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={!canOne}
+                          onClick={() => onStartBake(rec.productId)}
+                          className="cursor-pointer rounded bg-[#d97706] px-1.5 py-0.5 text-[9.5px] font-extrabold text-white transition-colors hover:bg-[#b45309] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
+                        >
+                          {lang === 'en' ? 'Bake' : 'Hornear'}
+                        </button>
+                        {onStartBatchBake && snapshot.maxOvenSlots >= 2 && (
+                          <button
+                            type="button"
+                            disabled={!canTwo}
+                            onClick={() => onStartBatchBake(rec.productId, 2)}
+                            title={
+                              lang === 'en'
+                                ? 'Batch bake 2 trays (-10% flour on 2nd tray)'
+                                : 'Hornear tanda ×2 (-10% harina en la 2ª charola)'
+                            }
+                            className="inline-flex cursor-pointer items-center gap-0.5 rounded bg-[#5a2813] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#ffd54f] transition-colors hover:bg-[#703318] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
+                          >
+                            <Layers className="h-2.5 w-2.5 shrink-0" />
+                            <span>×2</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 sm:gap-1.5 lg:grid-cols-4">
               {bakeProductIds.slice(pageStart, pageStart + ITEMS_PER_PAGE).map((pid) => {
                 const cfg = PRODUCTS_CATALOG[pid];
@@ -669,11 +788,22 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   snapshot.activeBatches.length < snapshot.maxOvenSlots &&
                   state.stock < maxStock &&
                   snapshot.flourKg >= cfg.flourCost;
+                const freeOvenSlots = Math.max(
+                  0,
+                  snapshot.maxOvenSlots - snapshot.activeBatches.length,
+                );
+                const canBatchBake =
+                  Boolean(onStartBatchBake) &&
+                  freeOvenSlots >= 2 &&
+                  state.stock < maxStock &&
+                  snapshot.flourKg >= cfg.flourCost * 2;
 
                 const bakingCount = snapshot.activeBatches.filter(
                   (b) => b.productId === pid,
                 ).length;
                 const isFeatured = pid === snapshot.dailyFeaturedProductId;
+                const starCfg = getStationStarRecipeForProduct(pid, snapshot.unlockedFloorZones);
+                const isPriority = snapshot.priorityRecommendation?.productId === pid;
                 const urgentCount = snapshot.urgentProductCounts?.[pid] ?? 0;
                 const isUrgentNeed = urgentCount > 0 && state.stock <= 0;
                 const trayExtra = snapshot.hasBakerStaff
@@ -688,11 +818,13 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         ? 'border-[#ef4444]/80 bg-gradient-to-b from-[#fff5f5] to-[#fee2e2]/45 ring-1 ring-[#ef4444]/35'
                         : isFeatured
                           ? 'border-[#eab308] bg-gradient-to-b from-[#fffbeb] to-[#fef3c7] ring-1 ring-[#facc15]/50'
-                          : urgentCount > 0
-                            ? 'border-[#f59e0b]/75 bg-[#fffaf0]'
-                            : originCountry
-                              ? 'border-[#f59e0b]/50 bg-[#fff9e2]'
-                              : 'border-[#ecc38b]/55 bg-[#fffaf1]'
+                          : isPriority
+                            ? 'border-[#d97706] bg-gradient-to-b from-[#fffdf4] to-[#fef3c7]/60 ring-1 ring-[#f59e0b]/40'
+                            : urgentCount > 0
+                              ? 'border-[#f59e0b]/75 bg-[#fffaf0]'
+                              : originCountry
+                                ? 'border-[#f59e0b]/50 bg-[#fff9e2]'
+                                : 'border-[#ecc38b]/55 bg-[#fffaf1]'
                     }`}
                   >
                     <div>
@@ -775,6 +907,29 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                           </span>
                         )}
                       </div>
+                      {starCfg && (
+                        <div className="mt-0.5 flex items-center justify-between gap-1 text-[9.5px] leading-tight">
+                          <span className="truncate font-bold text-[#0f766e]">
+                            {lang === 'en'
+                              ? `Star · ${starCfg.stationShortEn}`
+                              : `Estrella · ${starCfg.stationShortEs}`}
+                          </span>
+                          <span
+                            className={`font-mono-tabular shrink-0 font-extrabold ${
+                              snapshot.isHighDemandNow ? 'text-[#b45309]' : 'text-[#8a5b3c]'
+                            }`}
+                          >
+                            +{starCfg.highDemandBonusPct}%{' '}
+                            {snapshot.isHighDemandNow
+                              ? lang === 'en'
+                                ? 'LIVE'
+                                : 'ACTIVO'
+                              : lang === 'en'
+                                ? 'peak'
+                                : 'pico'}
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     {/* Control de precio y estrategia rápida */}
@@ -895,18 +1050,36 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                                   : 'Horno Automático'}
                         </div>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => onStartBake(pid)}
-                          disabled={!canBake}
-                          className="flex-1 cursor-pointer rounded-md bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-1.5 py-0.5 text-[10.5px] font-extrabold text-[#3f1a06] shadow-2xs transition-colors hover:from-[#ffe378] hover:via-[#fcbd36] hover:to-[#f29822] disabled:cursor-not-allowed disabled:opacity-45"
-                        >
-                          {state.stock >= maxStock
-                            ? lang === 'en'
-                              ? 'Showcase Full'
-                              : 'Vitrina llena'
-                            : `${t.bakeBtn} (+${cfg.batchSize})`}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onStartBake(pid)}
+                            disabled={!canBake}
+                            className="flex-1 cursor-pointer rounded-md bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-1.5 py-0.5 text-[10.5px] font-extrabold text-[#3f1a06] shadow-2xs transition-colors hover:from-[#ffe378] hover:via-[#fcbd36] hover:to-[#f29822] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
+                          >
+                            {state.stock >= maxStock
+                              ? lang === 'en'
+                                ? 'Showcase Full'
+                                : 'Vitrina llena'
+                              : `${t.bakeBtn} (+${cfg.batchSize})`}
+                          </button>
+                          {onStartBatchBake && snapshot.maxOvenSlots >= 2 && state.stock < maxStock && (
+                            <button
+                              type="button"
+                              onClick={() => onStartBatchBake(pid, 2)}
+                              disabled={!canBatchBake}
+                              title={
+                                lang === 'en'
+                                  ? `Batch bake ×2 (+${cfg.batchSize * 2}) · saves 10% flour on 2nd tray`
+                                  : `Hornear tanda ×2 (+${cfg.batchSize * 2}) · ahorra 10% harina en la 2ª charola`
+                              }
+                              className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-md border border-[#b45309]/45 bg-[#5a2813] px-1.5 py-0.5 text-[10px] font-extrabold text-[#ffd54f] shadow-2xs transition-colors hover:bg-[#703318] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+                            >
+                              <Layers className="h-2.5 w-2.5 shrink-0" />
+                              <span>×2</span>
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
@@ -1155,6 +1328,21 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   </div>
                 </div>
               </div>
+
+              {snapshot.chainBonus.incomeBonusPct > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[#0d9488]/40 bg-[#f0fdfa] px-2.5 py-1 text-[10px] text-[#115e59]">
+                  <span className="font-extrabold">
+                    {lang === 'en'
+                      ? `Multi-City Chain Bonus: +${snapshot.chainBonus.incomeBonusPct}% sales · +${snapshot.chainBonus.prestigeBonusPct}% prestige`
+                      : `Bono de Cadena entre Ciudades: +${snapshot.chainBonus.incomeBonusPct}% ingresos · +${snapshot.chainBonus.prestigeBonusPct}% prestigio`}
+                  </span>
+                  <span className="font-mono-tabular font-semibold text-[#0f766e]">
+                    {lang === 'en'
+                      ? `${snapshot.chainBonus.developedBranches} active branches · ${snapshot.chainBonus.unlockedCities} cities`
+                      : `${snapshot.chainBonus.developedBranches} sucursales activas · ${snapshot.chainBonus.unlockedCities} ciudades`}
+                  </span>
+                </div>
+              )}
 
               {/* Extensión de Turno / Horario Extra (20:00 - 02:00) */}
               <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[#6366f1]/45 bg-gradient-to-r from-[#eef2ff] via-[#fffdf7] to-[#fef3c7] px-2.5 py-1.5">
@@ -2966,6 +3154,166 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     </p>
                   </div>
                 )}
+              </div>
+            );
+          })()}
+
+          {activeTab === 'career' && (() => {
+            const cs = snapshot.careerStats;
+            const cb = snapshot.chainBonus;
+            const topProductLabel = cs.topProductId
+              ? getProductText(cs.topProductId, lang).name
+              : lang === 'en'
+                ? 'None yet'
+                : 'Aún sin ventas';
+            return (
+              <div className="space-y-1.5">
+                {/* 4 récords acumulados principales */}
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  <div className="rounded-lg border border-[#e6b97a]/70 bg-[#fffaf0] p-2 shadow-2xs">
+                    <div className="text-[10px] font-bold text-[#7c4d2e]">
+                      {lang === 'en' ? 'Total Breads Baked' : 'Panes horneados'}
+                    </div>
+                    <div className="font-mono-tabular mt-0.5 text-base font-extrabold text-[#361c10]">
+                      {formatCompactNumber(cs.totalBreadsBaked)}
+                    </div>
+                    <div className="font-mono-tabular text-[9.5px] font-semibold text-[#8a5b3c]">
+                      {formatCompactNumber(cs.totalBatchesBaked)}{' '}
+                      {lang === 'en' ? 'trays baked' : 'tandas'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-[#a7f3d0] bg-[#f7fffc] p-2 shadow-2xs">
+                    <div className="text-[10px] font-bold text-[#0f766e]">
+                      {lang === 'en' ? 'Customers Served' : 'Clientes atendidos'}
+                    </div>
+                    <div className="font-mono-tabular mt-0.5 text-base font-extrabold text-[#047857]">
+                      {formatCompactNumber(cs.totalCustomersServed)}
+                    </div>
+                    <div className="font-mono-tabular text-[9.5px] font-semibold text-[#0f766e]/85">
+                      {lang === 'en'
+                        ? `Nights survived: ${cs.nightsSurvived}`
+                        : `Noches superadas: ${cs.nightsSurvived}`}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-[#f59e0b]/55 bg-[#fffbeb] p-2 shadow-2xs">
+                    <div className="text-[10px] font-bold text-[#92400e]">
+                      {lang === 'en' ? 'Best Service Streak' : 'Mejor racha'}
+                    </div>
+                    <div className="font-mono-tabular mt-0.5 text-base font-extrabold text-[#b45309]">
+                      ×{cs.bestServiceStreak}
+                    </div>
+                    <div className="font-mono-tabular text-[9.5px] font-semibold text-[#92400e]/85">
+                      {lang === 'en'
+                        ? `Perfect bakes: ${cs.perfectBakesCount}`
+                        : `Horneos perfectos: ${cs.perfectBakesCount}`}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-[#c4b5fd] bg-[#faf7ff] p-2 shadow-2xs">
+                    <div className="text-[10px] font-bold text-[#5b21b6]">
+                      {lang === 'en' ? 'Lifetime Revenue' : 'Ganancia histórica'}
+                    </div>
+                    <div className="font-mono-tabular mt-0.5 text-base font-extrabold text-[#4c1d95]">
+                      {formatCompactCurrency(cs.lifetimeRevenue)}
+                    </div>
+                    <div className="truncate text-[9.5px] font-semibold text-[#6d28d9]/85">
+                      {lang === 'en' ? 'Top:' : 'Estrella:'} {topProductLabel}
+                      {cs.topProductSold > 0 ? ` (${formatCompactNumber(cs.topProductSold)})` : ''}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Estrategia a largo plazo: Cadena entre ciudades + Recetas estrella de estaciones */}
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {/* Bono de cadena entre ciudades */}
+                  <div className="rounded-lg border border-[#0d9488]/45 bg-[#f0fdfa] p-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1 text-[11px] font-extrabold text-[#115e59]">
+                        <CityGlobeIcon strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#0d9488]" />
+                        <span>
+                          {lang === 'en' ? 'Bakery Chain Bonus' : 'Bono de Cadena entre Ciudades'}
+                        </span>
+                      </span>
+                      <span className="font-mono-tabular text-[10.5px] font-extrabold text-[#047857]">
+                        +{cb.incomeBonusPct}% $ · +{cb.prestigeBonusPct}% ★
+                      </span>
+                    </div>
+
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-semibold text-[#134e4a]">
+                      <span>
+                        {lang === 'en' ? 'Unlocked cities' : 'Ciudades desbloqueadas'}:{' '}
+                        <strong className="font-mono-tabular">{cb.unlockedCities}</strong>
+                      </span>
+                      <span>
+                        {lang === 'en' ? 'Developed branches' : 'Sucursales activas'}:{' '}
+                        <strong className="font-mono-tabular">{cb.developedBranches}</strong>
+                      </span>
+                    </div>
+
+                    <p className="mt-1 text-[10px] leading-snug text-[#0f766e]">
+                      {lang === 'en' ? cb.nextMilestoneEn : cb.nextMilestoneEs}
+                    </p>
+                  </div>
+
+                  {/* Recetas estrella por estación */}
+                  <div className="rounded-lg border border-[#e6b97a]/70 bg-[#fffaf0] p-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1 text-[11px] font-extrabold text-[#4a2010]">
+                        <ArtisanStarIcon filled strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
+                        <span>
+                          {lang === 'en' ? 'Station Star Recipes' : 'Recetas Estrella de Estaciones'}
+                        </span>
+                      </span>
+                      <span
+                        className={`text-[9.5px] font-extrabold ${
+                          snapshot.isHighDemandNow ? 'text-[#b45309]' : 'text-[#8a5b3c]'
+                        }`}
+                      >
+                        {snapshot.isHighDemandNow
+                          ? lang === 'en'
+                            ? 'High demand LIVE'
+                            : 'Alta demanda ACTIVA'
+                          : lang === 'en'
+                            ? 'Triggers in peak demand'
+                            : 'Se activa en alta demanda'}
+                      </span>
+                    </div>
+
+                    <div className="mt-1 space-y-1">
+                      {STATION_STAR_RECIPES.map((cfg) => {
+                        const unlocked = snapshot.unlockedFloorZones.includes(cfg.zoneId);
+                        return (
+                          <div
+                            key={cfg.zoneId}
+                            className="flex items-start justify-between gap-2 border-t border-[#ebd2ac]/55 pt-1 first:border-t-0 first:pt-0"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate text-[10px] font-extrabold text-[#361c10]">
+                                {lang === 'en' ? cfg.stationShortEn : cfg.stationShortEs}
+                              </div>
+                              <div className="text-[9.5px] leading-tight text-[#784625]">
+                                {lang === 'en' ? cfg.comboDescEn : cfg.comboDescEs}
+                              </div>
+                            </div>
+                            <span
+                              className={`font-mono-tabular shrink-0 text-[9.5px] font-extrabold ${
+                                unlocked ? 'text-[#047857]' : 'text-[#9a6b49]'
+                              }`}
+                            >
+                              {unlocked
+                                ? `+${cfg.highDemandBonusPct}%`
+                                : lang === 'en'
+                                  ? 'Locked'
+                                  : 'Bloq.'}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
               </div>
             );
           })()}

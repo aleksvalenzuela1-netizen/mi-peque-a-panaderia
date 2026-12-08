@@ -25,7 +25,8 @@ export type DockTab =
   | 'achievements'
   | 'staff'
   | 'recipes'
-  | 'storage';
+  | 'storage'
+  | 'career';
 
 export type CoreProductId =
   | 'baguette'
@@ -2052,6 +2053,10 @@ export interface BakerySaveData {
   unlockedFloorZones?: BakeryFloorZoneId[];
   /** Pilas físicas de efectivo pendientes sobre mostrador o mesas */
   pendingCashPiles?: CashPileEntity[];
+  /** Récords acumulados de trayectoria entre sesiones y sucursales */
+  careerBreadsBaked?: number;
+  careerCustomersServed?: number;
+  careerBestStreak?: number;
 }
 
 export type StaffMoraleMood = 'optimal' | 'steady' | 'tired';
@@ -2343,6 +2348,11 @@ export interface BakerySnapshot {
   unlockedFloorZones: BakeryFloorZoneId[];
   pendingCashTotal: number;
   pendingCashPilesCount: number;
+  /** Profundidad estratégica: alta demanda, recetas estrella por estación, red de ciudades y trayectoria */
+  isHighDemandNow: boolean;
+  priorityRecommendation: PriorityProductRecommendation | null;
+  chainBonus: CityChainBonusSummary;
+  careerStats: CareerStatsSummary;
 }
 
 export interface StaffWageBreakdownItem {
@@ -2512,6 +2522,107 @@ export const FLOOR_ZONES_CATALOG: ReadonlyArray<FloorZoneConfig> = [
     descEn: '+22% VIP guests, prime lounge seating, and richer tips (+45% at VIP tables).',
   },
 ];
+
+export interface StationStarRecipeConfig {
+  zoneId: Exclude<BakeryFloorZoneId, 'vip_tables_zone'>;
+  labelEs: string;
+  labelEn: string;
+  stationShortEs: string;
+  stationShortEn: string;
+  comboDescEs: string;
+  comboDescEn: string;
+  highDemandBonusPct: number;
+  /** Productos que activan esta receta estrella cuando la estación está desbloqueada */
+  productIds: ReadonlyArray<ProductId>;
+  includesCityRecipe?: boolean;
+}
+
+export const STATION_STAR_RECIPES: ReadonlyArray<StationStarRecipeConfig> = [
+  {
+    zoneId: 'second_oven',
+    labelEs: 'Horneado de Autor (2º Horno)',
+    labelEn: 'Artisan Hearth Star (2nd Oven)',
+    stationShortEs: '2º Horno',
+    stationShortEn: '2nd Oven',
+    comboDescEs: 'Tandas dobles (-10% harina en 2ª charola) y +30% precio en alta demanda.',
+    comboDescEn: 'Double batches (-10% flour on 2nd tray) & +30% price in high demand.',
+    highDemandBonusPct: 30,
+    productIds: ['baguette', 'hogaza', 'croissant', 'pretzel_artesanal'],
+    includesCityRecipe: true,
+  },
+  {
+    zoneId: 'coffee_bar',
+    labelEs: 'Combo Café de Olla y Espresso',
+    labelEn: 'Café de Olla & Espresso Star',
+    stationShortEs: 'Barra Café',
+    stationShortEn: 'Coffee Bar',
+    comboDescEs: '+35% en bebidas en alta demanda y +15% extra en combos café + pan dulce.',
+    comboDescEn: '+35% drink value in high demand & +15% extra on coffee + sweet bread combos.',
+    highDemandBonusPct: 35,
+    productIds: ['cafe_espresso', 'cappuccino', 'matcha_latte'],
+  },
+  {
+    zoneId: 'cold_pastry_case',
+    labelEs: 'Pastelería Fría Estrella',
+    labelEn: 'Cold Pastry Showcase Star',
+    stationShortEs: 'Pasteles Fríos',
+    stationShortEn: 'Cold Pastries',
+    comboDescEs: '+35% en pasteles fríos y repostería dulce durante horas pico o fila activa.',
+    comboDescEn: '+35% on chilled pastries and sweets during rush hours or busy queues.',
+    highDemandBonusPct: 35,
+    productIds: ['tarta', 'brioche', 'canela', 'pan_chocolate'],
+  },
+];
+
+export function getStationStarRecipeForProduct(
+  pid: ProductId,
+  unlockedZones: ReadonlyArray<BakeryFloorZoneId> | ReadonlySet<BakeryFloorZoneId>,
+): StationStarRecipeConfig | null {
+  const hasZone = (z: BakeryFloorZoneId) =>
+    Array.isArray(unlockedZones)
+      ? unlockedZones.includes(z)
+      : (unlockedZones as ReadonlySet<BakeryFloorZoneId>).has(z);
+  for (const cfg of STATION_STAR_RECIPES) {
+    if (!hasZone(cfg.zoneId)) continue;
+    if (cfg.productIds.includes(pid) || (cfg.includesCityRecipe && pid.startsWith('recipe_'))) {
+      return cfg;
+    }
+  }
+  return null;
+}
+
+export interface PriorityProductRecommendation {
+  productId: ProductId;
+  reason: 'urgent_out_of_stock' | 'star_high_demand' | 'featured_high_demand' | 'low_stock_star';
+  bonusPct: number;
+  stationZoneId: BakeryFloorZoneId | null;
+  waitingCount: number;
+  isHighDemand: boolean;
+}
+
+export interface CityChainBonusSummary {
+  unlockedCities: number;
+  activeBranches: number;
+  developedBranches: number;
+  incomeBonusPct: number;
+  prestigeBonusPct: number;
+  nextMilestoneEs: string;
+  nextMilestoneEn: string;
+}
+
+export interface CareerStatsSummary {
+  totalBreadsBaked: number;
+  totalCustomersServed: number;
+  bestServiceStreak: number;
+  lifetimeRevenue: number;
+  totalBatchesBaked: number;
+  perfectBakesCount: number;
+  nightsSurvived: number;
+  unlockedCitiesCount: number;
+  developedBranchesCount: number;
+  topProductId: ProductId | null;
+  topProductSold: number;
+}
 
 export interface CashPileEntity {
   id: string;

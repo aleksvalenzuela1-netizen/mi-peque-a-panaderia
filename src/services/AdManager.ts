@@ -44,11 +44,11 @@ export const AD_MANAGER_CONFIG = {
   /** Canal opcional de AdSense H5 Games (data-ad-channel) */
   adsenseAdChannel: envObj?.VITE_ADSENSE_AD_CHANNEL?.trim() || '',
 
-  /** Cuando es true añade data-adbreak-test="on" para pruebas seguras en AdSense H5 */
+  /** Cuando es true añade data-adbreak-test="on" solo si se pide explícitamente o en desarrollo */
   enableTestMode:
-    String(envObj?.VITE_ADSENSE_TEST_MODE ?? 'true')
-      .trim()
-      .toLowerCase() !== 'false',
+    envObj?.VITE_ADSENSE_TEST_MODE !== undefined
+      ? String(envObj.VITE_ADSENSE_TEST_MODE).trim().toLowerCase() === 'true'
+      : Boolean((envObj as Record<string, unknown> | undefined)?.DEV),
 
   /** Duración de la vista previa simulada cuando se ejecuta fuera de CrazyGames sin SDK en vivo */
   simulatedDurationSeconds: 3,
@@ -181,6 +181,8 @@ class WebAdManagerController {
   private adPlaying = false;
   private gameplayActive = false;
   private lifecycleHooks: WebAdLifecycleHooks = {};
+  private simulatedFallbackTimer: number | null = null;
+  private adWatchdogTimer: number | null = null;
 
   /**
    * Registra callbacks de la aplicación (pausar/reanudar el reloj de 24h, etc.).
@@ -238,15 +240,25 @@ class WebAdManagerController {
     }
     if (!this.crazyGamesInitPromise) {
       this.crazyGamesInitPromise = (async () => {
+        let timeoutId: number | null = null;
         try {
           if (typeof sdk.init === 'function') {
-            await sdk.init();
+            await Promise.race([
+              sdk.init(),
+              new Promise<void>((resolve) => {
+                timeoutId = window.setTimeout(resolve, 6000);
+              }),
+            ]);
           }
           this.crazyGamesReady = true;
           return this.isCrazyGamesSDKEnabled();
         } catch {
           this.crazyGamesReady = true;
           return false;
+        } finally {
+          if (timeoutId !== null) {
+            window.clearTimeout(timeoutId);
+          }
         }
       })();
     }
@@ -390,9 +402,19 @@ class WebAdManagerController {
   public beginAdPresentation(): void {
     if (this.adPlaying) return;
     this.adPlaying = true;
+    this.clearAdTimers();
     this.gameplayStop();
     voiceEngine.stopSpeech();
     soundEngine.setExternalMediaActive(true);
+    if (typeof window !== 'undefined') {
+      // Salvaguarda: si un SDK externo deja de responder por mala red, liberar pausa/audio sin colgar el juego
+      this.adWatchdogTimer = window.setTimeout(() => {
+        this.adWatchdogTimer = null;
+        if (this.adPlaying) {
+          this.endAdPresentation();
+        }
+      }, 45_000);
+    }
     try {
       this.lifecycleHooks.onBeforeAd?.();
     } catch {
@@ -405,6 +427,7 @@ class WebAdManagerController {
    * restaura el estado previo del audio y reanuda el reloj del juego.
    */
   public endAdPresentation(): void {
+    this.clearAdTimers();
     if (!this.adPlaying) return;
     this.adPlaying = false;
     soundEngine.setExternalMediaActive(false);
@@ -434,6 +457,9 @@ class WebAdManagerController {
     onRewardCallback: (source: WebAdLiveSource) => void,
     options?: AdManagerRewardOptions,
   ): void {
+    if (this.adPlaying) {
+      return;
+    }
     const placementName = options?.placementName || 'rewarded_bonus';
     const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
     const provider = AD_MANAGER_CONFIG.provider;
@@ -598,10 +624,22 @@ class WebAdManagerController {
     this.runSimulatedFallback(onRewardCallback, options);
   }
 
+  private clearAdTimers(): void {
+    if (this.simulatedFallbackTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.simulatedFallbackTimer);
+      this.simulatedFallbackTimer = null;
+    }
+    if (this.adWatchdogTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.adWatchdogTimer);
+      this.adWatchdogTimer = null;
+    }
+  }
+
   private runSimulatedFallback(
     onRewardCallback: (source: WebAdLiveSource) => void,
     options?: AdManagerRewardOptions,
   ): void {
+    this.clearAdTimers();
     this.beginAdPresentation();
 
     if (options?.onFallbackToSimulatedModal) {
@@ -610,7 +648,8 @@ class WebAdManagerController {
     }
 
     // Fallback directo si alguien invoca `window.AdManager.showRewardedAd(cb)` fuera de React
-    window.setTimeout(() => {
+    this.simulatedFallbackTimer = window.setTimeout(() => {
+      this.simulatedFallbackTimer = null;
       this.endAdPresentation();
       onRewardCallback('web_simulated');
     }, AD_MANAGER_CONFIG.simulatedDurationSeconds * 1000);

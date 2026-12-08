@@ -105,15 +105,30 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
   const handleQuickAction = () => {
     if (meta.actionKind === 'bake') {
       onOpenDockTab('bake');
+      if (safeStep < t.steps.length - 1) {
+        onStepChange(safeStep + 1);
+      }
     } else if (meta.actionKind === 'upgrades') {
       onOpenDockTab('upgrades');
+      if (safeStep < t.steps.length - 1) {
+        onStepChange(safeStep + 1);
+      }
     } else if (meta.actionKind === 'missions') {
+      voiceEngine.stopSpeech();
+      onMinimize();
       onOpenMissions();
     }
   };
 
   return (
-    <div className="pointer-events-none fixed top-[62px] left-1.5 right-1.5 z-20 flex items-start justify-start">
+    <div
+      className="pointer-events-none fixed z-20 flex items-start justify-start"
+      style={{
+        top: 'calc(62px + var(--sat))',
+        left: 'max(0.375rem, var(--sal))',
+        right: 'max(0.375rem, var(--sar))',
+      }}
+    >
       <AnimatePresence mode="wait">
         <motion.aside
           key="guide-avatar-card"
@@ -121,7 +136,7 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -8, scale: 0.96 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="pointer-events-auto flex max-w-[276px] items-start gap-1.5 rounded-xl border border-[#eca646]/70 bg-[#fffcf5]/97 p-1.5 text-[#361c10] shadow-lg"
+          className="pointer-events-auto flex max-w-[284px] items-start gap-1.5 rounded-xl border border-[#eca646]/70 bg-[#fffcf5]/97 p-2 text-[#361c10] shadow-lg"
           aria-label={t.buttonTitle}
         >
           <CharacterPortrait
@@ -147,11 +162,11 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
                 <button
                   type="button"
                   onClick={() => playGuideVoice(current.speech)}
-                  className="cursor-pointer rounded-md p-0.5 text-[#0d9488] transition-colors hover:bg-[#e6fcf8] hover:text-[#0f766e]"
+                  className="flex min-h-[28px] min-w-[28px] cursor-pointer items-center justify-center rounded-md text-[#0d9488] transition-colors hover:bg-[#e6fcf8] hover:text-[#0f766e] active:scale-95"
                   title={text.dialogue.replayAria}
                   aria-label={text.dialogue.replayAria}
                 >
-                  <Volume2 className="h-3 w-3" />
+                  <Volume2 className="h-3.5 w-3.5" />
                 </button>
                 <button
                   type="button"
@@ -159,11 +174,11 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
                     voiceEngine.stopSpeech();
                     onMinimize();
                   }}
-                  className="cursor-pointer rounded-md p-0.5 text-[#7a4526] transition-colors hover:bg-[#ffefd4] hover:text-[#361c10]"
+                  className="flex min-h-[28px] min-w-[28px] cursor-pointer items-center justify-center rounded-md text-[#7a4526] transition-colors hover:bg-[#ffefd4] hover:text-[#361c10] active:scale-95"
                   title={t.minimizeTitle}
                   aria-label={t.minimizeTitle}
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
@@ -176,7 +191,7 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
               <button
                 type="button"
                 onClick={handleQuickAction}
-                className="mt-1.5 cursor-pointer text-[10px] font-bold text-[#0d9488] hover:underline"
+                className="mt-1.5 inline-flex min-h-[30px] cursor-pointer items-center rounded-lg border border-[#14b8a6]/45 bg-[#e6fcf8] px-2 py-0.5 text-[10.5px] font-extrabold text-[#0f766e] transition-all hover:bg-[#ccfbf1] active:scale-[0.97]"
               >
                 {current.actionLabel} →
               </button>
@@ -193,7 +208,7 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
                       onStepChange(idx);
                       playGuideVoice(t.steps[idx].speech);
                     }}
-                    className={`h-1.5 cursor-pointer rounded-full transition-all duration-150 ${
+                    className={`h-2 cursor-pointer rounded-full transition-all duration-150 ${
                       idx === safeStep ? 'w-5 bg-[#ee5a4f]' : 'w-2 bg-[#f0d4ad]'
                     }`}
                     title={`${t.stepTooltip} ${idx + 1}`}
@@ -210,7 +225,7 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
                       onStepChange(prev);
                       playGuideVoice(t.steps[prev].speech);
                     }}
-                    className="flex cursor-pointer items-center gap-0.5 rounded-lg border border-[#e6b87c]/60 px-2 py-1 text-[11px] font-semibold text-[#6b391a] hover:bg-[#ffefd4]"
+                    className="flex min-h-[32px] cursor-pointer items-center gap-0.5 rounded-lg border border-[#e6b87c]/60 px-2.5 py-1 text-[11px] font-semibold text-[#6b391a] transition-all hover:bg-[#ffefd4] active:scale-95"
                   >
                     <ArrowLeft className="h-3 w-3" />
                     <span>{t.prev}</span>
@@ -229,7 +244,7 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
                       playGuideVoice(t.steps[next].speech);
                     }
                   }}
-                  className="flex cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-2.5 py-1 text-[11px] font-bold text-white shadow-2xs transition-colors hover:from-[#1ed08c] hover:to-[#058c65]"
+                  className="flex min-h-[32px] cursor-pointer items-center gap-1 rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-2.5 py-1 text-[11px] font-bold text-white shadow-2xs transition-all hover:from-[#1ed08c] hover:to-[#058c65] active:scale-95"
                 >
                   <span>{isLast ? t.done : t.next}</span>
                   {isLast ? (

@@ -758,6 +758,17 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               <Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-[#d97706]" />
               <span>{cityFlavorSummary}</span>
             </p>
+            {(snapshot.chainBonus.incomeBonusPct > 0 || snapshot.chainBonus.unlockedCities > 1) && (
+              <div className="mt-1 flex items-center justify-between gap-2 border-t border-[#e9c896]/65 pt-1 text-[10px] font-bold text-[#0f766e]">
+                <span>
+                  {lang === 'en' ? 'Chain Bonus' : 'Bono de cadena'} (
+                  {snapshot.chainBonus.developedBranches}/{snapshot.chainBonus.unlockedCities})
+                </span>
+                <span className="font-mono-tabular font-extrabold text-[#047857]">
+                  +{snapshot.chainBonus.incomeBonusPct}% $ · +{snapshot.chainBonus.prestigeBonusPct}% ★
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Lista de ciudades desbloqueadas para viaje directo */}

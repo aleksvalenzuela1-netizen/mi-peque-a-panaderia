@@ -316,6 +316,20 @@ export const WorldCitiesMapModal: React.FC<WorldCitiesMapModalProps> = ({
           </span>
         </div>
 
+        {/* Franja compacta de Bono de Cadena entre Ciudades */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-[#d5ede8] bg-[#f0fdfa] px-3 py-1 text-[10.5px] text-[#115e59]">
+          <span className="font-extrabold">
+            {lang === 'en'
+              ? `Chain Bonus: +${snapshot.chainBonus.incomeBonusPct}% revenue · +${snapshot.chainBonus.prestigeBonusPct}% prestige`
+              : `Bono de cadena: +${snapshot.chainBonus.incomeBonusPct}% ingresos · +${snapshot.chainBonus.prestigeBonusPct}% prestigio`}
+          </span>
+          <span className="truncate text-[10px] font-semibold text-[#0f766e]">
+            {lang === 'en'
+              ? snapshot.chainBonus.nextMilestoneEn
+              : snapshot.chainBonus.nextMilestoneEs}
+          </span>
+        </div>
+
         {/* Franja de viaje rápido directo cuando ya hay varias ciudades desbloqueadas */}
         {unlockedCities.length > 1 && (
           <div className="flex shrink-0 items-center gap-1.5 border-b border-[#ead0a6] bg-[#fffaf0] px-3 py-1">

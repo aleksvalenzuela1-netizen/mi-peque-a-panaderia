@@ -5157,12 +5157,12 @@ export function buildBakeryWorld(
     plotPlane.position.y = 0.088;
     plotGroup.add(plotPlane);
 
-    // Hitbox invisible ligeramente elevada para clic/toque súper preciso en móvil y escritorio
+    // Hitbox invisible ligeramente más amplia y elevada para clic/toque súper preciso en móvil y escritorio
     const hitBox = new THREE.Mesh(
-      new THREE.BoxGeometry(cfg.width, 0.55, cfg.depth),
+      new THREE.BoxGeometry(cfg.width + 0.24, 0.88, cfg.depth + 0.24),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
-    hitBox.position.y = 0.3;
+    hitBox.position.y = 0.44;
     plotGroup.add(hitBox);
 
     const badgeCanvas = document.createElement('canvas');
