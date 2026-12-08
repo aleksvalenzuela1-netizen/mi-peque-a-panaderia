@@ -114,6 +114,9 @@ interface AdSenseAdConfigParams {
 
 interface PokiSDKGlobal {
   rewardedBreak?: (options?: { onStart?: () => void }) => Promise<boolean>;
+  commercialBreak?: (options?: { onStart?: () => void }) => Promise<void>;
+  gameplayStart?: () => void;
+  gameplayStop?: () => void;
 }
 
 export interface CrazyGamesAdCallbacks {
@@ -180,6 +183,8 @@ class WebAdManagerController {
   private crazyGamesReady = false;
   private adPlaying = false;
   private gameplayActive = false;
+  private loadingActive = false;
+  private lastAdFinishedAt = 0;
   private lifecycleHooks: WebAdLifecycleHooks = {};
   private simulatedFallbackTimer: number | null = null;
   private adWatchdogTimer: number | null = null;
@@ -288,19 +293,25 @@ class WebAdManagerController {
     this.gameplayActive = true;
     if (typeof window === 'undefined') return;
     const sdk = window.CrazyGames?.SDK;
-    if (!sdk || sdk.environment === 'disabled') return;
-    void this.ensureCrazyGamesInitialized().then((enabled) => {
-      if (!enabled || !this.gameplayActive) return;
-      try {
-        window.CrazyGames?.SDK?.game?.gameplayStart?.();
-      } catch {
-        // Ignorar errores fuera del portal
-      }
-    });
+    if (sdk && sdk.environment !== 'disabled') {
+      void this.ensureCrazyGamesInitialized().then((enabled) => {
+        if (!enabled || !this.gameplayActive) return;
+        try {
+          window.CrazyGames?.SDK?.game?.gameplayStart?.();
+        } catch {
+          // Ignorar errores fuera del portal
+        }
+      });
+    }
+    try {
+      window.PokiSDK?.gameplayStart?.();
+    } catch {
+      // Ignorar si Poki no está presente
+    }
   }
 
   /**
-   * Notifica a CrazyGames SDK v3 que el juego se pausó (modales, videos de historia,
+   * Notifica a CrazyGames SDK v3 / Poki que el juego se pausó (modales, videos de historia,
    * pantalla de pausa, portada o anuncio activo).
    */
   public gameplayStop(): void {
@@ -308,12 +319,71 @@ class WebAdManagerController {
     this.gameplayActive = false;
     if (typeof window === 'undefined') return;
     const sdk = window.CrazyGames?.SDK;
+    if (sdk && sdk.environment !== 'disabled' && sdk.environment !== 'uninitialized') {
+      try {
+        sdk.game?.gameplayStop?.();
+      } catch {
+        // Ignorar errores fuera del portal
+      }
+    }
+    try {
+      window.PokiSDK?.gameplayStop?.();
+    } catch {
+      // Ignorar si Poki no está presente
+    }
+  }
+
+  /**
+   * Notifica al portal web que comenzó la carga de escena/recursos (idempotente).
+   */
+  public loadingStart(): void {
+    if (this.loadingActive) return;
+    this.loadingActive = true;
+    if (typeof window === 'undefined') return;
+    const sdk = window.CrazyGames?.SDK;
+    if (!sdk || sdk.environment === 'disabled') return;
+    void this.ensureCrazyGamesInitialized().then((enabled) => {
+      if (!enabled || !this.loadingActive) return;
+      try {
+        window.CrazyGames?.SDK?.game?.loadingStart?.();
+      } catch {
+        // Ignorar errores fuera del portal
+      }
+    });
+  }
+
+  /**
+   * Notifica al portal web que terminó la carga inicial o transición (idempotente).
+   */
+  public loadingStop(): void {
+    if (!this.loadingActive) return;
+    this.loadingActive = false;
+    if (typeof window === 'undefined') return;
+    const sdk = window.CrazyGames?.SDK;
     if (!sdk || sdk.environment === 'disabled' || sdk.environment === 'uninitialized') return;
     try {
-      sdk.game?.gameplayStop?.();
+      sdk.game?.loadingStop?.();
     } catch {
       // Ignorar errores fuera del portal
     }
+  }
+
+  /**
+   * Notifica un hito positivo al portal (subida de nivel, nueva ciudad, gran racha).
+   */
+  public happytime(): void {
+    if (typeof window === 'undefined') return;
+    const sdk = window.CrazyGames?.SDK;
+    if (!sdk || sdk.environment === 'disabled' || sdk.environment === 'uninitialized') return;
+    try {
+      sdk.game?.happytime?.();
+    } catch {
+      // Ignorar errores fuera del portal
+    }
+  }
+
+  public getLastAdFinishedAt(): number {
+    return this.lastAdFinishedAt;
   }
 
   /**
@@ -430,6 +500,7 @@ class WebAdManagerController {
     this.clearAdTimers();
     if (!this.adPlaying) return;
     this.adPlaying = false;
+    this.lastAdFinishedAt = Date.now();
     soundEngine.setExternalMediaActive(false);
     try {
       this.lifecycleHooks.onAfterAd?.();
@@ -440,6 +511,129 @@ class WebAdManagerController {
 
   public isAdPlaying(): boolean {
     return this.adPlaying;
+  }
+
+  /**
+   * Muestra un anuncio intersticial / midgame opcional (ej. al cerrar una jornada o cambiar de ciudad)
+   * únicamente si existe un SDK de portal web activo y en línea.
+   * Si no hay SDK cargado (vista previa, Vercel, offline o modo simulado), resuelve de inmediato
+   * sin bloquear ni congelar el progreso del jugador.
+   */
+  public async showInterstitialAd(
+    placementName = 'day_close',
+  ): Promise<{ shown: boolean; source: WebAdLiveSource | 'none'; reason?: string }> {
+    if (this.adPlaying) {
+      return { shown: false, source: 'none', reason: 'ad_already_playing' };
+    }
+    const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+    if (!isOnline || typeof window === 'undefined') {
+      return { shown: false, source: 'none', reason: 'offline' };
+    }
+    const provider = AD_MANAGER_CONFIG.provider;
+    if (provider === 'simulated') {
+      return { shown: false, source: 'none', reason: 'simulated_skip' };
+    }
+
+    // 1) CrazyGames SDK v3 midgame ad
+    if (
+      (provider === 'auto' || provider === 'crazygames') &&
+      window.CrazyGames?.SDK &&
+      window.CrazyGames.SDK.environment !== 'disabled'
+    ) {
+      const enabled = await this.ensureCrazyGamesInitialized();
+      if (enabled && typeof window.CrazyGames?.SDK?.ad?.requestAd === 'function') {
+        return new Promise((resolve) => {
+          let settled = false;
+          let safetyTimer: number | null = null;
+          const finish = (shown: boolean, reason?: string) => {
+            if (settled) return;
+            settled = true;
+            if (safetyTimer !== null) {
+              window.clearTimeout(safetyTimer);
+              safetyTimer = null;
+            }
+            this.endAdPresentation();
+            resolve({ shown, source: shown ? 'web_portal_sdk' : 'none', reason });
+          };
+
+          this.beginAdPresentation();
+          safetyTimer = window.setTimeout(() => finish(false, 'crazygames_midgame_timeout'), 25_000);
+
+          try {
+            window.CrazyGames?.SDK?.ad?.requestAd?.('midgame', {
+              adStarted: () => {
+                this.beginAdPresentation();
+              },
+              adFinished: () => finish(true),
+              adError: () => finish(false, 'crazygames_midgame_error'),
+            });
+          } catch {
+            finish(false, 'crazygames_midgame_exception');
+          }
+        });
+      }
+    }
+
+    // 2) Poki commercialBreak
+    if (
+      (provider === 'auto' || provider === 'poki') &&
+      typeof window.PokiSDK?.commercialBreak === 'function'
+    ) {
+      this.beginAdPresentation();
+      try {
+        await Promise.race([
+          window.PokiSDK.commercialBreak(),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 25_000)),
+        ]);
+        this.endAdPresentation();
+        return { shown: true, source: 'web_portal_sdk' };
+      } catch {
+        this.endAdPresentation();
+        return { shown: false, source: 'none', reason: 'poki_error' };
+      }
+    }
+
+    // 3) Google AdSense H5 Games interstitial ('next') fuera de CrazyGames
+    if (
+      !this.isCrazyGamesPortal() &&
+      (provider === 'auto' || provider === 'adsense_h5') &&
+      this.isLiveAdSenseConfigured()
+    ) {
+      this.init();
+      if (typeof window.adBreak === 'function') {
+        return new Promise((resolve) => {
+          let settled = false;
+          let safetyTimer: number | null = null;
+          const finish = (shown: boolean, reason?: string) => {
+            if (settled) return;
+            settled = true;
+            if (safetyTimer !== null) {
+              window.clearTimeout(safetyTimer);
+              safetyTimer = null;
+            }
+            this.endAdPresentation();
+            resolve({ shown, source: shown ? 'web_adsense_h5' : 'none', reason });
+          };
+          safetyTimer = window.setTimeout(() => finish(false, 'adsense_timeout'), 15_000);
+          try {
+            window.adBreak?.({
+              type: 'next',
+              name: placementName,
+              beforeAd: () => this.beginAdPresentation(),
+              afterAd: () => this.endAdPresentation(),
+              adBreakDone: (info) => {
+                finish(info.breakStatus === 'viewed', info.breakStatus);
+              },
+            });
+          } catch {
+            finish(false, 'adsense_exception');
+          }
+        });
+      }
+    }
+
+    // 4) Sin SDK en vivo: nunca bloquear ni congelar el flujo
+    return { shown: false, source: 'none', reason: 'no_sdk' };
   }
 
   /**

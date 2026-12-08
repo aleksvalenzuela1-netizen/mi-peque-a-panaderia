@@ -14,11 +14,14 @@ import {
   CloudOff,
   Copy,
   Download,
+  Eye,
   RefreshCw,
   Scaling,
+  Sparkles,
   Undo2,
   Upload,
 } from 'lucide-react';
+import { AccessibilitySettings, FloatingLabelScale } from '../types/bakery';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   cloudSyncService,
@@ -43,6 +46,8 @@ export interface HudBackupSettingsBlockProps {
     errorCode?: 'empty' | 'invalid_format' | 'corrupted' | 'invalid_save';
   };
   onManualCloudSync?: () => Promise<boolean>;
+  accessibilitySettings?: AccessibilitySettings;
+  onAccessibilitySettingsChange?: (next: AccessibilitySettings) => void;
   compact?: boolean;
 }
 
@@ -54,6 +59,8 @@ export const HudBackupSettingsBlock: React.FC<HudBackupSettingsBlockProps> = ({
   onExportBackupCode,
   onImportBackupCode,
   onManualCloudSync,
+  accessibilitySettings,
+  onAccessibilitySettingsChange,
   compact = false,
 }) => {
   const { lang } = useLanguage();
@@ -257,6 +264,107 @@ export const HudBackupSettingsBlock: React.FC<HudBackupSettingsBlockProps> = ({
           <span>{isEn ? 'Large (120%)' : 'Grande (120%)'}</span>
         </div>
       </div>
+
+      {/* 1.5) Comodidad y Accesibilidad (movimiento reducido + tamaño de etiquetas flotantes) */}
+      {accessibilitySettings && onAccessibilitySettingsChange && (
+        <div className="space-y-1.5 border-t border-[#e5c290] pt-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-[#361c10]">
+              <Eye className="h-3.5 w-3.5 shrink-0 text-[#0d9488]" />
+              <span className="truncate">
+                {isEn ? 'Comfort & Accessibility' : 'Comodidad y Accesibilidad'}
+              </span>
+            </span>
+          </div>
+
+          {/* Interruptor de movimiento y vibración reducidos */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-[#361c10]">
+                {isEn ? 'Reduce camera motion & shake' : 'Reducir movimiento y vibración'}
+              </div>
+              <div className="text-[9.5px] leading-tight text-[#7a4b2a]">
+                {isEn
+                  ? 'Calms camera sway, walking bob, and screen shake effects.'
+                  : 'Suaviza el balanceo de cámara, caminata y sacudidas visuales.'}
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={accessibilitySettings.reducedCameraMotion}
+              onClick={() =>
+                onAccessibilitySettingsChange({
+                  ...accessibilitySettings,
+                  reducedCameraMotion: !accessibilitySettings.reducedCameraMotion,
+                })
+              }
+              className={`shrink-0 cursor-pointer rounded-lg border px-2.5 py-1 text-[10.5px] font-extrabold transition-colors whitespace-nowrap ${
+                accessibilitySettings.reducedCameraMotion
+                  ? 'border-[#0d9488] bg-[#0d9488] text-white shadow-2xs'
+                  : 'border-[#dfb580] bg-[#fffcf5] text-[#5c351e] hover:bg-[#ffeed2]'
+              }`}
+            >
+              {accessibilitySettings.reducedCameraMotion
+                ? isEn
+                  ? 'On'
+                  : 'Activo'
+                : isEn
+                  ? 'Off'
+                  : 'Desactivado'}
+            </button>
+          </div>
+
+          {/* Escala de etiquetas e indicadores flotantes en 3D */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="flex items-center gap-1 font-bold text-[#361c10]">
+                <Sparkles className="h-3 w-3 shrink-0 text-[#d97706]" />
+                <span>
+                  {isEn ? 'Floating labels & indicators' : 'Etiquetas e indicadores flotantes'}
+                </span>
+              </span>
+              <span className="font-mono-tabular text-[10px] font-bold text-[#7a4b2a]">
+                {accessibilitySettings.floatingLabelScale === 'compact'
+                  ? '80%'
+                  : accessibilitySettings.floatingLabelScale === 'large'
+                    ? '125%'
+                    : '100%'}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {(
+                [
+                  { id: 'compact', es: 'Compacto', en: 'Compact' },
+                  { id: 'normal', es: 'Normal', en: 'Normal' },
+                  { id: 'large', es: 'Grande', en: 'Large' },
+                ] as ReadonlyArray<{ id: FloatingLabelScale; es: string; en: string }>
+              ).map((opt) => {
+                const active = accessibilitySettings.floatingLabelScale === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      onAccessibilitySettingsChange({
+                        ...accessibilitySettings,
+                        floatingLabelScale: opt.id,
+                      })
+                    }
+                    className={`cursor-pointer rounded-lg border px-2 py-1 text-[10.5px] font-bold transition-colors whitespace-nowrap ${
+                      active
+                        ? 'border-[#d97706] bg-[#f59e0b] text-white shadow-2xs'
+                        : 'border-[#dfb580] bg-[#fffcf5] text-[#5c351e] hover:bg-[#ffeed2]'
+                    }`}
+                  >
+                    {isEn ? opt.en : opt.es}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 2) Sincronización y Código de Respaldo Portable */}
       <div className="space-y-1.5 border-t border-[#e5c290] pt-1.5">

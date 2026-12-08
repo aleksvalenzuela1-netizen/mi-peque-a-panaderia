@@ -1926,32 +1926,31 @@ export class BakerySimulation {
     const conqueredTier = this.conqueredCountries.length;
     const currentHour = (this.clockSeconds / SECONDS_PER_FULL_DAY) * 24;
     const isNightShift = currentHour >= 21 || currentHour < 5;
-    const nightPressureMult = isNightShift ? 1.15 + Math.min(1.2, conqueredTier * 0.3) : 1;
+    const nightPressureMult = isNightShift ? Math.min(1.35, 1.1 + conqueredTier * 0.08) : 1;
 
-    // Si no hay ladrón, evaluar spawn aleatorio (más rápido e inteligente en ciudades nuevas)
+    // Si no hay ladrón, evaluar spawn aleatorio con cadencia cómoda en sesiones largas
     if (!this.activeThief) {
       this.thiefSpawnTimer -= dt * (this.speed > 0 ? this.speed : 0) * nightPressureMult;
       if (this.thiefSpawnTimer <= 0) {
         const hiredGuardCount = this.hiredStaff.filter((s) => s.role === 'guard').length;
         const guardDeterrence = isNightShift
-          ? hiredGuardCount * 0.22 + this.securityUpgrades.guard * 0.18
-          : hiredGuardCount * 0.08 + this.securityUpgrades.guard * 0.12;
+          ? hiredGuardCount * 0.25 + this.securityUpgrades.guard * 0.2
+          : hiredGuardCount * 0.1 + this.securityUpgrades.guard * 0.14;
         const securityShield =
-          this.securityUpgrades.alarm * 0.15 +
-          this.securityUpgrades.cameras * 0.2 +
-          this.securityUpgrades.reinforced_locks * 0.2 +
+          this.securityUpgrades.alarm * 0.16 +
+          this.securityUpgrades.cameras * 0.22 +
+          this.securityUpgrades.reinforced_locks * 0.22 +
           guardDeterrence;
-        const baseChance = Math.min(0.92, 0.7 + conqueredTier * 0.06 + (isNightShift ? 0.08 : 0));
-        const chance = Math.max(0.14, baseChance - securityShield);
-        if (Math.random() < chance && this.money > 20) {
-          // Margen cómodo de reacción (especialmente en nivel 5+ y velocidades 2x/3x),
-          // ampliado además por alarmas y cerraduras reforzadas.
+        const baseChance = Math.min(0.86, 0.65 + conqueredTier * 0.05 + (isNightShift ? 0.06 : 0));
+        const chance = Math.max(0.12, baseChance - securityShield);
+        if (Math.random() < chance && this.money > 25) {
+          // Margen cómodo de reacción incluso a 2x/3x y en ciudades avanzadas
           const securityTimeBonus =
-            this.securityUpgrades.alarm * 3 + this.securityUpgrades.reinforced_locks * 2.5;
+            this.securityUpgrades.alarm * 3.5 + this.securityUpgrades.reinforced_locks * 3.0;
           const stealDuration =
             Math.max(
-              22.0,
-              30 - conqueredTier * 1.4 - (isNightShift && conqueredTier > 0 ? 0.8 : 0),
+              28.0,
+              34 - conqueredTier * 0.9 - (isNightShift && conqueredTier > 0 ? 0.8 : 0),
             ) + securityTimeBonus;
           const regSpot = this.getCashierStandSpot();
           const startX = Math.random() < 0.5 ? -3.6 : 3.6;
@@ -1976,7 +1975,7 @@ export class BakerySimulation {
             conqueredTier > 0 && isNightShift ? 'thief_alert_expert' : 'thief_alert',
           );
         } else {
-          const minCooldown = Math.max(48, 95 - conqueredTier * 10);
+          const minCooldown = Math.max(68, 105 - conqueredTier * 6);
           this.thiefSpawnTimer = minCooldown + Math.random() * 45;
         }
       }
@@ -1985,17 +1984,17 @@ export class BakerySimulation {
 
     // Mover ladrón visiblemente hacia el acceso / caja (nunca avanza en pausa)
     const thiefTimeScale =
-      this.speed === 0 ? 0 : this.speed === 1 ? 1 : this.speed === 2 ? 1.25 : 1.45;
+      this.speed === 0 ? 0 : this.speed === 1 ? 1 : this.speed === 2 ? 1.12 : 1.22;
     const dx = this.activeThief.targetX - this.activeThief.x;
     const dz = this.activeThief.targetZ - this.activeThief.z;
     const dist = Math.hypot(dx, dz);
     if (dist > 0.25 && thiefTimeScale > 0) {
-      const step = Math.min(dist, 1.25 * dt * thiefTimeScale);
+      const step = Math.min(dist, 1.15 * dt * thiefTimeScale);
       this.activeThief.x += (dx / dist) * step;
       this.activeThief.z += (dz / dist) * step;
     }
 
-    // Temporizador justo respecto al tiempo real del jugador (jamás corre en pausa ni se acorta 3x)
+    // Temporizador justo respecto al tiempo real del jugador (jamás corre en pausa ni castiga en 2x/3x)
     if (thiefTimeScale > 0) {
       this.activeThief.remainingTime -= dt * thiefTimeScale;
     }
@@ -2008,7 +2007,7 @@ export class BakerySimulation {
       this.nightHadTheftLoss = true;
       this.setNoticeSpec('thief_escaped_cash', { amount: loss });
       this.activeThief = null;
-      const nextCooldown = Math.max(48, 85 - conqueredTier * 9);
+      const nextCooldown = Math.max(65, 95 - conqueredTier * 6);
       this.thiefSpawnTimer = nextCooldown + Math.random() * 45;
     }
   }
@@ -2099,17 +2098,17 @@ export class BakerySimulation {
     const queueLoad = this.customers.filter(
       (c) => c.state === 'queuing' || c.state === 'paying',
     ).length;
-    if (this.cleanliness >= 75 && !this.staffLastDayInRed && queueLoad <= 3) {
-      this.staffEnergy = Math.min(100, this.staffEnergy + dt * timeScale * 1.45);
+    if (this.cleanliness >= 72 && !this.staffLastDayInRed && queueLoad <= 4) {
+      this.staffEnergy = Math.min(100, this.staffEnergy + dt * timeScale * 1.65);
     } else if (this.staffMoraleBoostSeconds <= 0) {
       let drainRate = 0;
-      if (this.cleanliness < 45) drainRate += 1.05;
-      else if (this.cleanliness < 68) drainRate += 0.45;
-      if (queueLoad >= 5) drainRate += 0.75;
-      else if (queueLoad >= 4) drainRate += 0.35;
-      if (this.staffLastDayInRed) drainRate += 0.55;
-      if (this.isExtendedShiftWindowActive() && this.cleanliness < 80) drainRate += 0.25;
-      const minEnergyFloor = this.staffLastDayInRed || this.cleanliness < 40 ? 40 : 52;
+      if (this.cleanliness < 45) drainRate += 0.9;
+      else if (this.cleanliness < 68) drainRate += 0.35;
+      if (queueLoad >= 6) drainRate += 0.55;
+      else if (queueLoad >= 5) drainRate += 0.25;
+      if (this.staffLastDayInRed) drainRate += 0.45;
+      if (this.isExtendedShiftWindowActive() && this.cleanliness < 78) drainRate += 0.2;
+      const minEnergyFloor = this.staffLastDayInRed || this.cleanliness < 40 ? 45 : 58;
       if (drainRate > 0) {
         this.staffEnergy = Math.max(minEnergyFloor, this.staffEnergy - drainRate * dt * timeScale);
       }
@@ -2117,7 +2116,7 @@ export class BakerySimulation {
 
     const moraleMult = this.getStaffSpeedMultiplier();
 
-    // 1) PANADERO DE HORNOS NPC: camina a hornos libres, hornea y lleva lotes a vitrinas (incluye vitrina fría y 2º horno)
+    // 1) PANADERO DE HORNOS NPC: prioriza demanda real de clientes, encadena 2º horno y surte vitrina fría
     if (this.staff.bakerActive) {
       const bakerMembers = this.hiredStaff.filter((s) => s.role === 'baker');
       const bakerSkillSpeed = Math.max(
@@ -2131,14 +2130,15 @@ export class BakerySimulation {
       const bakerSpeedMult =
         1 +
         Math.min(
-          1.75,
-          bakerMembers.reduce((sum, b) => sum + b.level * 0.08, 0) +
-            (bakerSkillSpeed - 1) * 0.145 +
-            this.upgrades.bakerAssistant * 0.096,
+          1.85,
+          bakerMembers.reduce((sum, b) => sum + b.level * 0.085, 0) +
+            (bakerSkillSpeed - 1) * 0.15 +
+            this.upgrades.bakerAssistant * 0.1,
         );
-      const walkSpeed = 1.85 * bakerSpeedMult * moraleMult;
-      const restockPause = Math.max(0.18, (0.52 - (bakerSkillSpeed - 1) * 0.038) / moraleMult);
-      const bakeStartPause = Math.max(0.22, (0.58 - (bakerSkillSpeed - 1) * 0.04) / moraleMult);
+      const secondOvenFlowMult = this.unlockedFloorZones.has('second_oven') ? 1.1 : 1;
+      const walkSpeed = 1.95 * bakerSpeedMult * secondOvenFlowMult * moraleMult;
+      const restockPause = Math.max(0.15, (0.44 - (bakerSkillSpeed - 1) * 0.036) / moraleMult);
+      const bakeStartPause = Math.max(0.18, (0.48 - (bakerSkillSpeed - 1) * 0.038) / moraleMult);
 
       if (this.bakerWaitTimer > 0) {
         this.bakerWaitTimer = Math.max(0, this.bakerWaitTimer - dt * timeScale);
@@ -2206,6 +2206,22 @@ export class BakerySimulation {
           }
           if (freeOvenIdx >= 0) {
             const trayExtra = getBakerTrayExtraBreads(bakerSkillCap);
+            const activeDemandCounts = new Map<ProductId, number>();
+            for (let ci = 0; ci < this.customers.length; ci++) {
+              const cust = this.customers[ci];
+              if (
+                cust.state === 'entering' ||
+                cust.state === 'browsing' ||
+                cust.state === 'queuing' ||
+                cust.state === 'paying'
+              ) {
+                activeDemandCounts.set(
+                  cust.desiredProduct,
+                  (activeDemandCounts.get(cust.desiredProduct) ?? 0) + 1,
+                );
+              }
+            }
+            const highDemandNow = this.isHighDemandActive();
             const candidates = this.getOrderableProductIds()
               .filter((pid) => {
                 const cfg = PRODUCTS_CATALOG[pid];
@@ -2215,7 +2231,32 @@ export class BakerySimulation {
                 const projectedStock = st.stock + bakingForPid * (cfg.batchSize + trayExtra);
                 return projectedStock < maxStock && this.flourKg >= cfg.flourCost;
               })
-              .sort((a, b) => (this.products[a]?.stock ?? 0) - (this.products[b]?.stock ?? 0));
+              .sort((a, b) => {
+                const stockA = this.products[a]?.stock ?? 0;
+                const stockB = this.products[b]?.stock ?? 0;
+                const demandA = activeDemandCounts.get(a) ?? 0;
+                const demandB = activeDemandCounts.get(b) ?? 0;
+                const urgentA = stockA <= 1 && demandA > 0 ? 1 : 0;
+                const urgentB = stockB <= 1 && demandB > 0 ? 1 : 0;
+                if (urgentA !== urgentB) return urgentB - urgentA;
+                if (highDemandNow) {
+                  const starA =
+                    stockA < maxStock * 0.45 &&
+                    Boolean(getStationStarRecipeForProduct(a, this.unlockedFloorZones))
+                      ? 1
+                      : 0;
+                  const starB =
+                    stockB < maxStock * 0.45 &&
+                    Boolean(getStationStarRecipeForProduct(b, this.unlockedFloorZones))
+                      ? 1
+                      : 0;
+                  if (starA !== starB) return starB - starA;
+                }
+                if (demandA !== demandB && (stockA <= 3 || stockB <= 3)) {
+                  return demandB - demandA;
+                }
+                return stockA - stockB;
+              });
 
             if (candidates.length > 0) {
               this.bakerTargetOvenIdx = freeOvenIdx;
@@ -2347,10 +2388,10 @@ export class BakerySimulation {
         if (brewable.length > 0 && this.hasEspressoMachinePlaced()) {
           this.staff.baristaTask = 'brewing';
           this.baristaBrewTimer += dt * timeScale;
-          const coffeeZoneSpeedMult = this.unlockedFloorZones.has('coffee_bar') ? 0.78 : 1.0;
+          const coffeeZoneSpeedMult = this.unlockedFloorZones.has('coffee_bar') ? 0.76 : 1.0;
           const brewInterval = Math.max(
-            0.75,
-            (getBaristaBrewSeconds(baristaSpeedLv) * 2.0 * coffeeZoneSpeedMult) / moraleMult,
+            0.65,
+            (getBaristaBrewSeconds(baristaSpeedLv) * 1.35 * coffeeZoneSpeedMult) / moraleMult,
           );
           if (this.baristaBrewTimer >= brewInterval) {
             this.baristaBrewTimer = 0;
@@ -2359,7 +2400,7 @@ export class BakerySimulation {
             if (st) {
               st.unlocked = true;
               st.researched = true;
-              const cupsPerBatch = 1 + Math.floor(baristaCapLv / 4);
+              const cupsPerBatch = 1 + Math.floor(baristaCapLv / 3);
               const addRes = adjustStockSafe(st.stock, cupsPerBatch, maxStock);
               if (addRes.ok && addRes.actualDelta > 0) {
                 st.stock = addRes.next;
@@ -2375,10 +2416,10 @@ export class BakerySimulation {
     } else if (this.unlockedFloorZones.has('coffee_bar') && this.isOpen && this.products.cafe_espresso) {
       // Producción pasiva equilibrada en la Barra de Café de Olla aún antes de contratar barista
       const maxStock = this.getMaxStockPerProduct();
-      const autoCap = Math.min(maxStock, Math.max(6, Math.ceil(maxStock * 0.45)));
+      const autoCap = Math.min(maxStock, Math.max(6, Math.ceil(maxStock * 0.5)));
       if (this.products.cafe_espresso.stock < autoCap) {
         this.coffeeBarAutoTimer += dt * timeScale;
-        if (this.coffeeBarAutoTimer >= 13.0) {
+        if (this.coffeeBarAutoTimer >= 9.5) {
           this.coffeeBarAutoTimer = 0;
           this.products.cafe_espresso.unlocked = true;
           this.products.cafe_espresso.researched = true;
@@ -2422,14 +2463,19 @@ export class BakerySimulation {
           this.serverTargetCustomerId = seatedNeedingDelivery.id;
           this.serverWorkTimer = 0;
         }
+        const isVipTarget = Boolean(
+          seatedNeedingDelivery.isSpecialVip || seatedNeedingDelivery.tier === 'critic',
+        );
+        const vipWalkBoost =
+          this.unlockedFloorZones.has('vip_tables_zone') && isVipTarget ? 1.12 : 1.0;
         const tx = seatedNeedingDelivery.targetX;
         const tz = seatedNeedingDelivery.targetZ + 0.68;
         const dx = tx - this.staff.serverX;
         const dz = tz - this.staff.serverZ;
         const dist = Math.hypot(dx, dz);
         if (dist > 0.28) {
-          this.staff.serverX += (dx / dist) * serverWalkSpeed * dt * timeScale;
-          this.staff.serverZ += (dz / dist) * serverWalkSpeed * dt * timeScale;
+          this.staff.serverX += (dx / dist) * (serverWalkSpeed * vipWalkBoost) * dt * timeScale;
+          this.staff.serverZ += (dz / dist) * (serverWalkSpeed * vipWalkBoost) * dt * timeScale;
           this.staff.serverRotY = Math.atan2(dx, dz);
           this.staff.serverWalkPhase += dt * (7 + (serverSpeedLv - 1) * 0.45) * timeScale;
           this.staff.serverTask = 'walking';
@@ -2440,7 +2486,11 @@ export class BakerySimulation {
           );
           this.staff.serverTask = 'serving';
           this.serverWorkTimer += dt * timeScale;
-          const serveDelay = Math.max(0.28, (1.25 - (serverSpeedLv - 1) * 0.105) / moraleMult);
+          const vipServeMult = this.unlockedFloorZones.has('vip_tables_zone') ? 0.82 : 1.0;
+          const serveDelay = Math.max(
+            0.24,
+            ((1.15 - (serverSpeedLv - 1) * 0.095) * vipServeMult) / moraleMult,
+          );
           if (this.serverWorkTimer >= serveDelay) {
             this.serveTableCustomer(seatedNeedingDelivery.id, true);
             this.serverWorkTimer = 0;
@@ -2592,10 +2642,10 @@ export class BakerySimulation {
           const dz = this.activeThief.z - this.staff.guardZ;
           const dist = Math.hypot(dx, dz);
           this.staff.guardTask = 'intercepting';
-          if (dist <= 0.9) {
+          if (dist <= 1.08) {
             this.catchThief(true);
           } else {
-            const sprintSpeed = 2.95 * guardBoost;
+            const sprintSpeed = 3.25 * guardBoost;
             this.staff.guardX += (dx / dist) * sprintSpeed * dt * timeScale;
             this.staff.guardZ += (dz / dist) * sprintSpeed * dt * timeScale;
             this.staff.guardRotY = Math.atan2(dx, dz);
@@ -4649,12 +4699,16 @@ export class BakerySimulation {
       const itemBakeSpeedPct = this.getPlacedItemStatBonusPct('bake_speed');
       if (itemBakeSpeedPct > 0) duration /= 1 + itemBakeSpeedPct / 100;
     }
-    if (this.unlockedFloorZones.has('second_oven')) duration *= 0.85;
+    if (this.unlockedFloorZones.has('second_oven')) duration *= 0.82;
     if (
       this.unlockedFloorZones.has('cold_pastry_case') &&
-      (pid === 'tarta' || pid === 'brioche' || pid === 'canela')
+      (pid === 'tarta' ||
+        pid === 'brioche' ||
+        pid === 'canela' ||
+        pid === 'croissant' ||
+        pid === 'pan_chocolate')
     ) {
-      duration *= 0.88;
+      duration *= 0.84;
     }
     if (this.festiveStreakRemaining > 0) duration *= 0.9;
     if (this.activeBoosts.turboOven > 0) duration *= 0.5;
@@ -5571,14 +5625,18 @@ export class BakerySimulation {
       this.customerSpawnTimer = 2.5;
     }
 
-    // Cobro automático SOLO cuando hay Cajero / Recepcionista contratado (1.45s Nv.1 -> 0.48s Nv.10 a 1x)
+    // Cobro automático SOLO cuando hay Cajero / Recepcionista contratado (acelera suavemente en hora pico para evitar cuellos de botella)
     const hasCashier = this.hasCashierStaff();
     const cashierEffectiveSpeedLv = Math.max(
       this.principalBakers.master_cashier.speedLevel,
       this.hiredStaff.find((s) => s.role === 'waiter')?.speedLevel ?? 1,
     );
+    const activePayingQueue = this.customers.filter(
+      (c) => c.state === 'queuing' || c.state === 'paying',
+    ).length;
+    const queueRushFocusMult = activePayingQueue >= 4 ? 0.86 : 1.0;
     const autoServeDuration = hasCashier
-      ? getCashierServeSeconds(cashierEffectiveSpeedLv) / moraleMult
+      ? Math.max(0.32, (getCashierServeSeconds(cashierEffectiveSpeedLv) * queueRushFocusMult) / moraleMult)
       : 0;
 
     // Actualizar cada cliente
@@ -6009,7 +6067,12 @@ export class BakerySimulation {
             this.hiredStaff.find((s) => s.role === 'baker')?.capacityLevel ?? 1,
           );
           const trayExtra = hasBaker ? getBakerTrayExtraBreads(bakerCapLv) : 0;
-          const producedTarget = b.batchSize + trayExtra;
+          const coldCaseExtra =
+            this.unlockedFloorZones.has('cold_pastry_case') &&
+            (b.productId === 'tarta' || b.productId === 'brioche' || b.productId === 'canela')
+              ? 1
+              : 0;
+          const producedTarget = b.batchSize + trayExtra + coldCaseExtra;
           const stockRes = adjustStockSafe(pState.stock, producedTarget, maxStock);
           pState.stock = stockRes.next;
 

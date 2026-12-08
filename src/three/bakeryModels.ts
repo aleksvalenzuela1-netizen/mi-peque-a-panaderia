@@ -345,30 +345,37 @@ export function createBreadPiece(productId: CoreProductId): THREE.Group {
   return g;
 }
 
+// Geometrías y materiales compartidos para bolsas de pan de clientes (cero recreación GPU por NPC)
+const BAG_KRAFT_MAT = new THREE.MeshStandardMaterial({ color: 0xe3b374, roughness: 0.74 });
+const BAG_CUFF_MAT = new THREE.MeshStandardMaterial({ color: 0xcf9752, roughness: 0.78 });
+const BAG_STICKER_MAT = new THREE.MeshStandardMaterial({ color: 0xd9383a, roughness: 0.42 });
+const BAG_HANDLE_MAT = new THREE.MeshStandardMaterial({ color: 0x8f5524, roughness: 0.65 });
+const BAG_CRUST_MAT = new THREE.MeshStandardMaterial({ color: 0xf4a428, roughness: 0.44 });
+const BAG_BODY_GEO = new THREE.BoxGeometry(0.17, 0.23, 0.12);
+const BAG_CUFF_GEO = new THREE.BoxGeometry(0.178, 0.04, 0.126);
+const BAG_STICKER_GEO = new THREE.CylinderGeometry(0.038, 0.038, 0.01, 12);
+const BAG_HANDLE_GEO = new THREE.TorusGeometry(0.045, 0.009, 6, 12, Math.PI);
+const BAG_MINI_BAGUETTE_GEO = new THREE.CapsuleGeometry(0.028, 0.13, 5, 8);
+
 /** Bolsa artesanal de papel kraft estilizada con sello carmesí y baguette dorada asomando */
 function createBakeryPaperBag(): THREE.Group {
   const bag = new THREE.Group();
-  const kraftMat = new THREE.MeshStandardMaterial({ color: 0xe3b374, roughness: 0.74 });
-  const cuffMat = new THREE.MeshStandardMaterial({ color: 0xcf9752, roughness: 0.78 });
-  const stickerMat = new THREE.MeshStandardMaterial({ color: 0xd9383a, roughness: 0.42 });
-  const handleMat = new THREE.MeshStandardMaterial({ color: 0x8f5524, roughness: 0.65 });
-  const crustMat = new THREE.MeshStandardMaterial({ color: 0xf4a428, roughness: 0.44 });
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.23, 0.12), kraftMat);
+  const body = new THREE.Mesh(BAG_BODY_GEO, BAG_KRAFT_MAT);
   body.position.y = 0.0;
   body.castShadow = true;
 
-  const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.178, 0.04, 0.126), cuffMat);
+  const cuff = new THREE.Mesh(BAG_CUFF_GEO, BAG_CUFF_MAT);
   cuff.position.y = 0.102;
 
-  const sticker = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.01, 12), stickerMat);
+  const sticker = new THREE.Mesh(BAG_STICKER_GEO, BAG_STICKER_MAT);
   sticker.rotation.x = Math.PI / 2;
   sticker.position.set(0, 0.01, 0.062);
 
-  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.009, 6, 12, Math.PI), handleMat);
+  const handle = new THREE.Mesh(BAG_HANDLE_GEO, BAG_HANDLE_MAT);
   handle.position.set(0, 0.12, 0);
 
-  const miniBaguette = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.13, 5, 8), crustMat);
+  const miniBaguette = new THREE.Mesh(BAG_MINI_BAGUETTE_GEO, BAG_CRUST_MAT);
   miniBaguette.position.set(0.036, 0.158, 0);
   miniBaguette.rotation.z = -0.26;
 
@@ -4184,7 +4191,7 @@ export function buildBakeryWorld(
     isRain: boolean,
   ) => {
     const clampedScale = Math.max(0, Math.min(2.0, speedScale));
-    if (clampedScale === 0) return;
+    if (dt <= 0 || clampedScale === 0) return;
     ambientLifeClock += dt * clampedScale;
 
     for (let i = 0; i < ambientSwayProps.length; i++) {
@@ -4201,7 +4208,9 @@ export function buildBakeryWorld(
     const showBirds = !isNight && !isRain;
     for (let i = 0; i < ambientBirds.length; i++) {
       const bird = ambientBirds[i];
-      bird.group.visible = showBirds;
+      if (bird.group.visible !== showBirds) {
+        bird.group.visible = showBirds;
+      }
       if (!showBirds) continue;
       bird.x += bird.dir * bird.speed * dt * clampedScale;
       if (bird.dir > 0 && bird.x > 24) bird.x = -24;
@@ -5758,22 +5767,194 @@ function createVipBadgeSpriteMaterial(kind: 'frequent' | 'critic'): THREE.Sprite
 const VIP_BADGE_STAR_MAT = createVipBadgeSpriteMaterial('frequent');
 const CRITIC_BADGE_HAT_MAT = createVipBadgeSpriteMaterial('critic');
 
+const SKIN_TONES = [0xf9d5b6, 0xf0c49b, 0xdda57a, 0xbc7e54, 0xfce0c8];
+const PANTS_COLORS = [0x25497a, 0x2c3240, 0x5c4632, 0x1f6b60, 0x5d3560, 0x3b4859];
+const SCARF_COLORS = [0xffcf33, 0x22d3be, 0xf04e5e, 0xfff7e6, 0x9b72f2, 0xff7b29];
+const SHOE_COLORS = [0x452815, 0x201e22, 0x7d3622, 0x243b55];
+const HAT_COLORS = [0xe63946, 0x16b8a6, 0xf5b82e, 0x7c4dff, 0x2563eb];
+
+// Geometrías y materiales compartidos de clientes (evita decenas de buffers WebGL nuevos por cada NPC)
+const CUST_SHADOW_GEO = new THREE.PlaneGeometry(0.8, 0.8);
+const CUST_LEG_GEO = new THREE.BoxGeometry(0.125, 0.34, 0.135);
+const CUST_SHOE_GEO = new THREE.BoxGeometry(0.138, 0.08, 0.188);
+const CUST_TORSO_GEO = new THREE.BoxGeometry(0.37, 0.49, 0.25);
+const CUST_SHIRT_GEO = new THREE.BoxGeometry(0.135, 0.3, 0.04);
+const CUST_SCARF_GEO = new THREE.BoxGeometry(0.28, 0.072, 0.265);
+const CUST_BELT_GEO = new THREE.BoxGeometry(0.385, 0.055, 0.265);
+const CUST_ARM_GEO = new THREE.BoxGeometry(0.1, 0.26, 0.1);
+const CUST_CUFF_GEO = new THREE.BoxGeometry(0.106, 0.036, 0.106);
+const CUST_HAND_GEO = new THREE.BoxGeometry(0.088, 0.088, 0.088);
+const CUST_HEAD_GEO = new THREE.BoxGeometry(0.295, 0.285, 0.275);
+const CUST_EYE_GEO = new THREE.BoxGeometry(0.036, 0.046, 0.024);
+const CUST_SHINE_GEO = new THREE.BoxGeometry(0.014, 0.016, 0.012);
+const CUST_BROW_GEO = new THREE.BoxGeometry(0.048, 0.015, 0.018);
+const CUST_CHEEK_GEO = new THREE.BoxGeometry(0.038, 0.022, 0.014);
+const CUST_EAR_GEO = new THREE.BoxGeometry(0.038, 0.06, 0.044);
+const CUST_NOSE_GEO = new THREE.BoxGeometry(0.026, 0.026, 0.026);
+const CUST_SMILE_GEO = new THREE.BoxGeometry(0.064, 0.018, 0.014);
+const CUST_HAIR_TOP_GEO = new THREE.BoxGeometry(0.315, 0.1, 0.295);
+const CUST_HAIR_BACK_GEO = new THREE.BoxGeometry(0.315, 0.18, 0.1);
+const CUST_BANGS_GEO = new THREE.BoxGeometry(0.28, 0.06, 0.075);
+const CUST_SIDE_HAIR_GEO = new THREE.BoxGeometry(0.06, 0.21, 0.16);
+const CUST_BUN_GEO = new THREE.SphereGeometry(0.088, 10, 8);
+const CUST_TIE_GEO = new THREE.TorusGeometry(0.064, 0.018, 6, 12);
+const CUST_PUFF_GEO = new THREE.BoxGeometry(0.11, 0.095, 0.11);
+const CUST_QUIFF_GEO = new THREE.BoxGeometry(0.18, 0.08, 0.15);
+const CUST_HAT_BRIM_GEO = new THREE.CylinderGeometry(0.26, 0.26, 0.036, 16);
+const CUST_HAT_CROWN_GEO = new THREE.CylinderGeometry(0.15, 0.165, 0.15, 16);
+const CUST_HAT_BAND_GEO = new THREE.CylinderGeometry(0.168, 0.17, 0.04, 16);
+const CUST_FEATHER_GEO = new THREE.ConeGeometry(0.032, 0.17, 6);
+const CUST_VIP_STAR_GEO = new THREE.OctahedronGeometry(0.105, 0);
+const CUST_BERET_GEO = new THREE.CylinderGeometry(0.2, 0.16, 0.078, 14);
+const CUST_BERET_STEM_GEO = new THREE.CylinderGeometry(0.016, 0.016, 0.04, 6);
+const CUST_CAP_DOME_GEO = new THREE.BoxGeometry(0.32, 0.11, 0.3);
+const CUST_CAP_VISOR_GEO = new THREE.BoxGeometry(0.24, 0.03, 0.13);
+const CUST_MOOD_GEO = new THREE.OctahedronGeometry(0.09, 0);
+const CUST_COIN_GEO = new THREE.CylinderGeometry(0.11, 0.11, 0.032, 16);
+const CUST_RING_GEO = new THREE.TorusGeometry(0.155, 0.018, 8, 22);
+
+const CUST_SHIRT_MAT = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.58 });
+const CUST_EYE_MAT = new THREE.MeshStandardMaterial({ color: 0x1a1310, roughness: 0.16 });
+const CUST_EYE_SHINE_MAT = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const CUST_BLUSH_MAT = new THREE.MeshStandardMaterial({ color: 0xf78c8c, roughness: 0.68 });
+const CUST_MOUTH_MAT = new THREE.MeshStandardMaterial({ color: 0xa13b34, roughness: 0.48 });
+const CUST_CRITIC_HAT_MAT = new THREE.MeshStandardMaterial({
+  color: 0x9b1c48,
+  roughness: 0.35,
+  metalness: 0.14,
+});
+const CUST_VIP_HAT_MAT = new THREE.MeshStandardMaterial({
+  color: 0xf7b928,
+  roughness: 0.35,
+  metalness: 0.45,
+});
+const CUST_CRITIC_RIBBON_MAT = new THREE.MeshStandardMaterial({ color: 0xffd15c, roughness: 0.32 });
+const CUST_VIP_RIBBON_MAT = new THREE.MeshStandardMaterial({ color: 0x16b8a6, roughness: 0.32 });
+const CUST_VIP_STAR_MAT = new THREE.MeshStandardMaterial({
+  color: 0xffd15c,
+  emissive: 0xf59e0b,
+  emissiveIntensity: 0.72,
+  roughness: 0.2,
+  metalness: 0.85,
+});
+const CUST_MOOD_MAT = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+const CUST_COIN_MAT = new THREE.MeshStandardMaterial({
+  color: 0xfcd34d,
+  emissive: 0xf59e0b,
+  emissiveIntensity: 0.65,
+  metalness: 0.8,
+  roughness: 0.2,
+});
+const CUST_RING_MAT = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+
+const CUST_SKIN_MATS = SKIN_TONES.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.52 }));
+const CUST_PANTS_MATS = PANTS_COLORS.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.72 }));
+const CUST_SCARF_MATS = SCARF_COLORS.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.56 }));
+const CUST_SHOE_MATS = SHOE_COLORS.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.48 }));
+const CUST_HAT_MATS = HAT_COLORS.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.54 }));
+const CUST_HAIR_MAT_CACHE = new Map<number, THREE.MeshStandardMaterial>();
+const CUST_SHADOW_MAT_CACHE = new WeakMap<THREE.CanvasTexture, THREE.MeshBasicMaterial>();
+
 const SHARED_CUSTOMER_GEOS = new Set<THREE.BufferGeometry>([
   PATIENCE_BAR_BG_GEO,
   PATIENCE_BAR_FILL_GEO,
+  BAG_BODY_GEO,
+  BAG_CUFF_GEO,
+  BAG_STICKER_GEO,
+  BAG_HANDLE_GEO,
+  BAG_MINI_BAGUETTE_GEO,
+  CUST_SHADOW_GEO,
+  CUST_LEG_GEO,
+  CUST_SHOE_GEO,
+  CUST_TORSO_GEO,
+  CUST_SHIRT_GEO,
+  CUST_SCARF_GEO,
+  CUST_BELT_GEO,
+  CUST_ARM_GEO,
+  CUST_CUFF_GEO,
+  CUST_HAND_GEO,
+  CUST_HEAD_GEO,
+  CUST_EYE_GEO,
+  CUST_SHINE_GEO,
+  CUST_BROW_GEO,
+  CUST_CHEEK_GEO,
+  CUST_EAR_GEO,
+  CUST_NOSE_GEO,
+  CUST_SMILE_GEO,
+  CUST_HAIR_TOP_GEO,
+  CUST_HAIR_BACK_GEO,
+  CUST_BANGS_GEO,
+  CUST_SIDE_HAIR_GEO,
+  CUST_BUN_GEO,
+  CUST_TIE_GEO,
+  CUST_PUFF_GEO,
+  CUST_QUIFF_GEO,
+  CUST_HAT_BRIM_GEO,
+  CUST_HAT_CROWN_GEO,
+  CUST_HAT_BAND_GEO,
+  CUST_FEATHER_GEO,
+  CUST_VIP_STAR_GEO,
+  CUST_BERET_GEO,
+  CUST_BERET_STEM_GEO,
+  CUST_CAP_DOME_GEO,
+  CUST_CAP_VISOR_GEO,
+  CUST_MOOD_GEO,
+  CUST_COIN_GEO,
+  CUST_RING_GEO,
 ]);
 const SHARED_CUSTOMER_MATS = new Set<THREE.Material>([
   PATIENCE_BAR_BG_MAT,
   REACTION_PLACEHOLDER_MAT,
   VIP_BADGE_STAR_MAT,
   CRITIC_BADGE_HAT_MAT,
+  BAG_KRAFT_MAT,
+  BAG_CUFF_MAT,
+  BAG_STICKER_MAT,
+  BAG_HANDLE_MAT,
+  BAG_CRUST_MAT,
+  CUST_SHIRT_MAT,
+  CUST_EYE_MAT,
+  CUST_EYE_SHINE_MAT,
+  CUST_BLUSH_MAT,
+  CUST_MOUTH_MAT,
+  CUST_CRITIC_HAT_MAT,
+  CUST_VIP_HAT_MAT,
+  CUST_CRITIC_RIBBON_MAT,
+  CUST_VIP_RIBBON_MAT,
+  CUST_VIP_STAR_MAT,
+  CUST_MOOD_MAT,
+  CUST_COIN_MAT,
+  CUST_RING_MAT,
+  ...CUST_SKIN_MATS,
+  ...CUST_PANTS_MATS,
+  ...CUST_SCARF_MATS,
+  ...CUST_SHOE_MATS,
+  ...CUST_HAT_MATS,
 ]);
 
-const SKIN_TONES = [0xf9d5b6, 0xf0c49b, 0xdda57a, 0xbc7e54, 0xfce0c8];
-const PANTS_COLORS = [0x25497a, 0x2c3240, 0x5c4632, 0x1f6b60, 0x5d3560, 0x3b4859];
-const SCARF_COLORS = [0xffcf33, 0x22d3be, 0xf04e5e, 0xfff7e6, 0x9b72f2, 0xff7b29];
-const SHOE_COLORS = [0x452815, 0x201e22, 0x7d3622, 0x243b55];
-const HAT_COLORS = [0xe63946, 0x16b8a6, 0xf5b82e, 0x7c4dff, 0x2563eb];
+function getSharedHairMat(hairColor: number): THREE.MeshStandardMaterial {
+  let mat = CUST_HAIR_MAT_CACHE.get(hairColor);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.68 });
+    CUST_HAIR_MAT_CACHE.set(hairColor, mat);
+    SHARED_CUSTOMER_MATS.add(mat);
+  }
+  return mat;
+}
+
+function getSharedCustomerShadowMat(contactShadowTex: THREE.CanvasTexture): THREE.MeshBasicMaterial {
+  let mat = CUST_SHADOW_MAT_CACHE.get(contactShadowTex);
+  if (!mat) {
+    mat = new THREE.MeshBasicMaterial({
+      map: contactShadowTex,
+      transparent: true,
+      depthWrite: false,
+    });
+    CUST_SHADOW_MAT_CACHE.set(contactShadowTex, mat);
+    SHARED_CUSTOMER_MATS.add(mat);
+  }
+  return mat;
+}
 
 /**
  * Crea un cliente/transeúnte 3D en estética tycoon isométrica limpia y colorida,
@@ -5789,46 +5970,34 @@ export function createCustomerRig(
   const group = new THREE.Group();
   const seed = ((coatColor ^ (hairColor * 3)) >>> 0) % 997;
 
-  const shadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.8, 0.8),
-    new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, depthWrite: false }),
-  );
+  const shadow = new THREE.Mesh(CUST_SHADOW_GEO, getSharedCustomerShadowMat(contactShadowTex));
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.03;
 
-  const skinColor = SKIN_TONES[seed % SKIN_TONES.length];
-  const pantsColor = PANTS_COLORS[(seed >> 2) % PANTS_COLORS.length];
-  const scarfColor = SCARF_COLORS[(seed >> 3) % SCARF_COLORS.length];
-  const shoeColor = SHOE_COLORS[(seed >> 4) % SHOE_COLORS.length];
-
-  const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.72 });
+  const pantsMat = CUST_PANTS_MATS[(seed >> 2) % CUST_PANTS_MATS.length];
+  // coatMat se mantiene por instancia para permitir cambios de paleta en peatones al cambiar de ciudad
   const coatMat = new THREE.MeshStandardMaterial({ color: coatColor, roughness: 0.54 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.58 });
-  const scarfMat = new THREE.MeshStandardMaterial({ color: scarfColor, roughness: 0.56 });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: shoeColor, roughness: 0.48 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.52 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.68 });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x1a1310, roughness: 0.16 });
-  const eyeShineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const blushMat = new THREE.MeshStandardMaterial({ color: 0xf78c8c, roughness: 0.68 });
-  const mouthMat = new THREE.MeshStandardMaterial({ color: 0xa13b34, roughness: 0.48 });
+  const scarfMat = CUST_SCARF_MATS[(seed >> 3) % CUST_SCARF_MATS.length];
+  const shoeMat = CUST_SHOE_MATS[(seed >> 4) % CUST_SHOE_MATS.length];
+  const skinMat = CUST_SKIN_MATS[seed % CUST_SKIN_MATS.length];
+  const hairMat = getSharedHairMat(hairColor);
 
   // Piernas esculpidas estilizadas con calzado contrastante
   const leftLeg = new THREE.Group();
   leftLeg.position.set(-0.098, 0.44, 0);
-  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.34, 0.135), pantsMat);
+  const legL = new THREE.Mesh(CUST_LEG_GEO, pantsMat);
   legL.position.y = -0.17;
   legL.castShadow = true;
-  const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.138, 0.08, 0.188), shoeMat);
+  const shoeL = new THREE.Mesh(CUST_SHOE_GEO, shoeMat);
   shoeL.position.set(0, -0.37, 0.028);
   leftLeg.add(legL, shoeL);
 
   const rightLeg = new THREE.Group();
   rightLeg.position.set(0.098, 0.44, 0);
-  const legR = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.34, 0.135), pantsMat);
+  const legR = new THREE.Mesh(CUST_LEG_GEO, pantsMat);
   legR.position.y = -0.17;
   legR.castShadow = true;
-  const shoeR = new THREE.Mesh(new THREE.BoxGeometry(0.138, 0.08, 0.188), shoeMat);
+  const shoeR = new THREE.Mesh(CUST_SHOE_GEO, shoeMat);
   shoeR.position.set(0, -0.37, 0.028);
   rightLeg.add(legR, shoeR);
 
@@ -5837,17 +6006,17 @@ export function createCustomerRig(
   bodyPivot.position.y = 0.44;
 
   // Torso en capas estilo tycoon: chaqueta/suéter vibrante + camisa blanca interior + cuello/bufanda + cinturón
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.49, 0.25), coatMat);
+  const torso = new THREE.Mesh(CUST_TORSO_GEO, coatMat);
   torso.position.y = 0.255;
   torso.castShadow = true;
 
-  const shirtFront = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.3, 0.04), shirtMat);
+  const shirtFront = new THREE.Mesh(CUST_SHIRT_GEO, CUST_SHIRT_MAT);
   shirtFront.position.set(0, 0.33, 0.125);
 
-  const collarScarf = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.072, 0.265), scarfMat);
+  const collarScarf = new THREE.Mesh(CUST_SCARF_GEO, scarfMat);
   collarScarf.position.y = 0.495;
 
-  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.385, 0.055, 0.265), shoeMat);
+  const belt = new THREE.Mesh(CUST_BELT_GEO, shoeMat);
   belt.position.y = 0.105;
 
   bodyPivot.add(torso, shirtFront, collarScarf, belt);
@@ -5855,23 +6024,23 @@ export function createCustomerRig(
   // Brazos articulados con mangas, puños limpios y manos estilizadas
   const leftArm = new THREE.Group();
   leftArm.position.set(-0.238, 0.44, 0);
-  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.26, 0.1), coatMat);
+  const armL = new THREE.Mesh(CUST_ARM_GEO, coatMat);
   armL.position.y = -0.14;
   armL.castShadow = true;
-  const cuffL = new THREE.Mesh(new THREE.BoxGeometry(0.106, 0.036, 0.106), shirtMat);
+  const cuffL = new THREE.Mesh(CUST_CUFF_GEO, CUST_SHIRT_MAT);
   cuffL.position.y = -0.26;
-  const handL = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.088, 0.088), skinMat);
+  const handL = new THREE.Mesh(CUST_HAND_GEO, skinMat);
   handL.position.y = -0.31;
   leftArm.add(armL, cuffL, handL);
 
   const rightArm = new THREE.Group();
   rightArm.position.set(0.238, 0.44, 0);
-  const armR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.26, 0.1), coatMat);
+  const armR = new THREE.Mesh(CUST_ARM_GEO, coatMat);
   armR.position.y = -0.14;
   armR.castShadow = true;
-  const cuffR = new THREE.Mesh(new THREE.BoxGeometry(0.106, 0.036, 0.106), shirtMat);
+  const cuffR = new THREE.Mesh(CUST_CUFF_GEO, CUST_SHIRT_MAT);
   cuffR.position.y = -0.26;
-  const handR = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.088, 0.088), skinMat);
+  const handR = new THREE.Mesh(CUST_HAND_GEO, skinMat);
   handR.position.y = -0.31;
 
   // Bolsa artesanal de pan en la mano derecha al salir contento
@@ -5886,74 +6055,74 @@ export function createCustomerRig(
   const headGroup = new THREE.Group();
   headGroup.position.y = 0.56;
 
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.295, 0.285, 0.275), skinMat);
+  const head = new THREE.Mesh(CUST_HEAD_GEO, skinMat);
   head.position.y = 0.145;
   head.castShadow = true;
   headGroup.add(head);
 
   // Ojos con brillo, cejas, mejillas sonrosadas y orejas
   for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.046, 0.024), eyeMat);
+    const eye = new THREE.Mesh(CUST_EYE_GEO, CUST_EYE_MAT);
     eye.position.set(side * 0.058, 0.16, 0.14);
 
-    const shine = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.016, 0.012), eyeShineMat);
+    const shine = new THREE.Mesh(CUST_SHINE_GEO, CUST_EYE_SHINE_MAT);
     shine.position.set(side * 0.052 + 0.008, 0.172, 0.152);
 
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.015, 0.018), hairMat);
+    const brow = new THREE.Mesh(CUST_BROW_GEO, hairMat);
     brow.position.set(side * 0.058, 0.205, 0.14);
     brow.rotation.z = side * -0.06;
 
-    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.022, 0.014), blushMat);
+    const cheek = new THREE.Mesh(CUST_CHEEK_GEO, CUST_BLUSH_MAT);
     cheek.position.set(side * 0.092, 0.122, 0.136);
 
-    const ear = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.06, 0.044), skinMat);
+    const ear = new THREE.Mesh(CUST_EAR_GEO, skinMat);
     ear.position.set(side * 0.155, 0.14, 0);
 
     headGroup.add(eye, shine, brow, cheek, ear);
   }
 
   // Nariz y sonrisa limpia
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.026, 0.026), skinMat);
+  const nose = new THREE.Mesh(CUST_NOSE_GEO, skinMat);
   nose.position.set(0, 0.135, 0.15);
-  const smile = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.018, 0.014), mouthMat);
+  const smile = new THREE.Mesh(CUST_SMILE_GEO, CUST_MOUTH_MAT);
   smile.position.set(0, 0.092, 0.14);
   headGroup.add(nose, smile);
 
   // Peinados esculpidos variados + sombreros coloridos (6 estilos distintos + VIP/Crítico)
   const hairStyle = seed % 6;
-  const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.315, 0.1, 0.295), hairMat);
+  const hairTop = new THREE.Mesh(CUST_HAIR_TOP_GEO, hairMat);
   hairTop.position.set(0, 0.285, -0.005);
-  const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.315, 0.18, 0.1), hairMat);
+  const hairBack = new THREE.Mesh(CUST_HAIR_BACK_GEO, hairMat);
   hairBack.position.set(0, 0.185, -0.115);
   headGroup.add(hairTop, hairBack);
 
   if (hairStyle === 0 || hairStyle === 4) {
     // Flequillo y melena bob moderna
-    const bangs = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.075), hairMat);
+    const bangs = new THREE.Mesh(CUST_BANGS_GEO, hairMat);
     bangs.position.set(0, 0.265, 0.125);
-    const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.21, 0.16), hairMat);
+    const sideL = new THREE.Mesh(CUST_SIDE_HAIR_GEO, hairMat);
     sideL.position.set(-0.145, 0.14, -0.02);
-    const sideR = sideL.clone();
-    sideR.position.x = 0.145;
+    const sideR = new THREE.Mesh(CUST_SIDE_HAIR_GEO, hairMat);
+    sideR.position.set(0.145, 0.14, -0.02);
     headGroup.add(bangs, sideL, sideR);
   } else if (hairStyle === 1) {
     // Moño alto recogido con cinta vibrante
-    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.088, 10, 8), hairMat);
+    const bun = new THREE.Mesh(CUST_BUN_GEO, hairMat);
     bun.position.set(0, 0.37, -0.055);
-    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.018, 6, 12), scarfMat);
+    const tie = new THREE.Mesh(CUST_TIE_GEO, scarfMat);
     tie.rotation.x = Math.PI / 2;
     tie.position.set(0, 0.335, -0.05);
     headGroup.add(bun, tie);
   } else if (hairStyle === 2) {
     // Rizos voluminosos esculpidos
     for (let k = -1; k <= 1; k++) {
-      const puff = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.095, 0.11), hairMat);
+      const puff = new THREE.Mesh(CUST_PUFF_GEO, hairMat);
       puff.position.set(k * 0.105, 0.33, -0.01);
       headGroup.add(puff);
     }
   } else if (hairStyle === 3) {
     // Copete moderno con raya lateral
-    const quiff = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.15), hairMat);
+    const quiff = new THREE.Mesh(CUST_QUIFF_GEO, hairMat);
     quiff.position.set(0.035, 0.335, 0.075);
     headGroup.add(quiff);
   }
@@ -5961,39 +6130,24 @@ export function createCustomerRig(
   let vipStar: THREE.Mesh | null = null;
   let vipBadge: THREE.Sprite | null = null;
   if (tier === 'critic' || tier === 'frequent') {
-    const hatColor = tier === 'critic' ? 0x9b1c48 : 0xf7b928;
-    const hatMat = new THREE.MeshStandardMaterial({
-      color: hatColor,
-      roughness: 0.35,
-      metalness: tier === 'frequent' ? 0.45 : 0.14,
-    });
-    const ribbonMat = new THREE.MeshStandardMaterial({
-      color: tier === 'critic' ? 0xffd15c : 0x16b8a6,
-      roughness: 0.32,
-    });
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.036, 16), hatMat);
+    const hatMat = tier === 'critic' ? CUST_CRITIC_HAT_MAT : CUST_VIP_HAT_MAT;
+    const ribbonMat = tier === 'critic' ? CUST_CRITIC_RIBBON_MAT : CUST_VIP_RIBBON_MAT;
+    const brim = new THREE.Mesh(CUST_HAT_BRIM_GEO, hatMat);
     brim.position.y = 0.33;
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.165, 0.15, 16), hatMat);
+    const crown = new THREE.Mesh(CUST_HAT_CROWN_GEO, hatMat);
     crown.position.y = 0.415;
-    const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.168, 0.17, 0.04, 16), ribbonMat);
+    const hatBand = new THREE.Mesh(CUST_HAT_BAND_GEO, ribbonMat);
     hatBand.position.y = 0.365;
     headGroup.add(brim, crown, hatBand);
 
     if (tier === 'critic') {
-      const feather = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.17, 6), ribbonMat);
+      const feather = new THREE.Mesh(CUST_FEATHER_GEO, ribbonMat);
       feather.position.set(0.145, 0.48, 0.02);
       feather.rotation.z = -0.35;
       headGroup.add(feather);
     }
 
-    const starMat = new THREE.MeshStandardMaterial({
-      color: 0xffd15c,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 0.72,
-      roughness: 0.2,
-      metalness: 0.85,
-    });
-    vipStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.105, 0), starMat);
+    vipStar = new THREE.Mesh(CUST_VIP_STAR_GEO, CUST_VIP_STAR_MAT);
     vipStar.position.y = 1.76;
     group.add(vipStar);
 
@@ -6004,21 +6158,18 @@ export function createCustomerRig(
     group.add(vipBadge);
   } else if (hairStyle === 4 || hairStyle === 5) {
     // Boina francesa o gorra casual colorida
-    const casualHatMat = new THREE.MeshStandardMaterial({
-      color: HAT_COLORS[seed % HAT_COLORS.length],
-      roughness: 0.54,
-    });
+    const casualHatMat = CUST_HAT_MATS[seed % CUST_HAT_MATS.length];
     if (hairStyle === 4) {
-      const beret = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.078, 14), casualHatMat);
+      const beret = new THREE.Mesh(CUST_BERET_GEO, casualHatMat);
       beret.position.set(0.02, 0.345, -0.01);
       beret.rotation.z = -0.18;
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.04, 6), casualHatMat);
+      const stem = new THREE.Mesh(CUST_BERET_STEM_GEO, casualHatMat);
       stem.position.set(0.04, 0.39, -0.01);
       headGroup.add(beret, stem);
     } else {
-      const capDome = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.11, 0.3), casualHatMat);
+      const capDome = new THREE.Mesh(CUST_CAP_DOME_GEO, casualHatMat);
       capDome.position.y = 0.31;
-      const capVisor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.03, 0.13), casualHatMat);
+      const capVisor = new THREE.Mesh(CUST_CAP_VISOR_GEO, casualHatMat);
       capVisor.position.set(0, 0.265, 0.175);
       headGroup.add(capDome, capVisor);
     }
@@ -6033,8 +6184,7 @@ export function createCustomerRig(
   carriedBread.visible = false;
   bodyPivot.add(carriedBread);
 
-  const moodMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
-  const moodBadge = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), moodMat);
+  const moodBadge = new THREE.Mesh(CUST_MOOD_GEO, CUST_MOOD_MAT);
   moodBadge.position.y = tier === 'regular' ? 1.72 : 2.1;
   moodBadge.visible = false;
 
@@ -6063,21 +6213,9 @@ export function createCustomerRig(
 
   const payBadge = new THREE.Group();
   payBadge.position.y = tier === 'regular' ? 1.78 : 2.16;
-  const coinMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.11, 0.11, 0.032, 16),
-    new THREE.MeshStandardMaterial({
-      color: 0xfcd34d,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 0.65,
-      metalness: 0.8,
-      roughness: 0.2,
-    }),
-  );
+  const coinMesh = new THREE.Mesh(CUST_COIN_GEO, CUST_COIN_MAT);
   coinMesh.rotation.x = Math.PI / 2;
-  const ringMesh = new THREE.Mesh(
-    new THREE.TorusGeometry(0.155, 0.018, 8, 22),
-    new THREE.MeshBasicMaterial({ color: 0x34d399 }),
-  );
+  const ringMesh = new THREE.Mesh(CUST_RING_GEO, CUST_RING_MAT);
   payBadge.add(coinMesh, ringMesh);
   payBadge.visible = false;
 
@@ -6095,7 +6233,7 @@ export function createCustomerRig(
     carriedBread,
     bakeryBag,
     moodBadge,
-    moodMat,
+    moodMat: CUST_MOOD_MAT,
     patienceGroup,
     patienceFill,
     patienceFillMat,

@@ -376,6 +376,28 @@
   will-change: transform, opacity;
 }
 
+:root[data-reduce-motion="true"] .bakery-emblem-float,
+:root[data-reduce-motion="true"] .bakery-warm-glow,
+:root[data-reduce-motion="true"] .bakery-crowd-sway-a,
+:root[data-reduce-motion="true"] .bakery-crowd-sway-b,
+:root[data-reduce-motion="true"] .bakery-map-beacon,
+:root[data-reduce-motion="true"] .bakery-map-node-bob,
+:root[data-reduce-motion="true"] .bakery-duel-modal-in,
+:root[data-reduce-motion="true"] .bakery-duel-round-in,
+:root[data-reduce-motion="true"] .bakery-duel-score-pop,
+:root[data-reduce-motion="true"] .bakery-duel-vs-pulse,
+:root[data-reduce-motion="true"] .bakery-duel-zone-glow,
+:root[data-reduce-motion="true"] .bakery-duel-flame-dance,
+:root[data-reduce-motion="true"] .bakery-duel-slot-active,
+:root[data-reduce-motion="true"] .bakery-duel-feedback-pop,
+:root[data-reduce-motion="true"] .bakery-duel-shake,
+:root[data-reduce-motion="true"] .bakery-duel-urgent,
+:root[data-reduce-motion="true"] .bakery-duel-trophy-celebrate,
+:root[data-reduce-motion="true"] .bakery-confirm-pop {
+  animation: none;
+  will-change: auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bakery-emblem-float,
   .bakery-warm-glow,

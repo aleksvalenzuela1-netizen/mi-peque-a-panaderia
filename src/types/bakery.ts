@@ -650,6 +650,19 @@ export interface GraphicsSettings {
   fpsLimit: FpsLimit;
 }
 
+export type FloatingLabelScale = 'compact' | 'normal' | 'large';
+
+export interface AccessibilitySettings {
+  reducedCameraMotion: boolean;
+  floatingLabelScale: FloatingLabelScale;
+}
+
+export function getFloatingLabelScaleMultiplier(scale: FloatingLabelScale): number {
+  if (scale === 'compact') return 0.8;
+  if (scale === 'large') return 1.25;
+  return 1.0;
+}
+
 export const GRAPHICS_QUALITY_PRESETS: Record<GraphicsQuality, GraphicsSettings> = {
   low: {
     quality: 'low',

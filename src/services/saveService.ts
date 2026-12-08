@@ -6,12 +6,14 @@
  */
 
 import {
+  AccessibilitySettings,
   BakeryFloorZoneId,
   BakerySaveData,
   CityPlacementSaveState,
   DAILY_STREAK_REWARDS,
   DailyStreakState,
   DailyStreakStatus,
+  FloatingLabelScale,
   FpsLimit,
   GRAPHICS_QUALITY_PRESETS,
   GraphicsQuality,
@@ -40,6 +42,7 @@ const MUSIC_VOL_STORAGE_KEY = 'boulangerie_sol_music_vol_v1';
 const SFX_VOL_STORAGE_KEY = 'boulangerie_sol_sfx_vol_v1';
 const LANGUAGE_STORAGE_KEY = 'boulangerie_sol_lang_v1';
 const GRAPHICS_SETTINGS_STORAGE_KEY = 'bakery_graphics_settings_v1';
+const ACCESSIBILITY_SETTINGS_STORAGE_KEY = 'bakery_accessibility_settings_v1';
 const HUD_SCALE_STORAGE_KEY = 'bakery_hud_scale_v1';
 
 export const HUD_SCALE_MIN = 0.7;
@@ -51,6 +54,18 @@ export const HUD_SCALE_MOBILE_DEFAULT = 0.8;
 const VALID_QUALITIES: ReadonlyArray<GraphicsQuality> = ['low', 'medium', 'high'];
 const VALID_RESOLUTIONS: ReadonlyArray<ResolutionScale> = [0.5, 0.75, 1.0];
 const VALID_FPS: ReadonlyArray<FpsLimit> = [30, 60];
+const VALID_FLOATING_SCALES: ReadonlyArray<FloatingLabelScale> = ['compact', 'normal', 'large'];
+
+export function getDefaultAccessibilitySettings(): AccessibilitySettings {
+  const prefersReduced =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return {
+    reducedCameraMotion: prefersReduced,
+    floatingLabelScale: 'normal',
+  };
+}
 
 export function isCompactMobileViewport(): boolean {
   if (typeof window === 'undefined') return false;
@@ -1656,6 +1671,39 @@ export const saveService = {
   saveGraphicsSettings(settings: GraphicsSettings): void {
     try {
       localStorage.setItem(GRAPHICS_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    } catch {
+      // Ignorar
+    }
+  },
+
+  loadAccessibilitySettings(): AccessibilitySettings {
+    const fallback = getDefaultAccessibilitySettings();
+    try {
+      const raw = localStorage.getItem(ACCESSIBILITY_SETTINGS_STORAGE_KEY);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw) as Partial<AccessibilitySettings>;
+      if (!parsed || typeof parsed !== 'object') return fallback;
+      const reducedCameraMotion =
+        typeof parsed.reducedCameraMotion === 'boolean'
+          ? parsed.reducedCameraMotion
+          : fallback.reducedCameraMotion;
+      const floatingLabelScale: FloatingLabelScale = VALID_FLOATING_SCALES.includes(
+        parsed.floatingLabelScale as FloatingLabelScale,
+      )
+        ? (parsed.floatingLabelScale as FloatingLabelScale)
+        : fallback.floatingLabelScale;
+      return {
+        reducedCameraMotion,
+        floatingLabelScale,
+      };
+    } catch {
+      return fallback;
+    }
+  },
+
+  saveAccessibilitySettings(settings: AccessibilitySettings): void {
+    try {
+      localStorage.setItem(ACCESSIBILITY_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
     } catch {
       // Ignorar
     }

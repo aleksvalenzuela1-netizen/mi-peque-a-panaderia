@@ -50,7 +50,7 @@ import {
 import { cloudSyncService } from '../services/cloudSyncService';
 import { buildPersonalReferralLink, referralService } from '../services/referralService';
 import { saveService } from '../services/saveService';
-import { GraphicsSettings } from '../types/bakery';
+import { AccessibilitySettings, GraphicsSettings } from '../types/bakery';
 import { HudBackupSettingsBlock } from './HudBackupSettingsBlock';
 import { PerformanceSettingsPanel } from './PerformanceSettingsPanel';
 import { PrivacyAboutModal } from './PrivacyAboutModal';
@@ -70,15 +70,18 @@ interface TitleScreenProps {
   musicVolume: number;
   sfxVolume: number;
   graphicsSettings: GraphicsSettings;
+  accessibilitySettings?: AccessibilitySettings;
   hudScale: number;
   isCustomHudScale: boolean;
   savedProgress: SavedProgressSummary;
   dailyRewardReady?: boolean;
   onToggleMute: () => void;
   onToggleMusicMute: () => void;
+  onToggleSfxMute?: () => void;
   onMusicVolumeChange: (val: number) => void;
   onSfxVolumeChange: (val: number) => void;
   onGraphicsSettingsChange: (next: GraphicsSettings) => void;
+  onAccessibilitySettingsChange?: (next: AccessibilitySettings) => void;
   onHudScaleChange: (scale: number) => void;
   onResetHudScale: () => void;
   onExportBackupCode: () => string | null;
@@ -109,15 +112,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   musicVolume,
   sfxVolume,
   graphicsSettings,
+  accessibilitySettings,
   hudScale,
   isCustomHudScale,
   savedProgress,
   dailyRewardReady = false,
   onToggleMute,
   onToggleMusicMute,
+  onToggleSfxMute,
   onMusicVolumeChange,
   onSfxVolumeChange,
   onGraphicsSettingsChange,
+  onAccessibilitySettingsChange,
   onHudScaleChange,
   onResetHudScale,
   onExportBackupCode,
@@ -1798,15 +1804,43 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     />
                   </div>
 
-                  <label className="block">
+                  <div className="block">
                     <div className="mb-0.5 flex items-center justify-between gap-2 text-[11px]">
                       <span className="flex items-center gap-1 font-bold text-[#361c10]">
                         <AudioWaveform className="h-3 w-3 text-[#ee5a4f]" />
                         <span>{text.settings.sfxVolume}</span>
                       </span>
-                      <span className="font-mono-tabular font-bold text-[#e04c42]">
-                        {sfxVolume}%
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onToggleSfxMute) {
+                              onToggleSfxMute();
+                            } else {
+                              onSfxVolumeChange(sfxVolume > 0 ? 0 : 80);
+                            }
+                          }}
+                          className={`cursor-pointer rounded-md border px-1.5 py-0.25 text-[10px] font-bold transition-colors ${
+                            sfxVolume === 0
+                              ? 'border-[#ee5a4f]/45 bg-[#fff1f0] text-[#dc2626] hover:bg-[#ffe4e2]'
+                              : 'border-[#ee5a4f]/35 bg-[#fff5f2] text-[#c2410c] hover:bg-[#ffebe4]'
+                          }`}
+                          aria-label={
+                            sfxVolume === 0
+                              ? lang === 'en'
+                                ? 'Unmute sound effects'
+                                : 'Activar efectos de sonido'
+                              : lang === 'en'
+                                ? 'Mute sound effects'
+                                : 'Silenciar efectos de sonido'
+                          }
+                        >
+                          {sfxVolume === 0 ? c.musicOff : c.musicOn}
+                        </button>
+                        <span className="font-mono-tabular font-bold text-[#e04c42]">
+                          {sfxVolume}%
+                        </span>
+                      </div>
                     </div>
                     <input
                       type="range"
@@ -1817,7 +1851,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       className="h-1.5 w-full cursor-pointer accent-[#ee5a4f]"
                       aria-label={text.settings.sfxVolume}
                     />
-                  </label>
+                  </div>
                 </div>
 
                 <div className="border-t border-[#e5c290] pt-1.5">
@@ -1831,6 +1865,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   isCustomHudScale={isCustomHudScale}
                   onHudScaleChange={onHudScaleChange}
                   onResetHudScale={onResetHudScale}
+                  accessibilitySettings={accessibilitySettings}
+                  onAccessibilitySettingsChange={onAccessibilitySettingsChange}
                   onExportBackupCode={onExportBackupCode}
                   onImportBackupCode={onImportBackupCode}
                   onManualCloudSync={onManualCloudSync}

@@ -54,6 +54,7 @@ class BakerySoundEngine {
   private nextStepTime = 0;
   private currentStep = 0; // 0..31 (4 compases × 8 corcheas)
   private barCycleCount = 0;
+  private lifecycleToken = 0;
   private lastSfxTs: Record<string, number> = {};
 
   private canPlayThrottled(key: string, minGapMs = 110): boolean {
@@ -65,6 +66,7 @@ class BakerySoundEngine {
   }
 
   private suspendAudioForBackground() {
+    this.lifecycleToken++;
     if (this.isBackgrounded) return;
     this.isBackgrounded = true;
     this.stopScheduler();
@@ -92,10 +94,14 @@ class BakerySoundEngine {
     if (typeof document !== 'undefined' && document.hidden) return;
     if (!this.isBackgrounded && (!this.ctx || this.ctx.state === 'running')) return;
     this.isBackgrounded = false;
+    const token = ++this.lifecycleToken;
     if (!this.ctx) return;
 
     const finishResume = () => {
-      if (this.isBackgrounded || !this.ctx || !this.masterGain) return;
+      if (token !== this.lifecycleToken || this.isBackgrounded || !this.ctx || !this.masterGain) {
+        return;
+      }
+      if (typeof document !== 'undefined' && document.hidden) return;
       const now = this.ctx.currentTime;
       // Entrada suave al volver desde segundo plano para evitar chasquidos en bocinas móviles
       this.masterGain.gain.cancelScheduledValues(now);
@@ -232,6 +238,12 @@ class BakerySoundEngine {
       typeof window === 'undefined'
     ) {
       return;
+    }
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      if (this.nextStepTime < now + 0.04 || this.nextStepTime > now + 0.5) {
+        this.nextStepTime = now + 0.07;
+      }
     }
     this.startAmbienceBed();
     this.schedulerTimer = window.setInterval(() => {
@@ -536,10 +548,17 @@ class BakerySoundEngine {
 
   /** Adapta el volumen y el pulso suave de la música al estado de pausa/menús y velocidad 1x/2x/3x */
   public setGameplayTempo(speed: SimSpeed, isPausedOverlay: boolean) {
+    const nextPausedDuck = isPausedOverlay || speed === 0;
+    if (this.simSpeed === speed && this.pausedDuck === nextPausedDuck) {
+      return;
+    }
     this.simSpeed = speed;
-    this.pausedDuck = isPausedOverlay || speed === 0;
-    if (this.ctx && this.nextStepTime < this.ctx.currentTime - 0.15) {
-      this.nextStepTime = this.ctx.currentTime + 0.06;
+    this.pausedDuck = nextPausedDuck;
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      if (this.nextStepTime < now - 0.12 || this.nextStepTime > now + 1.2) {
+        this.nextStepTime = now + 0.06;
+      }
     }
     this.applyGainsSmooth();
   }

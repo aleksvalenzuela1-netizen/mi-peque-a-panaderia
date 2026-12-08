@@ -15,6 +15,7 @@ import React, {
   useImperativeHandle,
   useRef,
 } from 'react';
+import { FloatingLabelScale, getFloatingLabelScaleMultiplier } from '../types/bakery';
 
 export interface MoneyFlightPayload {
   amount: number;
@@ -32,6 +33,8 @@ interface JuiceEffectsLayerProps {
   cashTargetRef: React.RefObject<HTMLElement | null>;
   onCashArrived?: () => void;
   particlesEnabled?: boolean;
+  reducedMotion?: boolean;
+  floatingLabelScale?: FloatingLabelScale;
 }
 
 interface ActiveCoinFlight {
@@ -75,7 +78,11 @@ const CONFETTI_COLORS = [
   '#fff3d1',
 ];
 
-function createCoinDomNode(amount: number, kind: 'sale' | 'tip' | 'bonus'): HTMLDivElement {
+function createCoinDomNode(
+  amount: number,
+  kind: 'sale' | 'tip' | 'bonus',
+  labelScaleMult: number,
+): HTMLDivElement {
   const el = document.createElement('div');
   el.style.position = 'fixed';
   el.style.left = '0';
@@ -89,7 +96,7 @@ function createCoinDomNode(amount: number, kind: 'sale' | 'tip' | 'bonus'): HTML
   el.style.borderRadius = '9999px';
   el.style.fontFamily = 'ui-monospace, SFMono-Regular, Menlo, monospace';
   el.style.fontVariantNumeric = 'tabular-nums';
-  el.style.fontSize = '12px';
+  el.style.fontSize = `${Math.round(12 * labelScaleMult)}px`;
   el.style.fontWeight = '800';
   el.style.letterSpacing = '-0.01em';
   el.style.whiteSpace = 'nowrap';
@@ -134,13 +141,26 @@ function createCoinDomNode(amount: number, kind: 'sale' | 'tip' | 'bonus'): HTML
 }
 
 export const JuiceEffectsLayer = forwardRef<JuiceEffectsHandle, JuiceEffectsLayerProps>(
-  ({ cashTargetRef, onCashArrived, particlesEnabled = true }, ref) => {
+  (
+    {
+      cashTargetRef,
+      onCashArrived,
+      particlesEnabled = true,
+      reducedMotion = false,
+      floatingLabelScale = 'normal',
+    },
+    ref,
+  ) => {
     const coinLayerRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const onCashArrivedRef = useRef(onCashArrived);
     onCashArrivedRef.current = onCashArrived;
     const particlesEnabledRef = useRef(particlesEnabled);
     particlesEnabledRef.current = particlesEnabled;
+    const userReducedMotionRef = useRef(reducedMotion);
+    userReducedMotionRef.current = reducedMotion;
+    const floatingLabelScaleRef = useRef<FloatingLabelScale>(floatingLabelScale);
+    floatingLabelScaleRef.current = floatingLabelScale;
 
     const activeCoinsRef = useRef<ActiveCoinFlight[]>([]);
     const confettiRef = useRef<ConfettiPiece[]>([]);
@@ -150,7 +170,7 @@ export const JuiceEffectsLayer = forwardRef<JuiceEffectsHandle, JuiceEffectsLaye
     const reducedMotionRef = useRef<boolean>(false);
 
     useEffect(() => {
-      if (!particlesEnabled) {
+      if (!particlesEnabled || reducedMotion) {
         activeCoinsRef.current.forEach((c) => c.el.remove());
         activeCoinsRef.current = [];
         confettiRef.current = [];
@@ -161,7 +181,7 @@ export const JuiceEffectsLayer = forwardRef<JuiceEffectsHandle, JuiceEffectsLaye
           ctx.clearRect(0, 0, canvas.width, canvas.height);
         }
       }
-    }, [particlesEnabled]);
+    }, [particlesEnabled, reducedMotion]);
 
     useEffect(() => {
       if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -354,7 +374,12 @@ export const JuiceEffectsLayer = forwardRef<JuiceEffectsHandle, JuiceEffectsLaye
         if (!container || amount <= 0) return;
 
         // Respetar movimiento reducido, partículas desactivadas o app en segundo plano
-        if (reducedMotionRef.current || !particlesEnabledRef.current || document.hidden) {
+        if (
+          reducedMotionRef.current ||
+          userReducedMotionRef.current ||
+          !particlesEnabledRef.current ||
+          document.hidden
+        ) {
           onCashArrivedRef.current?.();
           return;
         }
@@ -379,7 +404,8 @@ export const JuiceEffectsLayer = forwardRef<JuiceEffectsHandle, JuiceEffectsLaye
         const midX = (safeStartX + endX) * 0.5 + (Math.random() - 0.5) * 70;
         const midY = Math.min(safeStartY, endY) - 48 - Math.random() * 28;
 
-        const el = createCoinDomNode(amount, kind);
+        const labelMult = getFloatingLabelScaleMultiplier(floatingLabelScaleRef.current);
+        const el = createCoinDomNode(amount, kind, labelMult);
         el.style.transform = `translate3d(${safeStartX}px, ${safeStartY}px, 0) translate(-50%, -50%) scale(0.75)`;
         el.style.opacity = '0';
         container.appendChild(el);
@@ -405,7 +431,14 @@ export const JuiceEffectsLayer = forwardRef<JuiceEffectsHandle, JuiceEffectsLaye
 
     const triggerCelebration = useCallback(
       (mode: 'victory' | 'daily' = 'victory') => {
-        if (reducedMotionRef.current || !particlesEnabledRef.current || document.hidden) return;
+        if (
+          reducedMotionRef.current ||
+          userReducedMotionRef.current ||
+          !particlesEnabledRef.current ||
+          document.hidden
+        ) {
+          return;
+        }
         syncCanvasSize();
 
         const w = window.innerWidth;

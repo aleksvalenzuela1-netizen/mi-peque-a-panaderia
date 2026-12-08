@@ -12,7 +12,11 @@
  */
 
 import { Capacitor, PluginListenerHandle } from '@capacitor/core';
-import { AdMob, RewardAdPluginEvents } from '@capacitor-community/admob';
+import {
+  AdMob,
+  InterstitialAdPluginEvents,
+  RewardAdPluginEvents,
+} from '@capacitor-community/admob';
 import { AdRewardType } from '../types/bakery';
 import { AdManager, WebAdLiveSource } from './AdManager';
 import {
@@ -29,12 +33,14 @@ import {
 export const ADMOB_TEST_IDS = {
   ANDROID_APP_ID: 'ca-app-pub-3940256099942544~3347511713',
   REWARDED_AD_UNIT_ID: 'ca-app-pub-3940256099942544/5224354917',
+  INTERSTITIAL_AD_UNIT_ID: 'ca-app-pub-3940256099942544/1033173712',
 } as const;
 
 /** IDs reales de producción de Google AdMob (Android) */
 export const ADMOB_PROD_IDS = {
   ANDROID_APP_ID: 'ca-app-pub-6355988050308103~1498970725',
   REWARDED_AD_UNIT_ID: 'ca-app-pub-6355988050308103/1878244671',
+  INTERSTITIAL_AD_UNIT_ID: '',
 } as const;
 
 /**
@@ -66,6 +72,10 @@ export const ADMOB_APP_ID: string = ADMOB_IS_TESTING
 export const REWARDED_AD_UNIT_ID: string = ADMOB_IS_TESTING
   ? ADMOB_TEST_IDS.REWARDED_AD_UNIT_ID
   : envObj?.VITE_ADMOB_REWARDED_AD_UNIT_ID?.trim() || ADMOB_PROD_IDS.REWARDED_AD_UNIT_ID;
+
+export const INTERSTITIAL_AD_UNIT_ID: string = ADMOB_IS_TESTING
+  ? ADMOB_TEST_IDS.INTERSTITIAL_AD_UNIT_ID
+  : envObj?.VITE_ADMOB_INTERSTITIAL_AD_UNIT_ID?.trim() || ADMOB_PROD_IDS.INTERSTITIAL_AD_UNIT_ID;
 
 /** Factor de reparto sobre la ganancia base estimada (50% = 0.5) */
 export const AD_REWARD_SHARE_FACTOR = REWARD_ECONOMY_CONFIG.PLAYER_REWARD_SHARE_FACTOR;
@@ -196,6 +206,14 @@ export interface RewardedAdCompletionResult {
   source: RewardedAdSource;
 }
 
+export type InterstitialPlacement = 'day_close' | 'city_travel';
+
+export interface InterstitialAdResult {
+  shown: boolean;
+  source: RewardedAdSource | 'none';
+  reason?: string;
+}
+
 export interface ShowRewardedAdOptions {
   onDismissed?: () => void;
   onFailed?: (reason: string) => void;
@@ -261,6 +279,9 @@ class RewardedAdService {
   private initialized = false;
   private initPromise: Promise<void> | null = null;
   private preparedAdUnitId: string | null = null;
+  private preparedInterstitialUnitId: string | null = null;
+  private interstitialBusy = false;
+  private lastInterstitialAt = 0;
   private sessionSeq = 1;
   private activeSession: ActiveAdSession | null = null;
   private isNativeAdActive = false;
@@ -294,7 +315,11 @@ class RewardedAdService {
   }
 
   public isBusy(): boolean {
-    return this.activeSession !== null;
+    return this.activeSession !== null || this.interstitialBusy;
+  }
+
+  public getLastRewardedFinishedAt(): number {
+    return Math.max(this.lastFinishedAt, AdManager.getLastAdFinishedAt());
   }
 
   public isNativeAdMobAvailable(): boolean {
@@ -379,6 +404,140 @@ class RewardedAdService {
         this.preparedAdUnitId = null;
       }
     });
+  }
+
+  /**
+   * Precarga el anuncio intersticial en Android nativo si existe un ID configurado.
+   */
+  public preloadInterstitialAd(): void {
+    if (!canUseNativeCommunityAdMob() || !INTERSTITIAL_AD_UNIT_ID) return;
+    const adUnitId = INTERSTITIAL_AD_UNIT_ID;
+    void this.initialize().then(async () => {
+      try {
+        await this.withTimeout(
+          AdMob.prepareInterstitial({
+            adId: adUnitId,
+            isTesting: ADMOB_IS_TESTING,
+          }),
+          14_000,
+          'admob_interstitial_preload_timeout',
+        );
+        this.preparedInterstitialUnitId = adUnitId;
+      } catch {
+        this.preparedInterstitialUnitId = null;
+      }
+    });
+  }
+
+  /**
+   * Solicita un anuncio intersticial opcional y seguro (nunca congela ni bloquea el juego).
+   * Respeta un cooldown mínimo entre intersticiales y tras anuncios recompensados recientes.
+   */
+  public async showInterstitialAd(
+    placement: InterstitialPlacement = 'day_close',
+    options?: { minCooldownMs?: number; skipIfRecentRewardedMs?: number },
+  ): Promise<InterstitialAdResult> {
+    const now = Date.now();
+    const minCooldownMs = options?.minCooldownMs ?? 120_000;
+    const skipIfRecentRewardedMs = options?.skipIfRecentRewardedMs ?? 75_000;
+
+    if (this.isBusy() || AdManager.isAdPlaying()) {
+      return { shown: false, source: 'none', reason: 'ad_busy' };
+    }
+    if (now - this.lastInterstitialAt < minCooldownMs) {
+      return { shown: false, source: 'none', reason: 'interstitial_cooldown' };
+    }
+    if (now - this.getLastRewardedFinishedAt() < skipIfRecentRewardedMs) {
+      return { shown: false, source: 'none', reason: 'recent_rewarded_ad' };
+    }
+
+    // 1) Android nativo (Google Play / Capacitor AdMob)
+    if (canUseNativeCommunityAdMob()) {
+      if (!INTERSTITIAL_AD_UNIT_ID) {
+        return { shown: false, source: 'none', reason: 'no_interstitial_unit_id' };
+      }
+      this.interstitialBusy = true;
+      this.isNativeAdActive = true;
+      AdManager.beginAdPresentation();
+      this.emitState();
+
+      const listenerHandles: PluginListenerHandle[] = [];
+      let shown = false;
+      let reason: string | undefined;
+
+      try {
+        await this.initialize();
+        const failedLoadHandle = await AdMob.addListener(
+          InterstitialAdPluginEvents.FailedToLoad,
+          () => {
+            reason = 'native_interstitial_failed_to_load';
+          },
+        );
+        listenerHandles.push(failedLoadHandle);
+
+        const failedShowHandle = await AdMob.addListener(
+          InterstitialAdPluginEvents.FailedToShow,
+          () => {
+            reason = 'native_interstitial_failed_to_show';
+          },
+        );
+        listenerHandles.push(failedShowHandle);
+
+        if (this.preparedInterstitialUnitId !== INTERSTITIAL_AD_UNIT_ID) {
+          await this.withTimeout(
+            AdMob.prepareInterstitial({
+              adId: INTERSTITIAL_AD_UNIT_ID,
+              isTesting: ADMOB_IS_TESTING,
+            }),
+            10_000,
+            'native_interstitial_prepare_timeout',
+          );
+          this.preparedInterstitialUnitId = INTERSTITIAL_AD_UNIT_ID;
+        }
+
+        await this.withTimeout(
+          AdMob.showInterstitial(),
+          45_000,
+          'native_interstitial_show_timeout',
+        );
+        this.preparedInterstitialUnitId = null;
+        shown = true;
+        this.lastInterstitialAt = Date.now();
+      } catch (err) {
+        this.preparedInterstitialUnitId = null;
+        reason = err instanceof Error ? err.message : 'native_interstitial_error';
+      } finally {
+        for (const handle of listenerHandles) {
+          try {
+            await handle.remove();
+          } catch {
+            // Ignorar errores al limpiar listeners
+          }
+        }
+        this.interstitialBusy = false;
+        this.isNativeAdActive = false;
+        this.lastFinishedAt = Date.now();
+        AdManager.endAdPresentation();
+        this.emitState();
+        this.preloadInterstitialAd();
+      }
+
+      return { shown, source: shown ? 'native_admob' : 'none', reason };
+    }
+
+    // 2) Web / CrazyGames / Poki / AdSense H5 (si no hay SDK cargado, resuelve al instante)
+    this.interstitialBusy = true;
+    try {
+      const res = await AdManager.showInterstitialAd(placement);
+      if (res.shown) {
+        this.lastInterstitialAt = Date.now();
+      }
+      return res;
+    } catch {
+      return { shown: false, source: 'none', reason: 'web_interstitial_exception' };
+    } finally {
+      this.interstitialBusy = false;
+    }
   }
 
   /**

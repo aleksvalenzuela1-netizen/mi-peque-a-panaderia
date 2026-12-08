@@ -117,6 +117,7 @@ import {
 } from './i18n/translations';
 import { AdManager } from './services/AdManager';
 import { AdService, AdServiceStateSnapshot } from './services/AdService';
+import { platformBridge } from './services/platformBridge';
 import { AuthUser, authService, getAccountProfileId } from './services/authService';
 import { cloudSyncService } from './services/cloudSyncService';
 import { storyService } from './services/storyService';
@@ -136,6 +137,7 @@ import {
   ViewportMoneyEvent,
 } from './three/BakeryViewport';
 import {
+  AccessibilitySettings,
   AdRewardType,
   BakeryFloorZoneId,
   BakerySnapshot,
@@ -399,9 +401,18 @@ function AppContent() {
   const [payoutHistory, setPayoutHistory] = useState<PayPalPayoutRequest[]>(() =>
     payoutService.getHistory(initialBootRef.current?.accountId ?? null),
   );
+  const lastNonZeroSfxRef = useRef<number>(sfxVolume > 0 ? sfxVolume : 80);
   const [graphicsSettings, setGraphicsSettings] = useState<GraphicsSettings>(() =>
     saveService.loadGraphicsSettings(),
   );
+  const [accessibilitySettings, setAccessibilitySettings] = useState<AccessibilitySettings>(() =>
+    saveService.loadAccessibilitySettings(),
+  );
+  useEffect(() => {
+    document.documentElement.dataset.reduceMotion = accessibilitySettings.reducedCameraMotion
+      ? 'true'
+      : 'false';
+  }, [accessibilitySettings.reducedCameraMotion]);
   const [editMode, setEditMode] = useState(false);
   const editModeRef = useRef(editMode);
   editModeRef.current = editMode;
@@ -622,13 +633,12 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    AdManager.init();
-    AdManager.setLifecycleHooks({
+    platformBridge.initialize({
       onBeforeAd: () => setAdClockPaused(true),
       onAfterAd: () => setAdClockPaused(false),
     });
     return () => {
-      AdManager.setLifecycleHooks({});
+      platformBridge.clearAdLifecycleHooks();
       pendingRevealRef.current = null;
       if (adFeedbackTimerRef.current !== null) {
         window.clearTimeout(adFeedbackTimerRef.current);
@@ -641,54 +651,57 @@ function AppContent() {
     };
   }, []);
 
-  // Pausa inteligente y silencio limpio al cambiar de pestaña o minimizar la app móvil
+  // Notificación idempotente de carga de escena/transición a portales web (CrazyGames SDK v3)
   useEffect(() => {
-    const suspendApp = () => {
-      setIsAppInactive(true);
-      soundEngine.setAppSuspended(true);
-      voiceEngine.stopSpeech();
-      cameraRef.current?.setFpMoveInput(0, 0, 0);
-    };
-    const resumeApp = () => {
-      if (document.hidden) return;
-      setIsAppInactive(false);
-      soundEngine.setAppSuspended(false);
-    };
-    const onVisibility = () => {
-      if (document.hidden) {
-        suspendApp();
-      } else {
-        resumeApp();
-      }
-    };
-    const onPageShow = (e: PageTransitionEvent) => {
-      if (e.persisted || !document.hidden) {
-        resumeApp();
-      }
-    };
-    const onUserReturn = () => {
-      if (!document.hidden) {
-        resumeApp();
+    if (!sceneReady || Boolean(activeLoader)) {
+      platformBridge.notifyLoadingStart();
+    } else {
+      platformBridge.notifyLoadingStop();
+    }
+  }, [sceneReady, activeLoader]);
+
+  // Refs estables para guardar sin duplicar listeners globales de ciclo de vida
+  const lifecycleSaveCtxRef = useRef<{
+    phase: GamePhase;
+    hasOfflineReport: boolean;
+    persist: () => void;
+  }>({
+    phase: 'title',
+    hasOfflineReport: false,
+    persist: () => {},
+  });
+
+  // Ciclo de vida unificado (pausa inteligente, audio, guardado al salir y cambio de orientación/viewport)
+  useEffect(() => {
+    const flushStateOnBackground = () => {
+      const ctx = lifecycleSaveCtxRef.current;
+      if ((ctx.phase === 'playing' || ctx.phase === 'paused') && !ctx.hasOfflineReport) {
+        ctx.persist();
+        void cloudSyncService.flushPendingSave();
       }
     };
 
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('blur', suspendApp);
-    window.addEventListener('focus', resumeApp);
-    window.addEventListener('pagehide', suspendApp);
-    window.addEventListener('pageshow', onPageShow);
-    window.addEventListener('pointerdown', onUserReturn, { passive: true });
-    window.addEventListener('keydown', onUserReturn);
-
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('blur', suspendApp);
-      window.removeEventListener('focus', resumeApp);
-      window.removeEventListener('pagehide', suspendApp);
-      window.removeEventListener('pageshow', onPageShow);
-      window.removeEventListener('pointerdown', onUserReturn);
-      window.removeEventListener('keydown', onUserReturn);
-    };
+    return platformBridge.subscribeAppLifecycle({
+      onSuspend: () => {
+        setIsAppInactive(true);
+        soundEngine.setAppSuspended(true);
+        voiceEngine.stopSpeech();
+        cameraRef.current?.setFpMoveInput(0, 0, 0);
+        flushStateOnBackground();
+      },
+      onResume: () => {
+        setIsAppInactive(false);
+        soundEngine.setAppSuspended(false);
+      },
+      onBeforeUnload: () => {
+        flushStateOnBackground();
+      },
+      onViewportChange: () => {
+        if (!saveService.hasCustomHudScale()) {
+          setHudScale(saveService.getDefaultHudScale());
+        }
+      },
+    });
   }, []);
 
   useEffect(() => {
@@ -1018,20 +1031,7 @@ function AppContent() {
     [],
   );
 
-  // Ajuste automático de escala HUD en móvil/estrecho vs laptop/PC si no hay escala personalizada
-  useEffect(() => {
-    const handleViewportResize = () => {
-      if (!saveService.hasCustomHudScale()) {
-        setHudScale(saveService.getDefaultHudScale());
-      }
-    };
-    window.addEventListener('resize', handleViewportResize);
-    window.addEventListener('orientationchange', handleViewportResize);
-    return () => {
-      window.removeEventListener('resize', handleViewportResize);
-      window.removeEventListener('orientationchange', handleViewportResize);
-    };
-  }, []);
+  // (El reajuste automático de hudScale ante resize/orientationchange vive en platformBridge.subscribeAppLifecycle)
 
   const handleHudScaleChange = useCallback((nextScale: number) => {
     const saved = saveService.saveHudScale(nextScale);
@@ -1200,7 +1200,14 @@ function AppContent() {
     });
   }, []);
 
-  // Guardado automático cada 4 segundos y al salir/ocultar pestaña durante la partida
+  // Mantener sincronizado el contexto del listener unificado de cierre/segundo plano
+  lifecycleSaveCtxRef.current = {
+    phase,
+    hasOfflineReport: Boolean(offlineReport),
+    persist: persistNow,
+  };
+
+  // Guardado automático cada 4 segundos durante la partida (el guardado en segundo plano/cierre lo gestiona platformBridge)
   useEffect(() => {
     if (phase !== 'playing' && phase !== 'paused') return;
 
@@ -1210,29 +1217,8 @@ function AppContent() {
       }
     }, 4000);
 
-    const handleBeforeUnload = () => {
-      if (!offlineReport) {
-        persistNow();
-        void cloudSyncService.flushPendingSave();
-      }
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden' && !offlineReport) {
-        persistNow();
-        void cloudSyncService.flushPendingSave();
-      }
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    window.addEventListener('pagehide', handleBeforeUnload);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
     return () => {
       window.clearInterval(intervalId);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-      window.removeEventListener('pagehide', handleBeforeUnload);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [phase, offlineReport, persistNow]);
 
@@ -1394,8 +1380,9 @@ function AppContent() {
         setFirstPersonMode(false);
         cameraRef.current?.setFpMoveInput(0, 0, 0);
       }
+      if (!changed) return;
       simRef.current.setSpeed(spd);
-      if (changed) soundEngine.playUiTap();
+      soundEngine.playUiTap();
       syncHud();
     },
     [syncHud],
@@ -1669,6 +1656,7 @@ function AppContent() {
   );
 
   const handleDismissEndOfDaySummary = useCallback(() => {
+    const closingSummary = activeEndOfDaySummary;
     setActiveEndOfDaySummary(null);
     setAdFeedbackMsg(null);
     setStorageToast(null);
@@ -1691,7 +1679,23 @@ function AppContent() {
     );
     persistNow();
     syncHud();
-  }, [lang, persistNow, syncHud, triggerActionConfirm]);
+
+    if (closingSummary) {
+      const watchedRewardedOnSummary = eodDoubledDay === closingSummary.dayNumber;
+      platformBridge.notifyDayClosed({
+        dayNumber: closingSummary.dayNumber,
+        cityCode: nextSnap.currentCountryCode,
+        netProfit: closingSummary.netProfit,
+        level: nextSnap.level,
+        justWatchedRewardedAd: watchedRewardedOnSummary,
+      });
+      // Anuncio intersticial opcional y no bloqueante al cerrar ciclo (solo si hay SDK activo y cumple cooldown)
+      void platformBridge.showInterstitial('day_close', {
+        dayNumber: closingSummary.dayNumber,
+        justWatchedRewardedAd: watchedRewardedOnSummary,
+      });
+    }
+  }, [activeEndOfDaySummary, eodDoubledDay, lang, persistNow, syncHud, triggerActionConfirm]);
 
   const handleRedeemReward = useCallback(
     (rewardId: GoldenRewardId) => {
@@ -1705,8 +1709,10 @@ function AppContent() {
   const handleStartMoveObject = useCallback(
     (objectId: MovableObjectId) => {
       const startPlacement = simRef.current.getMovablePlacement(objectId);
-      closeAllOverlays();
-      setEditMode(true);
+      closeAllOverlays({ preserveEditMode: editModeRef.current });
+      if (!editModeRef.current) {
+        setEditMode(true);
+      }
       setPlacementDraft({
         itemId: objectId,
         gx: startPlacement.gx,
@@ -2200,11 +2206,15 @@ function AppContent() {
 
   const handleTravelToCity = useCallback(
     (countryCode: string) => {
+      const fromCityCode = simRef.current.currentCountryCode;
       if (simRef.current.travelToCity(countryCode)) {
         setFirstPersonMode(false);
+        setFpPanelMinimized(false);
+        setCleanView(false);
         cameraRef.current?.setFpMoveInput(0, 0, 0);
         setEditMode(false);
         setPlacementDraft(null);
+        setPlacementView('top');
         setSelectedPlacedItemId(null);
         setSelectedEmployeeId(null);
         setSelectedEmployeeAnchor(null);
@@ -2222,6 +2232,12 @@ function AppContent() {
             ? `${arrivedCountryName} · Branch Lv.${simRef.current.level}`
             : `${arrivedCountryName} · Sucursal Nv.${simRef.current.level}`,
         );
+        platformBridge.notifyCityChanged({
+          fromCityCode,
+          toCityCode: countryCode,
+          branchLevel: simRef.current.level,
+          isRelocation: false,
+        });
         persistNow();
         syncHud();
         triggerStoryScene('city_arrival');
@@ -2235,13 +2251,17 @@ function AppContent() {
 
   const handleRelocateToCity = useCallback(
     (countryCode: string) => {
+      const fromCityCode = simRef.current.currentCountryCode;
       const summary = simRef.current.relocateToNewCity(countryCode);
       setRelocateModalOpen(false);
       if (summary) {
         setFirstPersonMode(false);
+        setFpPanelMinimized(false);
+        setCleanView(false);
         cameraRef.current?.setFpMoveInput(0, 0, 0);
         setEditMode(false);
         setPlacementDraft(null);
+        setPlacementView('top');
         setSelectedPlacedItemId(null);
         setSelectedEmployeeId(null);
         setSelectedEmployeeAnchor(null);
@@ -2259,6 +2279,12 @@ function AppContent() {
             ? `Lv.${simRef.current.level} · Previous city safely saved`
             : `Nv.${simRef.current.level} · Tu ciudad anterior quedó guardada`,
         );
+        platformBridge.notifyCityChanged({
+          fromCityCode,
+          toCityCode: countryCode,
+          branchLevel: simRef.current.level,
+          isRelocation: true,
+        });
         persistNow();
         syncHud();
       } else {
@@ -2578,7 +2604,7 @@ function AppContent() {
         return;
       }
 
-      AdService.showRewardedAd(
+      platformBridge.showRewardedAd(
         adType,
         (result) => {
           let ticketsGranted = 0;
@@ -2788,6 +2814,9 @@ function AppContent() {
   const handleSfxVolumeChange = useCallback(
     (val: number) => {
       const clamped = Math.max(0, Math.min(100, Math.round(val)));
+      if (clamped > 0) {
+        lastNonZeroSfxRef.current = clamped;
+      }
       setSfxVolume(clamped);
       soundEngine.setSfxVolume(clamped / 100);
       saveService.saveSfxVolume(clamped);
@@ -2800,9 +2829,19 @@ function AppContent() {
     [muted],
   );
 
+  const handleToggleSfxMute = useCallback(() => {
+    const target = sfxVolume > 0 ? 0 : Math.max(20, lastNonZeroSfxRef.current || 80);
+    handleSfxVolumeChange(target);
+  }, [sfxVolume, handleSfxVolumeChange]);
+
   const handleGraphicsSettingsChange = useCallback((next: GraphicsSettings) => {
     setGraphicsSettings(next);
     saveService.saveGraphicsSettings(next);
+  }, []);
+
+  const handleAccessibilitySettingsChange = useCallback((next: AccessibilitySettings) => {
+    setAccessibilitySettings(next);
+    saveService.saveAccessibilitySettings(next);
   }, []);
 
   const handleSelectStation = useCallback((station: StationId) => {
@@ -2886,19 +2925,29 @@ function AppContent() {
     });
   }, [offlineReport, persistNow, startLoader]);
 
-  // Atajos de teclado
+  // Atajos de teclado (protegidos al escribir, con teclas modificadoras o con menús abiertos)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (activeLoaderRef.current) {
         return;
       }
 
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+
+      const targetEl = e.target as HTMLElement | null;
+      if (
+        targetEl instanceof HTMLInputElement ||
+        targetEl instanceof HTMLTextAreaElement ||
+        targetEl instanceof HTMLSelectElement ||
+        targetEl?.isContentEditable
+      ) {
         return;
       }
 
       if (phase === 'title') {
-        if (e.key === 'Enter' && userRef.current) {
+        if (e.key === 'Enter' && userRef.current && e.target === document.body) {
           e.preventDefault();
           handlePlayFromTitle();
         }
@@ -2942,6 +2991,8 @@ function AppContent() {
           setShopOpen(false);
         } else if (designOpen) {
           setDesignOpen(false);
+        } else if (studioOpen) {
+          setStudioOpen(false);
         } else if (missionsOpen) {
           setMissionsOpen(false);
         } else if (statsOpen) {
@@ -2952,6 +3003,14 @@ function AppContent() {
           setRelocateModalOpen(false);
         } else if (dailyStreakOpen) {
           setDailyStreakOpen(false);
+        } else if (cateringModalOpen) {
+          setCateringModalOpen(false);
+        } else if (storyLogOpen) {
+          setStoryLogOpen(false);
+        } else if (privacyOpen) {
+          setPrivacyOpen(false);
+        } else if (guideOpen) {
+          setGuideOpen(false);
         } else if (changelogOpen) {
           handleCloseChangelog();
         } else if (rewardsOpen) {
@@ -2981,23 +3040,50 @@ function AppContent() {
         return;
       }
 
-      if (
-        phase !== 'playing' ||
-        renameOpen ||
-        changelogOpen ||
+      const anyOverlayBlockingShortcuts =
+        shopOpen ||
+        designOpen ||
+        studioOpen ||
+        missionsOpen ||
+        statsOpen ||
         worldMapOpen ||
         relocateModalOpen ||
-        offlineReport ||
+        dailyStreakOpen ||
+        cateringModalOpen ||
+        Boolean(activeStoryScene) ||
+        storyLogOpen ||
+        rewardsOpen ||
+        renameOpen ||
+        privacyOpen ||
+        guideOpen ||
+        changelogOpen ||
+        offlineReport !== null ||
         isAdActive ||
         duelStage !== 'none' ||
-        travelSummary ||
-        arrivalTravel
+        travelSummary !== null ||
+        arrivalTravel !== null ||
+        activeEndOfDaySummary !== null;
+
+      const lowerKey = e.key.toLowerCase();
+
+      if (
+        lowerKey === 'p' &&
+        (phase === 'playing' || phase === 'paused') &&
+        !anyOverlayBlockingShortcuts &&
+        !placementDraft
       ) {
+        e.preventDefault();
+        setConfirmReset(false);
+        setPhase((p) => (p === 'playing' ? 'paused' : 'playing'));
+        return;
+      }
+
+      if (phase !== 'playing' || anyOverlayBlockingShortcuts) {
         return;
       }
 
       if (placementDraft) {
-        if (e.key.toLowerCase() === 'r') {
+        if (lowerKey === 'r') {
           e.preventDefault();
           handleRotatePlacement();
         } else if (e.key === 'Enter') {
@@ -3011,17 +3097,27 @@ function AppContent() {
         e.preventDefault();
         const nextSpd: SimSpeed = simRef.current.speed === 0 ? 1 : 0;
         handleSetSpeed(nextSpd);
-      } else if (e.key.toLowerCase() === 'h') {
+      } else if (e.key === '1' || e.key === '2' || e.key === '3') {
+        handleSetSpeed(Number(e.key) as SimSpeed);
+      } else if (lowerKey === 'm') {
+        e.preventDefault();
+        handleToggleMute();
+      } else if (lowerKey === 'f' && !editMode) {
+        // Primera persona estrictamente disponible solo en velocidad 1x
+        if (firstPersonMode || simRef.current.speed === 1) {
+          handleToggleFirstPerson();
+        }
+      } else if (lowerKey === 'h') {
         setDockCollapsed((c) => !c);
-      } else if (e.key.toLowerCase() === 'v' && !editMode) {
+      } else if (lowerKey === 'v' && !editMode) {
         setCleanView((v) => !v);
-      } else if (!firstPersonMode && e.key.toLowerCase() === 'q') {
+      } else if (!firstPersonMode && lowerKey === 'q') {
         cameraRef.current?.rotateBy(-Math.PI / 4);
-      } else if (!firstPersonMode && e.key.toLowerCase() === 'e') {
+      } else if (!firstPersonMode && lowerKey === 'e') {
         cameraRef.current?.rotateBy(Math.PI / 4);
-      } else if (!firstPersonMode && e.key.toLowerCase() === 'r') {
+      } else if (!firstPersonMode && lowerKey === 'r') {
         cameraRef.current?.resetView();
-      } else if (firstPersonMode && e.key.toLowerCase() === 'r') {
+      } else if (firstPersonMode && lowerKey === 'r') {
         cameraRef.current?.recenterFpView();
       }
     };
@@ -3036,11 +3132,17 @@ function AppContent() {
     arrivalTravel,
     shopOpen,
     designOpen,
+    studioOpen,
     missionsOpen,
     statsOpen,
     worldMapOpen,
     relocateModalOpen,
     dailyStreakOpen,
+    cateringModalOpen,
+    activeStoryScene,
+    storyLogOpen,
+    privacyOpen,
+    guideOpen,
     rewardsOpen,
     changelogOpen,
     renameOpen,
@@ -3060,9 +3162,13 @@ function AppContent() {
     handleCloseChangelog,
     handleCompleteWinDuel,
     handleSetSpeed,
+    handleToggleMute,
+    handleToggleFirstPerson,
     handleUserChange,
     handleRotatePlacement,
     handleConfirmPlacement,
+    persistNow,
+    syncHud,
   ]);
 
   // Líneas de diálogo animadas para los momentos clave (antes/después de duelo y llegada a país)
@@ -3342,19 +3448,32 @@ function AppContent() {
     activeEndOfDaySummary,
   ]);
 
-  // Sincronización CrazyGames SDK v3: gameplayStart en juego activo / gameplayStop en modales, videos, segundo plano o pausa
+  // Sincronización unificada de ciclo de juego (CrazyGames SDK v3 / Poki / Google Play)
   const isActiveGameplay = !hasModalOpen && !guideOpen && !isAppInactive;
   useEffect(() => {
-    if (isActiveGameplay) {
-      AdManager.gameplayStart();
-    } else {
-      AdManager.gameplayStop();
-    }
+    platformBridge.notifyGameplayState(isActiveGameplay);
   }, [isActiveGameplay]);
+
+  // Notificar inicio de sesión al entrar en juego activo
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    platformBridge.notifySessionStart({
+      accountId: getAccountProfileId(user) ?? undefined,
+      cityCode: snapshot.currentCountryCode,
+      level: snapshot.level,
+      dayNumber: snapshot.dayNumber,
+    });
+  }, [phase, user, snapshot.currentCountryCode, snapshot.dayNumber, snapshot.level]);
+
+  // Notificar subida de nivel independiente por ciudad (sin falsos positivos al viajar entre ciudades)
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    platformBridge.notifyLevelProgress(snapshot.currentCountryCode, snapshot.level);
+  }, [phase, snapshot.currentCountryCode, snapshot.level]);
 
   useEffect(() => {
     return () => {
-      AdManager.gameplayStop();
+      platformBridge.notifyGameplayState(false);
     };
   }, []);
 
@@ -3370,12 +3489,16 @@ function AppContent() {
   useEffect(() => {
     if (
       firstPersonMode &&
-      (snapshot.speed !== 1 || phase !== 'playing' || editMode || hasModalOpen)
+      (snapshot.speed !== 1 ||
+        phase !== 'playing' ||
+        editMode ||
+        Boolean(placementDraft) ||
+        hasModalOpen)
     ) {
       setFirstPersonMode(false);
       cameraRef.current?.setFpMoveInput(0, 0, 0);
     }
-  }, [firstPersonMode, snapshot.speed, phase, editMode, hasModalOpen]);
+  }, [firstPersonMode, snapshot.speed, phase, editMode, placementDraft, hasModalOpen]);
 
   return (
     <main className="relative h-[100dvh] w-screen overflow-hidden bg-[#e8d9c5]">
@@ -3400,6 +3523,8 @@ function AppContent() {
         }
         lang={lang}
         graphicsSettings={graphicsSettings}
+        reducedCameraMotion={accessibilitySettings.reducedCameraMotion}
+        floatingLabelScale={accessibilitySettings.floatingLabelScale}
         editMode={editMode}
         firstPersonMode={firstPersonMode}
         firstPersonPerspective={fpPerspective}
@@ -3438,6 +3563,8 @@ function AppContent() {
         ref={juiceRef}
         cashTargetRef={cashCounterRef}
         particlesEnabled={graphicsSettings.particlesEnabled}
+        reducedMotion={accessibilitySettings.reducedCameraMotion}
+        floatingLabelScale={accessibilitySettings.floatingLabelScale}
         onCashArrived={handleCashArrived}
       />
 
@@ -3450,6 +3577,7 @@ function AppContent() {
           musicVolume={musicVolume}
           sfxVolume={sfxVolume}
           graphicsSettings={graphicsSettings}
+          accessibilitySettings={accessibilitySettings}
           savedProgress={{
             hasSave: hasSavedProgress,
             level: snapshot.level,
@@ -3459,9 +3587,11 @@ function AppContent() {
           dailyRewardReady={dailyStreakStatus.canClaimToday}
           onToggleMute={handleToggleMute}
           onToggleMusicMute={handleToggleMusicMute}
+          onToggleSfxMute={handleToggleSfxMute}
           onMusicVolumeChange={handleMusicVolumeChange}
           onSfxVolumeChange={handleSfxVolumeChange}
           onGraphicsSettingsChange={handleGraphicsSettingsChange}
+          onAccessibilitySettingsChange={handleAccessibilitySettingsChange}
           hudScale={hudScale}
           isCustomHudScale={isCustomHudScale}
           onHudScaleChange={handleHudScaleChange}
@@ -5567,15 +5697,37 @@ function AppContent() {
                         })()}
                       </div>
 
-                      <label className="block">
+                      <div className="block">
                         <div className="mb-0.5 flex items-center justify-between gap-2 text-[11px]">
                           <span className="flex items-center gap-1 font-bold text-[#361c10]">
                             <AudioWaveform className="h-3 w-3 text-[#ee5a4f]" />
                             <span>{text.settings.sfxVolume}</span>
                           </span>
-                          <span className="font-mono-tabular font-bold text-[#e04c42]">
-                            {sfxVolume}%
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleToggleSfxMute}
+                              className={`cursor-pointer rounded-md border px-1.5 py-0.25 text-[10px] font-bold transition-colors ${
+                                sfxVolume === 0
+                                  ? 'border-[#ee5a4f]/45 bg-[#fff1f0] text-[#dc2626] hover:bg-[#ffe4e2]'
+                                  : 'border-[#ee5a4f]/35 bg-[#fff5f2] text-[#c2410c] hover:bg-[#ffebe4]'
+                              }`}
+                              aria-label={
+                                sfxVolume === 0
+                                  ? lang === 'en'
+                                    ? 'Unmute sound effects'
+                                    : 'Activar efectos de sonido'
+                                  : lang === 'en'
+                                    ? 'Mute sound effects'
+                                    : 'Silenciar efectos de sonido'
+                              }
+                            >
+                              {sfxVolume === 0 ? text.common.musicOff : text.common.musicOn}
+                            </button>
+                            <span className="font-mono-tabular font-bold text-[#e04c42]">
+                              {sfxVolume}%
+                            </span>
+                          </div>
                         </div>
                         <input
                           type="range"
@@ -5586,7 +5738,7 @@ function AppContent() {
                           className="h-1.5 w-full cursor-pointer accent-[#ee5a4f]"
                           aria-label={text.settings.sfxVolume}
                         />
-                      </label>
+                      </div>
                     </div>
 
                     <div className="border-t border-[#e5c290] pt-1.5">
@@ -5632,6 +5784,8 @@ function AppContent() {
                       isCustomHudScale={isCustomHudScale}
                       onHudScaleChange={handleHudScaleChange}
                       onResetHudScale={handleResetHudScale}
+                      accessibilitySettings={accessibilitySettings}
+                      onAccessibilitySettingsChange={handleAccessibilitySettingsChange}
                       onExportBackupCode={handleExportBackupCode}
                       onImportBackupCode={handleImportBackupCode}
                       onManualCloudSync={handleManualCloudSync}
@@ -5672,10 +5826,23 @@ function AppContent() {
                       <strong className="block text-[#361c10]">{text.settings.guide4Title}</strong>
                       <p className="mt-0.5">
                         {text.settings.guide4Body}{' '}
+                        <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">
+                          {lang === 'en' ? 'Space' : 'Espacio'}
+                        </kbd>{' '}
+                        {lang === 'en' ? 'pause' : 'pausa'} ·{' '}
+                        <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">1/2/3</kbd>{' '}
+                        {lang === 'en' ? 'speed' : 'ritmo'} ·{' '}
+                        <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">F</kbd>{' '}
+                        {lang === 'en' ? '1st person (1x)' : '1ª persona (1x)'} ·{' '}
+                        <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">M</kbd>{' '}
+                        {lang === 'en' ? 'audio' : 'audio'} ·{' '}
                         <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">Q</kbd>/
-                        <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">E</kbd> {text.settings.guide4Rotate}{' '}
-                        <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">R</kbd> {text.settings.guide4Center}{' '}
-                        <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">H</kbd> {text.settings.guide4Hide}
+                        <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">E</kbd>{' '}
+                        {text.settings.guide4Rotate}{' '}
+                        <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">R</kbd>{' '}
+                        {text.settings.guide4Center}{' '}
+                        <kbd className="rounded border border-[#dfb580] bg-[#fff4de] px-1 font-bold text-[#6e3500]">H</kbd>{' '}
+                        {text.settings.guide4Hide}
                       </p>
                     </div>
                   </div>
