@@ -9,6 +9,7 @@ import React from 'react';
 import { Clock, Coins, Play, Sparkles, X } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { OfflineEarningsReport } from '../types/bakery';
+import { runWithTapGuard } from '../utils/tapGuard';
 
 interface OfflineEarningsModalProps {
   report: OfflineEarningsReport;
@@ -36,14 +37,26 @@ export const OfflineEarningsModal: React.FC<OfflineEarningsModalProps> = ({
   const c = text.common;
   const doubledAmount = Math.round(report.amount * 2 * 100) / 100;
 
+  const stopBleed = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+  };
+
   return (
     <div
       className="fixed inset-0 z-30 flex items-center justify-center bg-[#241108]/65 pt-[max(0.75rem,var(--sat))] pr-[max(0.75rem,var(--sar))] pb-[max(0.75rem,var(--sab))] pl-[max(0.75rem,var(--sal))]"
-      onClick={onClaim}
+      style={{ touchAction: 'none' }}
+      onPointerDown={stopBleed}
+      onTouchStart={stopBleed}
+      onWheel={stopBleed}
+      onClick={() => runWithTapGuard('offline_claim_backdrop', onClaim, 600)}
     >
       <div
         className="flex max-h-[min(90dvh,500px)] w-full max-w-[min(94vw,472px)] flex-col overflow-hidden rounded-2xl border border-[#c87d2e]/45 bg-[#fffcf5] text-[#361c10] shadow-xl"
+        style={{ touchAction: 'pan-y' }}
         onClick={(e) => e.stopPropagation()}
+        onPointerDown={stopBleed}
+        onTouchStart={stopBleed}
+        onWheel={stopBleed}
       >
         {/* Cabecera fija */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-3 py-2 text-[#fff9ef] sm:px-4 sm:py-2.5 [@media(max-height:460px)]:py-1.5">
@@ -95,7 +108,7 @@ export const OfflineEarningsModal: React.FC<OfflineEarningsModalProps> = ({
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 [@media(max-height:540px)]:grid-cols-2">
             <button
               type="button"
-              onClick={onDoubleWithAd}
+              onClick={() => runWithTapGuard('offline_double_ad', onDoubleWithAd, 600)}
               className="flex min-h-[46px] min-w-0 w-full cursor-pointer items-center justify-between gap-2 rounded-xl bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-3 py-2 text-left text-[#3f1a06] shadow-sm transition-colors hover:from-[#ffe277] hover:to-[#f09b1d] active:scale-[0.99]"
             >
               <span className="flex min-w-0 items-center gap-1.5">
@@ -116,7 +129,7 @@ export const OfflineEarningsModal: React.FC<OfflineEarningsModalProps> = ({
 
             <button
               type="button"
-              onClick={onClaim}
+              onClick={() => runWithTapGuard('offline_claim_btn', onClaim, 600)}
               className="flex min-h-[46px] min-w-0 w-full cursor-pointer items-center justify-between gap-2 rounded-xl bg-gradient-to-b from-[#16be7e] to-[#047857] px-3 py-2 text-left text-white shadow-sm transition-colors hover:from-[#1ad18c] hover:to-[#058c65] active:scale-[0.99]"
             >
               <span className="flex min-w-0 items-center gap-1.5">

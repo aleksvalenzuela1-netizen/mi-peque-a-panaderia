@@ -159,7 +159,12 @@ export const GuidedFirst60Overlay: React.FC<GuidedFirst60OverlayProps> = ({
         left: 'max(0.5rem, var(--sal))',
       }}
     >
-      <div className="pointer-events-auto relative overflow-hidden rounded-xl border border-[#f4ba54]/75 bg-[#29130a]/95 px-2.5 py-2 text-[#fff7e6] shadow-lg">
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
+        className="pointer-events-auto relative overflow-hidden rounded-xl border border-[#f4ba54]/75 bg-[#29130a]/95 px-2.5 py-2 text-[#fff7e6] shadow-lg"
+      >
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-[#f4ba54]/45 bg-[#3f1e10]">

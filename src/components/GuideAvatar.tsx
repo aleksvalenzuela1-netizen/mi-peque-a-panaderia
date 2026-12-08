@@ -136,6 +136,9 @@ export const GuideAvatar: React.FC<GuideAvatarProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -8, scale: 0.96 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
           className="pointer-events-auto flex max-w-[284px] items-start gap-1.5 rounded-xl border border-[#eca646]/70 bg-[#fffcf5]/97 p-2 text-[#361c10] shadow-lg"
           aria-label={t.buttonTitle}
         >

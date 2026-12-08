@@ -70,6 +70,7 @@ import {
   formatCompactNumber,
   getShowcaseCapacitySummary,
 } from '../utils/inventorySafe';
+import { runWithTapGuard } from '../utils/tapGuard';
 
 function hexToCss(hex: number): string {
   return `#${hex.toString(16).padStart(6, '0')}`;
@@ -217,8 +218,8 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
     hudScale !== 1
       ? {
           top: 'max(4px, var(--sat))',
-          paddingLeft: 'max(6px, var(--sal))',
-          paddingRight: 'max(6px, var(--sar))',
+          paddingLeft: `max(6px, calc(var(--sal) / ${hudScale}))`,
+          paddingRight: `max(6px, calc(var(--sar) / ${hudScale}))`,
           transform: `scale(${hudScale})`,
           transformOrigin: 'top center',
           width: `${(100 / hudScale).toFixed(2)}%`,
@@ -231,13 +232,22 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           paddingRight: 'max(6px, var(--sar))',
         };
 
+  const stopBleed = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+  };
+
   return (
     <header
       style={scaleStyle}
       className="pointer-events-none fixed right-0 left-0 z-10 flex flex-col items-center gap-1"
     >
       {/* FILA 1 (CORE): Nivel/XP, Dinero ($), Boletos/Migas de Oro, Reputación (⭐), Reloj 24h y Clima */}
-      <div className="bakery-scroll pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-[#d9953e]/75 bg-[#fffcf5]/96 px-1.5 py-[2px] text-[10px] text-[#2e160b] shadow-[0_3px_10px_rgba(45,18,6,0.16)] sm:gap-1.5 sm:px-2.5 sm:text-[10.5px]">
+      <div
+        onPointerDown={stopBleed}
+        onTouchStart={stopBleed}
+        onWheel={stopBleed}
+        className="bakery-scroll pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-[#d9953e]/75 bg-[#fffcf5]/96 px-1.5 py-[2px] text-[10px] text-[#2e160b] shadow-[0_3px_10px_rgba(45,18,6,0.16)] sm:gap-1.5 sm:px-2.5 sm:text-[10.5px]"
+      >
         {/* Nivel + Barra XP compacta (+ Duelo / Nueva Ciudad) */}
         <div
           className="flex min-h-[28px] shrink-0 items-center gap-1 whitespace-nowrap sm:min-h-[26px]"
@@ -268,7 +278,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           {snapshot.duelReady && (
             <button
               type="button"
-              onClick={onOpenDuelChallenge}
+              onClick={() => runWithTapGuard('top_open_duel', onOpenDuelChallenge, 320)}
               className="flex min-h-[24px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md bg-gradient-to-b from-[#ff7a64] to-[#dc2626] px-1.5 text-[9px] font-extrabold text-white shadow-2xs ring-1 ring-[#fde047]/80 transition-colors hover:from-[#ff8b78] hover:to-[#ef4444]"
               title={t.duelTitle}
             >
@@ -279,7 +289,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           {snapshot.canRelocateCity && onOpenRelocateCity && (
             <button
               type="button"
-              onClick={onOpenRelocateCity}
+              onClick={() => runWithTapGuard('top_open_relocate', onOpenRelocateCity, 320)}
               className="flex min-h-[24px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md bg-gradient-to-b from-[#16be7e] to-[#047857] px-1.5 text-[9px] font-extrabold text-white shadow-2xs ring-1 ring-[#fef08a]/80 transition-colors hover:from-[#1ad18c] hover:to-[#059669]"
               title={
                 lang === 'en'
@@ -332,7 +342,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         {/* Boletos y Migas de Oro */}
         <button
           type="button"
-          onClick={onOpenShop}
+          onClick={() => runWithTapGuard('top_open_shop', onOpenShop, 280)}
           className="flex min-h-[26px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#f59e0b]/55 bg-gradient-to-b from-[#fff3b0] to-[#ffd24c] px-1.5 text-[9.5px] font-extrabold text-[#6e3500] shadow-2xs transition-colors hover:from-[#fff7c7] hover:to-[#ffdc69] whitespace-nowrap"
           title={t.ticketsTitle}
           aria-label={`${c.goldenTickets}: ${snapshot.goldenTickets}`}
@@ -483,7 +493,12 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
       </div>
 
       {/* FILA 2 (OPERACIÓN Y ACCESOS): Hornos, Harina, Vitrina, Racha, Ciudad/Sucursal, Nombre, Regalo, Crónicas, Guía */}
-      <div className="bakery-scroll pointer-events-auto flex w-full max-w-fit items-center gap-1 overflow-x-auto rounded-lg border border-[#e0a85b]/60 bg-[#fff9ec]/95 px-1.5 py-[2px] text-[9.5px] font-semibold text-[#4a2010] shadow-[0_2px_6px_rgba(45,18,6,0.1)] sm:gap-1.5 sm:px-2 sm:text-[10px]">
+      <div
+        onPointerDown={stopBleed}
+        onTouchStart={stopBleed}
+        onWheel={stopBleed}
+        className="bakery-scroll pointer-events-auto flex w-full max-w-fit items-center gap-1 overflow-x-auto rounded-lg border border-[#e0a85b]/60 bg-[#fff9ec]/95 px-1.5 py-[2px] text-[9.5px] font-semibold text-[#4a2010] shadow-[0_2px_6px_rgba(45,18,6,0.1)] sm:gap-1.5 sm:px-2 sm:text-[10px]"
+      >
         {/* Hornos + indicador rápido de Punto Dorado */}
         {(() => {
           const anyOverbaking = snapshot.activeBatches.some(
@@ -496,13 +511,19 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           return (
             <button
               type="button"
-              onClick={() => {
-                if (readyToPull && onPullOvenBatch) {
-                  onPullOvenBatch();
-                } else {
-                  onOpenDockTab?.('bake');
-                }
-              }}
+              onClick={() =>
+                runWithTapGuard(
+                  'top_oven_btn',
+                  () => {
+                    if (readyToPull && onPullOvenBatch) {
+                      onPullOvenBatch();
+                    } else {
+                      onOpenDockTab?.('bake');
+                    }
+                  },
+                  240,
+                )
+              }
               className={`flex min-h-[26px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md px-1 whitespace-nowrap transition-colors sm:min-h-[24px] ${
                 anyOverbaking
                   ? 'animate-pulse bg-[#fee2e2] text-[#991b1b] ring-1 ring-[#ef4444]/60'
@@ -619,10 +640,16 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               <span className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
               <button
                 type="button"
-                onClick={() => {
-                  onInspectHygiene?.();
-                  onCleanBakery();
-                }}
+                onClick={() =>
+                  runWithTapGuard(
+                    'top_clean_bakery',
+                    () => {
+                      onInspectHygiene?.();
+                      onCleanBakery();
+                    },
+                    260,
+                  )
+                }
                 disabled={!onInspectHygiene && effClean >= 99 && dirtyTables === 0}
                 className={`flex min-h-[24px] shrink-0 items-center gap-0.5 rounded-md px-1.5 font-bold transition-colors whitespace-nowrap ${
                   inspectionWarn || effClean < 50
@@ -794,7 +821,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         {/* Regalo Diario */}
         <button
           type="button"
-          onClick={onOpenDailyStreak}
+          onClick={() => runWithTapGuard('top_open_streak', onOpenDailyStreak, 280)}
           className={`flex min-h-[28px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md px-2 font-extrabold transition-colors focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[24px] sm:px-1.5 ${
             dailyStreakCanClaim
               ? 'bg-gradient-to-b from-[#ff7a64] to-[#dc2626] text-white shadow-2xs hover:from-[#ff8b78] hover:to-[#ef4444]'
@@ -901,6 +928,9 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
       {quickTravelOpen && (
         <div
           ref={quickTravelContainerRef}
+          onPointerDown={stopBleed}
+          onTouchStart={stopBleed}
+          onWheel={stopBleed}
           className="pointer-events-auto mt-0.5 w-[min(92vw,340px)] overflow-hidden rounded-xl border-2 border-[#c87d2e]/75 bg-[#fffcf5] text-[#361c10] shadow-[0_12px_28px_rgba(40,18,8,0.28)]"
         >
           {/* Cabecera: ciudad actual y pulso local */}
@@ -966,10 +996,16 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                   key={city.code}
                   type="button"
                   disabled={isCurrent}
-                  onClick={() => {
-                    setQuickTravelOpen(false);
-                    onTravelToCity?.(city.code);
-                  }}
+                  onClick={() =>
+                    runWithTapGuard(
+                      `quick_travel_${city.code}`,
+                      () => {
+                        setQuickTravelOpen(false);
+                        onTravelToCity?.(city.code);
+                      },
+                      520,
+                    )
+                  }
                   className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left transition-colors ${
                     isCurrent
                       ? 'cursor-default border-[#0d9488]/60 bg-[#e6fbf7]'
@@ -1042,6 +1078,9 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
       {reputationOpen && (
         <div
           ref={reputationContainerRef}
+          onPointerDown={stopBleed}
+          onTouchStart={stopBleed}
+          onWheel={stopBleed}
           className="pointer-events-auto mt-0.5 w-[min(92vw,340px)] overflow-hidden rounded-xl border-2 border-[#d97706]/75 bg-[#fffcf5] text-[#361c10] shadow-[0_12px_28px_rgba(40,18,8,0.28)]"
         >
           <div className="border-b border-[#e9c896] bg-[#fff4de] px-3 py-2">

@@ -53,6 +53,8 @@ import {
   CustomerPersonality,
   CustomerTier,
   CustomerVisitMode,
+  DailySpecialBoardState,
+  DailySpecialPromoMode,
   DEFAULT_CORE_PLACEMENTS,
   DEFAULT_MOVABLE_PLACEMENTS,
   DEFAULT_SHOP_ITEM_PLACEMENTS,
@@ -127,6 +129,7 @@ import {
   PlacementValidationReason,
   PRESTIGE_BONUS_PER_CITY_PCT,
   PriorityProductRecommendation,
+  RegularNeighborState,
   computePriceForTier,
   createDefaultReputationMetrics,
   getPricingTierFromRatio,
@@ -173,6 +176,11 @@ import {
   WALL_COLORS_CATALOG,
 } from '../types/bakery';
 import { BAKERY_CAST } from '../data/bakeryCast';
+import {
+  getLoyaltyTierSpec,
+  normalizeRegularNeighborsList,
+  REGULAR_LOYALTY_TIERS,
+} from '../data/neighborhoodRegulars';
 import {
   buildCityChallengeForWorld,
   getCityMarketProfile,
@@ -297,6 +305,14 @@ export class BakerySimulation {
   activeBatches: OvenBatch[] = [];
   batchCounter = 0;
   dailyFeaturedProductId: ProductId = 'croissant';
+  dailySpecialBoard: DailySpecialBoardState = {
+    productIds: ['baguette'],
+    promoMode: 'discount_15',
+    updatedAtDay: 1,
+    attractedCountToday: 0,
+    clearedStockCountToday: 0,
+  };
+  cityRegularNeighbors: Record<string, RegularNeighborState[]> = {};
 
   // --- Encargos Especiales / Catering ---
   cateringOrder: CateringOrder | null = null;
@@ -4454,6 +4470,8 @@ export class BakerySimulation {
     this.initShiftMiniGoalsForDay(this.dayNumber);
     this.localContracts.completedToday = 0;
     this.refreshLocalContractOffers(true);
+    this.dailySpecialBoard.attractedCountToday = 0;
+    this.dailySpecialBoard.clearedStockCountToday = 0;
     this.updateDailyFeaturedProduct();
     this.syncLeaderboard(false);
     if (prevSeason.id !== nextSeason.id) {
@@ -6040,6 +6058,18 @@ export class BakerySimulation {
       lastOfferDay: 1,
     };
 
+    this.dailySpecialBoard = {
+      productIds: [cityRecipeId],
+      promoMode: 'discount_15',
+      updatedAtDay: 1,
+      attractedCountToday: 0,
+      clearedStockCountToday: 0,
+    };
+    this.cityRegularNeighbors[city] = normalizeRegularNeighborsList(
+      legacySaved?.regularNeighbors,
+      city,
+    );
+
     this.ensureStarterArtisanEquipment();
     this.syncStaffVisuals();
     this.syncUnlockedCoreObjects();
@@ -6222,6 +6252,11 @@ export class BakerySimulation {
       equipmentWear: { ...this.equipmentWear },
       localContracts: JSON.parse(JSON.stringify(this.localContracts)),
       reputationMetrics: JSON.parse(JSON.stringify(this.reputationMetrics)),
+      dailySpecialBoard: {
+        ...this.dailySpecialBoard,
+        productIds: [...this.dailySpecialBoard.productIds],
+      },
+      regularNeighbors: JSON.parse(JSON.stringify(this.getCityRegularNeighbors(city))),
     };
   }
 
@@ -6442,6 +6477,28 @@ export class BakerySimulation {
       this.refreshLocalContractOffers(true);
     }
     this.reputationMetrics = this.normalizeReputationMetrics(saved.reputationMetrics);
+    if (saved.dailySpecialBoard && Array.isArray(saved.dailySpecialBoard.productIds)) {
+      this.dailySpecialBoard = {
+        productIds: saved.dailySpecialBoard.productIds.slice(0, 2),
+        promoMode:
+          saved.dailySpecialBoard.promoMode === 'combo_bonus' ? 'combo_bonus' : 'discount_15',
+        updatedAtDay: Math.max(1, Math.floor(saved.dailySpecialBoard.updatedAtDay ?? this.dayNumber)),
+        attractedCountToday: Math.max(0, Math.floor(saved.dailySpecialBoard.attractedCountToday ?? 0)),
+        clearedStockCountToday: Math.max(
+          0,
+          Math.floor(saved.dailySpecialBoard.clearedStockCountToday ?? 0),
+        ),
+      };
+    } else {
+      this.dailySpecialBoard = {
+        productIds: [this.dailyFeaturedProductId],
+        promoMode: 'discount_15',
+        updatedAtDay: this.dayNumber,
+        attractedCountToday: 0,
+        clearedStockCountToday: 0,
+      };
+    }
+    this.cityRegularNeighbors[city] = normalizeRegularNeighborsList(saved.regularNeighbors, city);
 
     this.ensureStarterArtisanEquipment();
     this.syncStaffVisuals();
@@ -6964,6 +7021,7 @@ export class BakerySimulation {
       c.state = 'leaving_angry';
       c.leaveReason = 'no_stock';
       this.economy.customersLost++;
+      this.adjustRegularNeighborLoyalty(c.regularNeighborId, -6, true, false);
       return false;
     }
 
@@ -6974,6 +7032,7 @@ export class BakerySimulation {
       c.state = 'leaving_angry';
       c.leaveReason = 'no_stock';
       this.economy.customersLost++;
+      this.adjustRegularNeighborLoyalty(c.regularNeighborId, -6, true, false);
       return false;
     }
 
@@ -7062,6 +7121,29 @@ export class BakerySimulation {
     }
     if (this.activeBoosts.doubleRevenue > 0) salePrice *= 2;
 
+    // Pizarra de Especial del Día (descuento rápido para liquidar inventario o combo promocional)
+    const activeBoard = this.getDailySpecialBoardState();
+    const isBoardSpecialProduct = activeBoard.productIds.includes(c.desiredProduct);
+    let specialBoardTipPct = 0;
+    if (isBoardSpecialProduct) {
+      this.dailySpecialBoard.clearedStockCountToday += primaryUnits;
+      if (activeBoard.promoMode === 'discount_15') {
+        salePrice = Math.round(salePrice * 0.85 * 100) / 100;
+        specialBoardTipPct = 10;
+      } else {
+        specialBoardTipPct = 12;
+      }
+    }
+
+    // Pedido personalizado más rentable de vecino habitual con nivel de lealtad
+    const regularNeighbor = c.regularNeighborId
+      ? this.getCityRegularNeighbors().find((r) => r.id === c.regularNeighborId)
+      : undefined;
+    if (regularNeighbor && c.regularCustomOrder) {
+      salePrice =
+        Math.round(salePrice * (1 + regularNeighbor.customOrderBonusPct / 100) * 100) / 100;
+    }
+
     const primaryIsBeverage = Boolean(PRODUCTS_CATALOG[c.desiredProduct]?.isBeverage);
     let bakeryPortion = primaryIsBeverage ? 0 : salePrice;
     let cafePortion = primaryIsBeverage ? salePrice : 0;
@@ -7119,6 +7201,41 @@ export class BakerySimulation {
         // Consumo en local sin par disponible igual agradece mesa limpia con propina moderada
         salonComboTip = Math.round(salePrice * 0.08 * 100) / 100;
         salonExtraXp = 2;
+      }
+    }
+
+    // Combo promocional de la Pizarra del Día: vende una 2ª pieza en vitrina antes de que se merme
+    if (isBoardSpecialProduct && activeBoard.promoMode === 'combo_bonus' && !comboTriggered) {
+      const extraSpecialId =
+        activeBoard.productIds.find(
+          (pid) => pid !== c.desiredProduct && (this.products[pid]?.stock ?? 0) > 0 && this.isProductOrderable(pid),
+        ) ??
+        (Object.values(this.products).find(
+          (cand) =>
+            cand.id !== c.desiredProduct &&
+            cand.stock >= 2 &&
+            this.isProductOrderable(cand.id),
+        )?.id as ProductId | undefined);
+      const extraState = extraSpecialId ? this.products[extraSpecialId] : undefined;
+      if (extraState && extraState.stock > 0) {
+        const extraRes = adjustStockSafe(extraState.stock, -1, maxStock);
+        if (extraRes.ok) {
+          extraState.stock = extraRes.next;
+          extraState.totalSold += 1;
+          this.dayUnitsSold += 1;
+          totalUnitsInSale += 1;
+          this.dailySpecialBoard.clearedStockCountToday += 1;
+          let extraPrice = extraState.price * 0.85 * (1 + saleValueBonusPct / 100);
+          if (this.activeBoosts.doubleRevenue > 0) extraPrice *= 2;
+          extraPrice = Math.round(extraPrice * 100) / 100;
+          salePrice += extraPrice;
+          if (PRODUCTS_CATALOG[extraState.id]?.isBeverage) {
+            cafePortion += extraPrice;
+          } else {
+            bakeryPortion += extraPrice;
+          }
+          comboTriggered = true;
+        }
       }
     }
 
@@ -7257,7 +7374,8 @@ export class BakerySimulation {
         cityTipPct +
         seasonTipBonusPct +
         reputationTipPct +
-        dailyStreakTipPct,
+        dailyStreakTipPct +
+        specialBoardTipPct,
     );
     if (this.rushHourActive || waitRatio < 0.45) {
       this.flashComboCount = Math.min(25, this.flashComboCount + 1);
@@ -7292,11 +7410,13 @@ export class BakerySimulation {
       ? Math.round(Math.min(3.5, 1.0 + effLv * 0.18) * 100) / 100
       : 0;
     const expressQuickTip = isExpressOrder && waitRatio < 0.42 ? 0.5 : 0;
+    const regularFixedTip = regularNeighbor ? regularNeighbor.fixedTipBonus : 0;
     const bonusTip =
       (effectiveTipPct > 0 ? Math.round(salePrice * (effectiveTipPct / 100) * 100) / 100 : 0) +
       lateShiftBonusTip +
       personalityFlatTip +
-      expressQuickTip;
+      expressQuickTip +
+      regularFixedTip;
     const totalEarned = Math.round((salePrice + bonusTip + salonComboTip) * 100) / 100;
 
     if (totalEarned > 0) {
@@ -7325,6 +7445,11 @@ export class BakerySimulation {
       Math.round((4 + salonExtraXp + personalityExtraXp) * flashMult.xpMult),
     );
     this.addXp(totalSaleXp);
+
+    if (regularNeighbor) {
+      const loyaltyGain = (waitRatio < 0.48 ? 22 : 14) + (c.regularCustomOrder ? 6 : 0);
+      this.adjustRegularNeighborLoyalty(regularNeighbor.id, loyaltyGain, true, waitRatio < 0.78);
+    }
 
     // Emitir moneda flotante dorada directamente sobre la caja registradora (solo si > 0)
     if (totalEarned > 0) {
@@ -7537,6 +7662,9 @@ export class BakerySimulation {
             ? 0.45
             : 0.25;
     const cityTrafficMult = getCityMarketProfile(this.currentCountryCode).trafficMult;
+    const boardIds = this.getDailySpecialBoardState().productIds;
+    const hasBoardSurplus = boardIds.some((pid) => (this.products[pid]?.stock ?? 0) >= 4);
+    const boardTrafficMult = hasBoardSurplus ? 1.14 : 1.04;
     const rawTrafficMult =
       baseTimeTraffic *
       cityTrafficMult *
@@ -7544,7 +7672,8 @@ export class BakerySimulation {
       weatherTrafficMult *
       rushTrafficMult *
       pricingTrafficMult *
-      promoterTrafficMult;
+      promoterTrafficMult *
+      boardTrafficMult;
     // Tope seguro de tráfico para evitar avalanchas en niveles altos (100+) y dar calma en nivel 1
     const maxTrafficForLevel = this.level <= 1 ? 1.1 : this.level === 2 ? 1.35 : 1.8;
     const trafficMult = Math.max(0.32, Math.min(maxTrafficForLevel, rawTrafficMult));
@@ -7687,6 +7816,7 @@ export class BakerySimulation {
                   c.targetX = BAKERY_LAYOUT.entranceOutside.x;
                   c.targetZ = BAKERY_LAYOUT.entranceOutside.z;
                   this.economy.customersLost++;
+                  this.adjustRegularNeighborLoyalty(c.regularNeighborId, -6, true, false);
                   this.pendingEvents.push({
                     id: `ev_exp_${Date.now()}_${i}`,
                     type: 'angry',
@@ -7731,6 +7861,7 @@ export class BakerySimulation {
                   c.targetZ = BAKERY_LAYOUT.entranceOutside.z;
                   this.economy.customersLost++;
                   this.serviceStreak = 0;
+                  this.adjustRegularNeighborLoyalty(c.regularNeighborId, -6, true, false);
                   this.emitQuickCustomerReview(c, 'poor', 'no_stock', -0.02, 0);
                 }
               }
@@ -7782,6 +7913,7 @@ export class BakerySimulation {
                 this.popularity = Math.max(0, this.popularity - 1);
                 this.serviceStreak = 0;
                 this.reputationMetrics.abandonedQueueCount += 1;
+                this.adjustRegularNeighborLoyalty(c.regularNeighborId, -6, true, false);
                 this.emitQuickCustomerReview(c, 'poor', 'queue_abandoned', -0.03, 0);
               }
             }
@@ -7824,6 +7956,7 @@ export class BakerySimulation {
               this.popularity = Math.max(0, this.popularity - 1);
               this.serviceStreak = 0;
               this.reputationMetrics.abandonedQueueCount += 1;
+              this.adjustRegularNeighborLoyalty(c.regularNeighborId, -6, true, false);
               this.emitQuickCustomerReview(c, 'poor', 'slow_wait', -0.03, 0);
             }
           }
@@ -8108,12 +8241,55 @@ export class BakerySimulation {
     const browseSpot = this.resolveBestBrowseTarget(desired);
     const modeSpeedFactor = visitMode === 'express_takeaway' ? 1.09 : 0.96;
 
+    // 1) Vecino habitual de esta ciudad (~26% de probabilidad si no está ya dentro del local)
+    const activeRegularIds = new Set(
+      this.customers.map((cust) => cust.regularNeighborId).filter(Boolean),
+    );
+    const availableRegulars = this.getCityRegularNeighbors().filter(
+      (reg) => !activeRegularIds.has(reg.id),
+    );
+    const pickedRegular =
+      availableRegulars.length > 0 && Math.random() < 0.26
+        ? availableRegulars[Math.floor(Math.random() * availableRegulars.length)]
+        : null;
+    let regularCustomOrder = false;
+    if (pickedRegular) {
+      pickedRegular.lastSeenDay = this.dayNumber;
+      if (
+        pickedRegular.loyaltyLevel >= 2 &&
+        this.isProductOrderable(pickedRegular.favoriteProductId) &&
+        Math.random() < 0.58
+      ) {
+        desired = pickedRegular.favoriteProductId;
+        regularCustomOrder = true;
+      }
+    }
+
+    // 2) Atracción de la Pizarra de Especial del Día (prioriza productos en vitrina para evitar merma)
+    const boardState = this.getDailySpecialBoardState();
+    const stockedBoardIds = boardState.productIds.filter(
+      (pid) => this.isProductOrderable(pid) && (this.products[pid]?.stock ?? 0) > 0,
+    );
+    let attractedBySpecialBoard = false;
+    if (stockedBoardIds.length > 0 && !regularCustomOrder) {
+      const hasSurplusOnBoard = stockedBoardIds.some((pid) => (this.products[pid]?.stock ?? 0) >= 4);
+      const attractChance = hasSurplusOnBoard ? 0.44 : 0.34;
+      if (Math.random() < attractChance) {
+        desired = stockedBoardIds[Math.floor(Math.random() * stockedBoardIds.length)];
+        attractedBySpecialBoard = true;
+        this.dailySpecialBoard.attractedCountToday += 1;
+      }
+    }
+
+    const finalTier: CustomerTier = pickedRegular ? 'frequent' : resolvedTier;
+    const finalBrowseSpot = this.resolveBestBrowseTarget(desired);
+
     this.customers.push({
       id: `cust_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       x: BAKERY_LAYOUT.entranceOutside.x + (Math.random() - 0.5) * 0.8,
       z: BAKERY_LAYOUT.entranceOutside.z,
-      targetX: browseSpot.x,
-      targetZ: browseSpot.z,
+      targetX: finalBrowseSpot.x,
+      targetZ: finalBrowseSpot.z,
       rotY: 0,
       speed:
         (1.2 + Math.random() * 0.3) *
@@ -8121,8 +8297,8 @@ export class BakerySimulation {
         modeSpeedFactor,
       state: 'entering',
       mood: 'neutral',
-      tier: resolvedTier,
-      isSpecialVip: resolvedTier === 'critic' && promotedVip,
+      tier: finalTier,
+      isSpecialVip: !pickedRegular && finalTier === 'critic' && promotedVip,
       desiredProduct: desired,
       carriedProduct: null,
       waitTimer: 0,
@@ -8137,13 +8313,21 @@ export class BakerySimulation {
       actionTimer: 0,
       actionDuration: visitMode === 'express_takeaway' ? 0.88 : 1.48,
       seatIndex: -1,
-      coatColor: personality === 'birthday' ? 0xf59e0b : cityCoatPick,
-      hairColor: 0x27272a,
+      coatColor: pickedRegular
+        ? pickedRegular.coatColor
+        : personality === 'birthday'
+          ? 0xf59e0b
+          : cityCoatPick,
+      hairColor: pickedRegular ? pickedRegular.hairColor : 0x27272a,
       walkPhase: 0,
-      castNameEs: cast.nameEs,
-      castNameEn: cast.nameEn,
+      castNameEs: pickedRegular ? pickedRegular.nameEs : cast.nameEs,
+      castNameEn: pickedRegular ? pickedRegular.nameEn : cast.nameEn,
       personality,
       visitMode,
+      attractedBySpecialBoard,
+      regularNeighborId: pickedRegular?.id,
+      regularLoyaltyLevel: pickedRegular?.loyaltyLevel,
+      regularCustomOrder,
     });
   }
 
@@ -9005,10 +9189,112 @@ export class BakerySimulation {
 
   private updateDailyFeaturedProduct(): void {
     const prods = this.getOrderableProductIds();
-    if (prods.length > 0) {
+    const board = this.getDailySpecialBoardState();
+    if (board.productIds.length > 0) {
+      this.dailyFeaturedProductId = board.productIds[0];
+    } else if (prods.length > 0) {
       this.dailyFeaturedProductId = prods[Math.floor(Math.random() * prods.length)];
     } else {
       this.dailyFeaturedProductId = 'baguette';
+    }
+  }
+
+  getDailySpecialBoardState(): DailySpecialBoardState {
+    const orderables = this.getOrderableProductIds();
+    const valid = Array.from(
+      new Set(
+        (this.dailySpecialBoard?.productIds ?? []).filter(
+          (pid) => Boolean(this.products[pid]) && orderables.includes(pid),
+        ),
+      ),
+    ).slice(0, 2);
+    const fallbackId = orderables[0] ?? 'baguette';
+    const finalIds = valid.length > 0 ? valid : [fallbackId];
+    return {
+      productIds: finalIds,
+      promoMode:
+        this.dailySpecialBoard?.promoMode === 'combo_bonus' ? 'combo_bonus' : 'discount_15',
+      updatedAtDay: Math.max(1, Math.floor(this.dailySpecialBoard?.updatedAtDay ?? this.dayNumber)),
+      attractedCountToday: Math.max(0, Math.floor(this.dailySpecialBoard?.attractedCountToday ?? 0)),
+      clearedStockCountToday: Math.max(
+        0,
+        Math.floor(this.dailySpecialBoard?.clearedStockCountToday ?? 0),
+      ),
+    };
+  }
+
+  setDailySpecialBoard(productIds: ProductId[], promoMode: DailySpecialPromoMode): boolean {
+    const orderables = this.getOrderableProductIds();
+    const filtered = Array.from(
+      new Set(
+        productIds.filter((pid) => Boolean(this.products[pid]) && orderables.includes(pid)),
+      ),
+    ).slice(0, 2);
+    if (filtered.length === 0) return false;
+    const prev = this.getDailySpecialBoardState();
+    this.dailySpecialBoard = {
+      productIds: filtered,
+      promoMode: promoMode === 'combo_bonus' ? 'combo_bonus' : 'discount_15',
+      updatedAtDay: this.dayNumber,
+      attractedCountToday: prev.attractedCountToday,
+      clearedStockCountToday: prev.clearedStockCountToday,
+    };
+    this.dailyFeaturedProductId = filtered[0];
+    this.saveCurrentCityState();
+    const names = filtered
+      .map((pid) => PRODUCTS_CATALOG[pid]?.name ?? pid)
+      .join(' + ');
+    this.setNotice(`Pizarra del Día actualizada: ${names}`);
+    return true;
+  }
+
+  getCityRegularNeighbors(countryCode = this.currentCountryCode): RegularNeighborState[] {
+    const city = String(countryCode || STARTING_COUNTRY_CODE).toLowerCase();
+    const current = this.cityRegularNeighbors[city];
+    if (!Array.isArray(current) || current.length === 0) {
+      this.cityRegularNeighbors[city] = normalizeRegularNeighborsList(undefined, city);
+    }
+    return this.cityRegularNeighbors[city];
+  }
+
+  private adjustRegularNeighborLoyalty(
+    neighborId: string | undefined,
+    xpDelta: number,
+    markVisit: boolean,
+    markHappy: boolean,
+  ): void {
+    if (!neighborId) return;
+    const list = this.getCityRegularNeighbors();
+    const reg = list.find((r) => r.id === neighborId);
+    if (!reg) return;
+    if (markVisit) reg.visitsCount += 1;
+    if (markHappy) reg.happyVisitsCount += 1;
+
+    const prevLevel = reg.loyaltyLevel;
+    reg.loyaltyXp = Math.max(0, Math.floor(reg.loyaltyXp + xpDelta));
+    while (reg.loyaltyLevel < 5 && reg.loyaltyXp >= reg.loyaltyXpNext) {
+      reg.loyaltyXp -= reg.loyaltyXpNext;
+      reg.loyaltyLevel += 1;
+      const spec = getLoyaltyTierSpec(reg.loyaltyLevel);
+      reg.loyaltyXpNext = spec.xpToNext;
+      reg.fixedTipBonus = spec.fixedTipBonus;
+      reg.customOrderBonusPct = spec.customOrderBonusPct;
+    }
+    if (reg.loyaltyLevel > prevLevel) {
+      const cashSpot = this.getRegisterCashSpot();
+      this.pendingEvents.push({
+        id: `reg_lvl_${reg.id}_${Date.now()}`,
+        type: 'vip_ticket',
+        x: cashSpot.x,
+        y: 1.95,
+        z: cashSpot.z,
+        label: `⭐ ${reg.nameEs} · Lealtad Nv.${reg.loyaltyLevel}`,
+      });
+      this.setNotice(
+        `¡${reg.nameEs} subió a Lealtad Nv.${reg.loyaltyLevel}! Propina fija $${reg.fixedTipBonus.toFixed(2)}.`,
+      );
+    } else if (reg.loyaltyLevel >= 5) {
+      reg.loyaltyXpNext = REGULAR_LOYALTY_TIERS[4].xpToNext;
     }
   }
 
@@ -9989,6 +10275,13 @@ export class BakerySimulation {
     this.syncLevelUnlocks();
     this.initDailyMissionsForDay(1);
     this.initShiftMiniGoalsForDay(1);
+    this.dailySpecialBoard = {
+      productIds: ['baguette'],
+      promoMode: 'discount_15',
+      updatedAtDay: 1,
+      attractedCountToday: 0,
+      clearedStockCountToday: 0,
+    };
     this.updateDailyFeaturedProduct();
     this.checkSecretRecipeUnlocks();
     this.saveCurrentCityState();
@@ -10128,6 +10421,11 @@ export class BakerySimulation {
       equipmentWear: { ...this.equipmentWear },
       localContracts: JSON.parse(JSON.stringify(this.localContracts)),
       reputationMetrics: JSON.parse(JSON.stringify(this.reputationMetrics)),
+      dailySpecialBoard: {
+        ...this.dailySpecialBoard,
+        productIds: [...this.dailySpecialBoard.productIds],
+      },
+      cityRegularNeighbors: JSON.parse(JSON.stringify(this.cityRegularNeighbors)),
     };
   }
 
@@ -10532,6 +10830,45 @@ export class BakerySimulation {
       this.refreshLocalContractOffers(true);
     }
     this.reputationMetrics = this.normalizeReputationMetrics(data.reputationMetrics);
+    if (data.dailySpecialBoard && Array.isArray(data.dailySpecialBoard.productIds)) {
+      this.dailySpecialBoard = {
+        productIds: data.dailySpecialBoard.productIds.slice(0, 2),
+        promoMode:
+          data.dailySpecialBoard.promoMode === 'combo_bonus' ? 'combo_bonus' : 'discount_15',
+        updatedAtDay: Math.max(1, Math.floor(data.dailySpecialBoard.updatedAtDay ?? this.dayNumber)),
+        attractedCountToday: Math.max(
+          0,
+          Math.floor(data.dailySpecialBoard.attractedCountToday ?? 0),
+        ),
+        clearedStockCountToday: Math.max(
+          0,
+          Math.floor(data.dailySpecialBoard.clearedStockCountToday ?? 0),
+        ),
+      };
+    } else {
+      this.dailySpecialBoard = {
+        productIds: [this.dailyFeaturedProductId],
+        promoMode: 'discount_15',
+        updatedAtDay: this.dayNumber,
+        attractedCountToday: 0,
+        clearedStockCountToday: 0,
+      };
+    }
+    this.cityRegularNeighbors = {};
+    if (data.cityRegularNeighbors && typeof data.cityRegularNeighbors === 'object') {
+      for (const [rawCode, list] of Object.entries(data.cityRegularNeighbors)) {
+        if (!rawCode) continue;
+        const code = rawCode.toLowerCase();
+        this.cityRegularNeighbors[code] = normalizeRegularNeighborsList(list, code);
+      }
+    }
+    if (!this.cityRegularNeighbors[this.currentCountryCode]) {
+      const citySavedRegs = data.cityLayouts?.[this.currentCountryCode]?.regularNeighbors;
+      this.cityRegularNeighbors[this.currentCountryCode] = normalizeRegularNeighborsList(
+        citySavedRegs,
+        this.currentCountryCode,
+      );
+    }
     this.navCacheVersion = -1;
 
     this.syncStaffVisuals();
@@ -10902,6 +11239,8 @@ export class BakerySimulation {
       seasonalTheme: this.getSeasonalSnapshot(),
       reputationSummary: this.getReputationSummarySnapshot(),
       hygieneState: this.getHygieneSummary(),
+      dailySpecialBoard: this.getDailySpecialBoardState(),
+      neighborhoodRegulars: this.getCityRegularNeighbors().map((r) => ({ ...r })),
     };
   }
 }

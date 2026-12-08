@@ -308,6 +308,10 @@ export interface CustomerEntity {
   personality?: CustomerPersonality | null;
   /** Modo de visita: Caja Rápida / Llevar en bolsa o Consumo en Local en mesa */
   visitMode?: CustomerVisitMode;
+  attractedBySpecialBoard?: boolean;
+  regularNeighborId?: string;
+  regularLoyaltyLevel?: number;
+  regularCustomOrder?: boolean;
 }
 
 export type CustomerVisitMode = 'express_takeaway' | 'dine_in';
@@ -2292,6 +2296,8 @@ export interface CityPlacementSaveState {
   equipmentWear?: EquipmentWearState;
   localContracts?: LocalContractsState;
   reputationMetrics?: ReputationMetrics;
+  dailySpecialBoard?: DailySpecialBoardState;
+  regularNeighbors?: RegularNeighborState[];
 }
 
 export interface BakerySaveData {
@@ -2397,6 +2403,8 @@ export interface BakerySaveData {
   equipmentWear?: EquipmentWearState;
   localContracts?: LocalContractsState;
   reputationMetrics?: ReputationMetrics;
+  dailySpecialBoard?: DailySpecialBoardState;
+  cityRegularNeighbors?: Record<string, RegularNeighborState[]>;
 }
 
 export type StaffMoraleMood = 'optimal' | 'steady' | 'tired';
@@ -2721,6 +2729,39 @@ export interface BakerySnapshot {
   reputationSummary: ReputationSummary;
   /** Higiene del salón (pisos + mesas) e inspecciones sanitarias */
   hygieneState: HygieneSummary;
+  /** Pizarra exterior de Especial del Día editable por el jugador */
+  dailySpecialBoard: DailySpecialBoardState;
+  /** Clientes habituales / vecinos frecuentes de la ciudad actual con su nivel de lealtad */
+  neighborhoodRegulars: RegularNeighborState[];
+}
+
+export type DailySpecialPromoMode = 'discount_15' | 'combo_bonus';
+
+export interface DailySpecialBoardState {
+  productIds: ProductId[];
+  promoMode: DailySpecialPromoMode;
+  updatedAtDay: number;
+  attractedCountToday: number;
+  clearedStockCountToday: number;
+}
+
+export interface RegularNeighborState {
+  id: string;
+  nameEs: string;
+  nameEn: string;
+  roleEs: string;
+  roleEn: string;
+  favoriteProductId: ProductId;
+  loyaltyLevel: number;
+  loyaltyXp: number;
+  loyaltyXpNext: number;
+  visitsCount: number;
+  happyVisitsCount: number;
+  fixedTipBonus: number;
+  customOrderBonusPct: number;
+  coatColor: number;
+  hairColor: number;
+  lastSeenDay: number;
 }
 
 export type HygieneInspectionStatus = 'none' | 'warning' | 'passed' | 'failed';

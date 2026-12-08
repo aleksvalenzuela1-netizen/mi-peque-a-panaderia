@@ -59,6 +59,7 @@ import { BakeryNamingModal } from './components/BakeryNamingModal';
 import { BottomBarHUD } from './components/BottomBarHUD';
 import { CityRelocationModal } from './components/CityRelocationModal';
 import { CulinaryDuelModal } from './components/CulinaryDuelModal';
+import { DailySpecialBoardModal } from './components/DailySpecialBoardModal';
 import { DailyStreakModal } from './components/DailyStreakModal';
 import {
   EditModePanel,
@@ -151,6 +152,7 @@ import {
   BakerySnapshot,
   CityDuelConfig,
   CustomerReviewPayload,
+  DailySpecialPromoMode,
   DailyStreakStatus,
   DockTab,
   EndOfDaySummary,
@@ -185,6 +187,7 @@ import {
   VipReviewPayload,
   WallColorId,
 } from './types/bakery';
+import { runWithTapGuard } from './utils/tapGuard';
 
 const STATION_TABS: Record<StationId, DockTab> = {
   oven: 'bake',
@@ -268,6 +271,7 @@ function AppContent() {
   const [worldMapOpen, setWorldMapOpen] = useState(false);
   const [relocateModalOpen, setRelocateModalOpen] = useState(false);
   const [dailyStreakOpen, setDailyStreakOpen] = useState(false);
+  const [dailySpecialBoardOpen, setDailySpecialBoardOpen] = useState(false);
   const [cateringModalOpen, setCateringModalOpen] = useState(false);
   const [storyLogOpen, setStoryLogOpen] = useState(false);
   const [activeStoryScene, setActiveStoryScene] = useState<StorySceneConfig | null>(null);
@@ -541,6 +545,7 @@ function AppContent() {
 
   const lastDaySummaryNonceRef = useRef<number>(snapshot.lastDaySummaryNonce);
   const [activeEndOfDaySummary, setActiveEndOfDaySummary] = useState<EndOfDaySummary | null>(null);
+  const [eodClosingPending, setEodClosingPending] = useState(false);
   const [dailyStreakAutoOpened, setDailyStreakAutoOpened] = useState(false);
 
   const triggerActionConfirm = useCallback(
@@ -574,6 +579,7 @@ function AppContent() {
       setWorldMapOpen(false);
       setRelocateModalOpen(false);
       setDailyStreakOpen(false);
+      setDailySpecialBoardOpen(false);
       setCateringModalOpen(false);
       setRenameOpen(false);
       setPrivacyOpen(false);
@@ -607,6 +613,7 @@ function AppContent() {
     ) {
       lastDaySummaryNonceRef.current = snapshot.lastDaySummaryNonce;
       closeAllOverlays();
+      setEodClosingPending(false);
       setActiveEndOfDaySummary(snapshot.lastDaySummary);
     }
   }, [phase, activeLoader, snapshot.lastDaySummaryNonce, snapshot.lastDaySummary, closeAllOverlays]);
@@ -1500,11 +1507,17 @@ function AppContent() {
   }, [closeAllOverlays, firstPersonMode, phase]);
 
   const handleBuyFlour = useCallback(() => {
-    if (simRef.current.buyFlour()) {
-      soundEngine.playBreadPickup();
-    }
-    schedulePersist();
-    syncHud();
+    runWithTapGuard(
+      'app_buy_flour',
+      () => {
+        if (simRef.current.buyFlour()) {
+          soundEngine.playBreadPickup();
+        }
+        schedulePersist();
+        syncHud();
+      },
+      380,
+    );
   }, [schedulePersist, syncHud]);
 
   const handleStartBake = useCallback(
@@ -1562,24 +1575,36 @@ function AppContent() {
 
   const handleServeCounterCustomer = useCallback(
     (customerId?: string) => {
-      if (simRef.current.serveCounterCustomer(customerId)) {
-        soundEngine.playCash();
-        setGuidedActions((prev) => (prev.collected ? prev : { ...prev, collected: true }));
-        schedulePersist();
-        syncHud();
-      }
+      runWithTapGuard(
+        `serve_counter_${customerId ?? 'next'}`,
+        () => {
+          if (simRef.current.serveCounterCustomer(customerId)) {
+            soundEngine.playCash();
+            setGuidedActions((prev) => (prev.collected ? prev : { ...prev, collected: true }));
+            schedulePersist();
+            syncHud();
+          }
+        },
+        240,
+      );
     },
     [schedulePersist, syncHud],
   );
 
   const handleServeTableCustomer = useCallback(
     (customerId?: string) => {
-      if (simRef.current.serveTableCustomer(customerId, false)) {
-        soundEngine.playCash();
-        setGuidedActions((prev) => (prev.collected ? prev : { ...prev, collected: true }));
-        schedulePersist();
-        syncHud();
-      }
+      runWithTapGuard(
+        `serve_table_${customerId ?? 'next'}`,
+        () => {
+          if (simRef.current.serveTableCustomer(customerId, false)) {
+            soundEngine.playCash();
+            setGuidedActions((prev) => (prev.collected ? prev : { ...prev, collected: true }));
+            schedulePersist();
+            syncHud();
+          }
+        },
+        240,
+      );
     },
     [schedulePersist, syncHud],
   );
@@ -1729,83 +1754,125 @@ function AppContent() {
 
   const handleBuyUpgrade = useCallback(
     (uid: UpgradeId) => {
-      if (simRef.current.buyUpgrade(uid)) {
-        soundEngine.playUpgrade();
-        triggerActionConfirm(
-          'upgrade',
-          lang === 'en' ? 'Upgrade applied' : 'Mejora aplicada',
-          getUpgradeText(uid, lang).name,
-        );
-        persistNow();
-      }
-      syncHud();
+      runWithTapGuard(
+        `buy_upgrade_${uid}`,
+        () => {
+          if (simRef.current.buyUpgrade(uid)) {
+            soundEngine.playUpgrade();
+            triggerActionConfirm(
+              'upgrade',
+              lang === 'en' ? 'Upgrade applied' : 'Mejora aplicada',
+              getUpgradeText(uid, lang).name,
+            );
+            persistNow();
+          }
+          syncHud();
+        },
+        420,
+      );
     },
     [lang, persistNow, syncHud, triggerActionConfirm],
   );
 
   const handleUnlockFloorZone = useCallback(
     (zoneId: BakeryFloorZoneId) => {
-      if (simRef.current.unlockFloorZone(zoneId)) {
-        soundEngine.playZoneUnlock();
-        const cfg = FLOOR_ZONES_CATALOG.find((z) => z.id === zoneId);
-        const zoneLabel = cfg
-          ? lang === 'en'
-            ? cfg.shortNameEn
-            : cfg.shortNameEs
-          : undefined;
-        triggerActionConfirm(
-          'zone',
-          lang === 'en' ? 'Zone unlocked!' : '¡Zona desbloqueada!',
-          zoneLabel,
-        );
-        persistNow();
-      }
-      syncHud();
+      runWithTapGuard(
+        `unlock_zone_${zoneId}`,
+        () => {
+          if (simRef.current.unlockFloorZone(zoneId)) {
+            soundEngine.playZoneUnlock();
+            const cfg = FLOOR_ZONES_CATALOG.find((z) => z.id === zoneId);
+            const zoneLabel = cfg
+              ? lang === 'en'
+                ? cfg.shortNameEn
+                : cfg.shortNameEs
+              : undefined;
+            triggerActionConfirm(
+              'zone',
+              lang === 'en' ? 'Zone unlocked!' : '¡Zona desbloqueada!',
+              zoneLabel,
+            );
+            persistNow();
+          }
+          syncHud();
+        },
+        520,
+      );
+    },
+    [lang, persistNow, syncHud, triggerActionConfirm],
+  );
+
+  const handleSetDailySpecialBoard = useCallback(
+    (productIds: ProductId[], promoMode: DailySpecialPromoMode) => {
+      runWithTapGuard(
+        'set_daily_special_board',
+        () => {
+          if (simRef.current.setDailySpecialBoard(productIds, promoMode)) {
+            soundEngine.playUpgrade();
+            triggerActionConfirm(
+              'upgrade',
+              lang === 'en' ? 'Daily Special Updated!' : '¡Pizarra del Día actualizada!',
+              productIds.map((pid) => getProductText(pid, lang).shortName).join(' + '),
+            );
+            persistNow();
+            syncHud();
+          }
+        },
+        420,
+      );
     },
     [lang, persistNow, syncHud, triggerActionConfirm],
   );
 
   const handleDismissEndOfDaySummary = useCallback(() => {
-    const closingSummary = activeEndOfDaySummary;
-    setActiveEndOfDaySummary(null);
-    setAdFeedbackMsg(null);
-    setStorageToast(null);
-    cameraRef.current?.setFpMoveInput(0, 0, 0);
-    const nextSnap = simRef.current.getSnapshot();
-    const speedLabel =
-      nextSnap.speed === 0
-        ? lang === 'en'
-          ? 'Paused — pick 1x, 2x or 3x'
-          : 'En pausa — elige 1x, 2x o 3x'
-        : lang === 'en'
-          ? `Running at ${nextSnap.speed}x speed`
-          : `Continuando a velocidad ${nextSnap.speed}x`;
-    triggerActionConfirm(
-      'day',
-      lang === 'en'
-        ? `Day #${nextSnap.dayNumber} started!`
-        : `¡Día #${nextSnap.dayNumber} iniciado!`,
-      speedLabel,
-    );
-    persistNow({ flushCloud: true, forceWrite: true });
-    syncHud();
+    if (eodClosingPending) return;
+    runWithTapGuard(
+      'dismiss_eod_summary',
+      () => {
+        setEodClosingPending(true);
+        const closingSummary = activeEndOfDaySummary;
+        setActiveEndOfDaySummary(null);
+        setAdFeedbackMsg(null);
+        setStorageToast(null);
+        cameraRef.current?.setFpMoveInput(0, 0, 0);
+        const nextSnap = simRef.current.getSnapshot();
+        const speedLabel =
+          nextSnap.speed === 0
+            ? lang === 'en'
+              ? 'Paused — pick 1x, 2x or 3x'
+              : 'En pausa — elige 1x, 2x o 3x'
+            : lang === 'en'
+              ? `Running at ${nextSnap.speed}x speed`
+              : `Continuando a velocidad ${nextSnap.speed}x`;
+        triggerActionConfirm(
+          'day',
+          lang === 'en'
+            ? `Day #${nextSnap.dayNumber} started!`
+            : `¡Día #${nextSnap.dayNumber} iniciado!`,
+          speedLabel,
+        );
+        persistNow({ flushCloud: true, forceWrite: true });
+        syncHud();
 
-    if (closingSummary) {
-      const watchedRewardedOnSummary = eodDoubledDay === closingSummary.dayNumber;
-      platformBridge.notifyDayClosed({
-        dayNumber: closingSummary.dayNumber,
-        cityCode: nextSnap.currentCountryCode,
-        netProfit: closingSummary.netProfit,
-        level: nextSnap.level,
-        justWatchedRewardedAd: watchedRewardedOnSummary,
-      });
-      // Anuncio intersticial opcional y no bloqueante al cerrar ciclo (solo si hay SDK activo y cumple cooldown)
-      void platformBridge.showInterstitial('day_close', {
-        dayNumber: closingSummary.dayNumber,
-        justWatchedRewardedAd: watchedRewardedOnSummary,
-      });
-    }
-  }, [activeEndOfDaySummary, eodDoubledDay, lang, persistNow, syncHud, triggerActionConfirm]);
+        if (closingSummary) {
+          const watchedRewardedOnSummary = eodDoubledDay === closingSummary.dayNumber;
+          platformBridge.notifyDayClosed({
+            dayNumber: closingSummary.dayNumber,
+            cityCode: nextSnap.currentCountryCode,
+            netProfit: closingSummary.netProfit,
+            level: nextSnap.level,
+            justWatchedRewardedAd: watchedRewardedOnSummary,
+          });
+          // Anuncio intersticial opcional y no bloqueante al cerrar ciclo (solo si hay SDK activo y cumple cooldown)
+          void platformBridge.showInterstitial('day_close', {
+            dayNumber: closingSummary.dayNumber,
+            justWatchedRewardedAd: watchedRewardedOnSummary,
+          });
+        }
+      },
+      750,
+    );
+  }, [activeEndOfDaySummary, eodClosingPending, eodDoubledDay, lang, persistNow, syncHud, triggerActionConfirm]);
 
   const handleRedeemReward = useCallback(
     (rewardId: GoldenRewardId) => {
@@ -1864,19 +1931,25 @@ function AppContent() {
 
   const handleBuyShopItem = useCallback(
     (itemId: ShopItemId) => {
-      const res = simRef.current.buyShopItem(itemId);
-      if (res) {
-        soundEngine.playUpgrade();
-        persistNow();
-        syncHud();
-        // Si ya estábamos en Modo Edición, actualizar escena e inventario sin cerrar la tienda,
-        // sin re-montar el panel de edición ni mover la cámara bruscamente.
-        if (res.outcome === 'placed' && !editModeRef.current) {
-          handleStartMoveObject(res.instanceId, { isNewPlacement: true });
-        }
-      } else {
-        syncHud();
-      }
+      runWithTapGuard(
+        `buy_shop_item_${itemId}`,
+        () => {
+          const res = simRef.current.buyShopItem(itemId);
+          if (res) {
+            soundEngine.playUpgrade();
+            persistNow();
+            syncHud();
+            // Si ya estábamos en Modo Edición, actualizar escena e inventario sin cerrar la tienda,
+            // sin re-montar el panel de edición ni mover la cámara bruscamente.
+            if (res.outcome === 'placed' && !editModeRef.current) {
+              handleStartMoveObject(res.instanceId, { isNewPlacement: true });
+            }
+          } else {
+            syncHud();
+          }
+        },
+        450,
+      );
     },
     [handleStartMoveObject, persistNow, syncHud],
   );
@@ -2028,28 +2101,34 @@ function AppContent() {
 
   const handleConfirmPlacement = useCallback(() => {
     if (!placementDraft) return;
-    const hasChanged =
-      placementDraft.gx !== (placementDraft.origGx ?? placementDraft.gx) ||
-      placementDraft.gz !== (placementDraft.origGz ?? placementDraft.gz) ||
-      placementDraft.rotSteps !== (placementDraft.origRotSteps ?? placementDraft.rotSteps);
-    const chargeFee = !placementDraft.isNewPlacement && hasChanged;
-    const res = simRef.current.relocateMovableObject(
-      placementDraft.itemId,
-      {
-        gx: placementDraft.gx,
-        gz: placementDraft.gz,
-        rotSteps: placementDraft.rotSteps,
+    runWithTapGuard(
+      `confirm_placement_${placementDraft.itemId}`,
+      () => {
+        const hasChanged =
+          placementDraft.gx !== (placementDraft.origGx ?? placementDraft.gx) ||
+          placementDraft.gz !== (placementDraft.origGz ?? placementDraft.gz) ||
+          placementDraft.rotSteps !== (placementDraft.origRotSteps ?? placementDraft.rotSteps);
+        const chargeFee = !placementDraft.isNewPlacement && hasChanged;
+        const res = simRef.current.relocateMovableObject(
+          placementDraft.itemId,
+          {
+            gx: placementDraft.gx,
+            gz: placementDraft.gz,
+            rotSteps: placementDraft.rotSteps,
+          },
+          chargeFee,
+        );
+        if (res.ok) {
+          soundEngine.playUpgrade();
+          setPlacementDraft(null);
+          persistNow();
+          syncHud();
+        } else {
+          syncHud();
+        }
       },
-      chargeFee,
+      450,
     );
-    if (res.ok) {
-      soundEngine.playUpgrade();
-      setPlacementDraft(null);
-      persistNow();
-      syncHud();
-    } else {
-      syncHud();
-    }
   }, [placementDraft, persistNow, syncHud]);
 
   const handleCancelPlacement = useCallback(() => {
@@ -2561,23 +2640,35 @@ function AppContent() {
 
   const handleMaintainEquipment = useCallback(
     (station: EquipmentStationKey) => {
-      const res = simRef.current.maintainEquipment(station);
-      if (res.ok) {
-        soundEngine.playUpgrade();
-        schedulePersist();
-      }
-      syncHud();
+      runWithTapGuard(
+        `maintain_eq_${station}`,
+        () => {
+          const res = simRef.current.maintainEquipment(station);
+          if (res.ok) {
+            soundEngine.playUpgrade();
+            schedulePersist();
+          }
+          syncHud();
+        },
+        420,
+      );
     },
     [schedulePersist, syncHud],
   );
 
   const handleMaintainAllEquipment = useCallback(() => {
-    const res = simRef.current.maintainAllEquipment();
-    if (res.ok) {
-      soundEngine.playUpgrade();
-      schedulePersist();
-    }
-    syncHud();
+    runWithTapGuard(
+      'maintain_all_eq',
+      () => {
+        const res = simRef.current.maintainAllEquipment();
+        if (res.ok) {
+          soundEngine.playUpgrade();
+          schedulePersist();
+        }
+        syncHud();
+      },
+      500,
+    );
   }, [schedulePersist, syncHud]);
 
   const handleSaveLayoutPreset = useCallback(
@@ -2746,20 +2837,26 @@ function AppContent() {
   }, [closeAllOverlays]);
 
   const handleClaimDailyStreak = useCallback(() => {
-    const accountId = getAccountProfileId(userRef.current);
-    const current = saveService.getDailyStreakStatus(accountId);
-    if (!current.canClaimToday) {
-      setDailyStreakStatus(current);
-      return;
-    }
-    const reward = current.todayReward;
-    const updated = saveService.recordDailyStreakClaim(accountId);
-    setDailyStreakStatus(updated);
-    simRef.current.claimDailyStreakReward(reward.day, reward.money, reward.tickets);
-    spawnCenterBonusCoins(reward.money);
-    juiceRef.current?.triggerCelebration('daily');
-    persistNow();
-    syncHud();
+    runWithTapGuard(
+      'claim_daily_streak',
+      () => {
+        const accountId = getAccountProfileId(userRef.current);
+        const current = saveService.getDailyStreakStatus(accountId);
+        if (!current.canClaimToday) {
+          setDailyStreakStatus(current);
+          return;
+        }
+        const reward = current.todayReward;
+        const updated = saveService.recordDailyStreakClaim(accountId);
+        setDailyStreakStatus(updated);
+        simRef.current.claimDailyStreakReward(reward.day, reward.money, reward.tickets);
+        spawnCenterBonusCoins(reward.money);
+        juiceRef.current?.triggerCelebration('daily');
+        persistNow();
+        syncHud();
+      },
+      700,
+    );
   }, [persistNow, spawnCenterBonusCoins, syncHud]);
 
   const showAdFeedbackNotice = useCallback((message: string) => {
@@ -3629,6 +3726,7 @@ function AppContent() {
     worldMapOpen ||
     relocateModalOpen ||
     dailyStreakOpen ||
+    dailySpecialBoardOpen ||
     cateringModalOpen ||
     Boolean(activeStoryScene) ||
     storyLogOpen ||
@@ -3941,14 +4039,30 @@ function AppContent() {
         onPlacementDragCommit={handlePlacementDragCommit}
         onMoneyEvent={handleMoneyEvent}
         onUnlockFloorZone={handleUnlockFloorZone}
+        onOpenDailySpecialBoard={() =>
+          runWithTapGuard(
+            'open_daily_special_board',
+            () => {
+              closeAllOverlays({ preserveDock: true });
+              setDailySpecialBoardOpen(true);
+            },
+            300,
+          )
+        }
         onCollectCashPile={(pileId) => {
-          const collected = simRef.current.collectCashPile(pileId);
-          if (collected > 0) {
-            setGuidedActions((prev) => (prev.collected ? prev : { ...prev, collected: true }));
-            soundEngine.playCash();
-            persistNow();
-            syncHud();
-          }
+          runWithTapGuard(
+            `collect_cash_pile_${pileId}`,
+            () => {
+              const collected = simRef.current.collectCashPile(pileId);
+              if (collected > 0) {
+                setGuidedActions((prev) => (prev.collected ? prev : { ...prev, collected: true }));
+                soundEngine.playCash();
+                persistNow();
+                syncHud();
+              }
+            },
+            180,
+          );
         }}
         guidedTarget={guided3dTarget}
         onReady={handleViewportReady}
@@ -4198,41 +4312,53 @@ function AppContent() {
             getNextUpgradeCost={(uid) => simRef.current.getNextUpgradeCost(uid)}
             operatingCostPerCycle={simRef.current.getOperatingCostPerCycle()}
             onHireStaff={(role) => {
-              if (simRef.current.hireStaff(role)) {
-                soundEngine.playStaffLevelUp();
-                const roleNames: Record<StaffRole, { es: string; en: string }> = {
-                  waiter: { es: 'Cajero', en: 'Cashier' },
-                  baker: { es: 'Panadero', en: 'Baker' },
-                  barista: { es: 'Barista', en: 'Barista' },
-                  server: { es: 'Mesero', en: 'Server' },
-                  cleaner: { es: 'Limpieza', en: 'Cleaner' },
-                  promoter: { es: 'Promotor', en: 'Promoter' },
-                  guard: { es: 'Guardia', en: 'Guard' },
-                  operator: { es: 'Operador', en: 'Operator' },
-                };
-                const roleLabel = lang === 'en' ? roleNames[role].en : roleNames[role].es;
-                triggerActionConfirm(
-                  'staff',
-                  lang === 'en' ? 'Staff hired!' : '¡Empleado contratado!',
-                  roleLabel,
-                );
-                persistNow();
-                syncHud();
-                triggerStoryScene('staff_team_briefing');
-              } else {
-                syncHud();
-              }
+              runWithTapGuard(
+                `hire_staff_${role}`,
+                () => {
+                  if (simRef.current.hireStaff(role)) {
+                    soundEngine.playStaffLevelUp();
+                    const roleNames: Record<StaffRole, { es: string; en: string }> = {
+                      waiter: { es: 'Cajero', en: 'Cashier' },
+                      baker: { es: 'Panadero', en: 'Baker' },
+                      barista: { es: 'Barista', en: 'Barista' },
+                      server: { es: 'Mesero', en: 'Server' },
+                      cleaner: { es: 'Limpieza', en: 'Cleaner' },
+                      promoter: { es: 'Promotor', en: 'Promoter' },
+                      guard: { es: 'Guardia', en: 'Guard' },
+                      operator: { es: 'Operador', en: 'Operator' },
+                    };
+                    const roleLabel = lang === 'en' ? roleNames[role].en : roleNames[role].es;
+                    triggerActionConfirm(
+                      'staff',
+                      lang === 'en' ? 'Staff hired!' : '¡Empleado contratado!',
+                      roleLabel,
+                    );
+                    persistNow();
+                    syncHud();
+                    triggerStoryScene('staff_team_briefing');
+                  } else {
+                    syncHud();
+                  }
+                },
+                420,
+              );
             }}
             onTrainStaff={(staffId) => {
-              if (simRef.current.trainStaff(staffId)) {
-                soundEngine.playStaffLevelUp();
-                triggerActionConfirm(
-                  'staff',
-                  lang === 'en' ? 'Staff leveled up!' : '¡Empleado subió de nivel!',
-                );
-                persistNow();
-              }
-              syncHud();
+              runWithTapGuard(
+                `train_staff_${staffId}`,
+                () => {
+                  if (simRef.current.trainStaff(staffId)) {
+                    soundEngine.playStaffLevelUp();
+                    triggerActionConfirm(
+                      'staff',
+                      lang === 'en' ? 'Staff leveled up!' : '¡Empleado subió de nivel!',
+                    );
+                    persistNow();
+                  }
+                  syncHud();
+                },
+                380,
+              );
             }}
             onUpgradeStaffSkill={(staffId, skill) => {
               if (simRef.current.upgradeStaffSkill(staffId, skill)) {
@@ -4304,6 +4430,16 @@ function AppContent() {
             onCancelLocalContract={handleCancelLocalContract}
             onMaintainEquipment={handleMaintainEquipment}
             onMaintainAllEquipment={handleMaintainAllEquipment}
+            onOpenDailySpecialBoard={() =>
+              runWithTapGuard(
+                'open_daily_special_board',
+                () => {
+                  closeAllOverlays({ preserveDock: true });
+                  setDailySpecialBoardOpen(true);
+                },
+                300,
+              )
+            }
             onInspectEmployee={(empId) => {
               setSelectedPlacedItemId(null);
               setSelectedPlacedAnchor(null);
@@ -5634,11 +5770,38 @@ function AppContent() {
             />
           )}
 
+          {snapshot.dailySpecialBoard && (
+            <DailySpecialBoardModal
+              open={dailySpecialBoardOpen}
+              board={snapshot.dailySpecialBoard}
+              products={snapshot.products}
+              orderableProductIds={simRef.current.getOrderableProductIds()}
+              onApply={handleSetDailySpecialBoard}
+              onClose={() => setDailySpecialBoardOpen(false)}
+            />
+          )}
+
           {cateringModalOpen && snapshot.cateringOrder && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 pt-11 sm:p-3 sm:pt-12">
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-3"
+              style={{
+                paddingTop: 'max(0.75rem, var(--sat))',
+                paddingBottom: 'max(0.75rem, var(--sab))',
+                paddingLeft: 'max(0.75rem, var(--sal))',
+                paddingRight: 'max(0.75rem, var(--sar))',
+                touchAction: 'none',
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+              onWheel={(e) => e.stopPropagation()}
+            >
               <div
                 className="relative flex max-h-[78dvh] w-full max-w-[92vw] flex-col overflow-hidden rounded-2xl border-2 border-[#f59e0b] bg-[#fffcf5] text-[#361c10] shadow-2xl sm:max-w-[420px]"
+                style={{ touchAction: 'pan-y' }}
                 onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                onWheel={(e) => e.stopPropagation()}
               >
                 <div className="flex shrink-0 items-center justify-between border-b-2 border-[#dfb580]/50 bg-gradient-to-r from-[#5a2813] to-[#78350f] px-3.5 py-2 text-white">
                   <div className="flex min-w-0 items-center gap-2">
@@ -5801,15 +5964,23 @@ function AppContent() {
                 style={{
                   paddingTop: 'calc(2.75rem + var(--sat))',
                   paddingBottom: 'max(0.75rem, var(--sab))',
-                  paddingLeft: 'max(0.5rem, var(--sal))',
-                  paddingRight: 'max(0.5rem, var(--sar))',
+                  paddingLeft: 'max(0.75rem, var(--sal))',
+                  paddingRight: 'max(0.75rem, var(--sar))',
+                  touchAction: 'none',
                 }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                onWheel={(e) => e.stopPropagation()}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="end-of-day-summary-title"
               >
                 <div
                   className="bakery-scroll flex max-h-[85dvh] w-full max-w-[92vw] flex-col overflow-y-auto rounded-2xl border-2 border-[#c87d2e]/65 bg-[#fffcf5] p-3 text-[#361c10] shadow-2xl animate-fade-in sm:max-w-[440px] sm:p-4"
+                  style={{ touchAction: 'pan-y' }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onTouchStart={(e) => e.stopPropagation()}
+                  onWheel={(e) => e.stopPropagation()}
                 >
                   <div className="flex items-center justify-between border-b border-[#f4ba54]/45 pb-2">
                     <div className="flex items-center gap-2">
@@ -6103,8 +6274,9 @@ function AppContent() {
                     <button
                       type="button"
                       autoFocus
+                      disabled={eodClosingPending}
                       onClick={handleDismissEndOfDaySummary}
-                      className="flex min-h-[40px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#16be7e] to-[#047857] py-2.5 text-center text-sm font-extrabold text-white shadow-md transition-colors hover:from-[#1ad18c] hover:to-[#058c65]"
+                      className="flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#16be7e] to-[#047857] py-2.5 text-center text-sm font-extrabold text-white shadow-md transition-colors hover:from-[#1ad18c] hover:to-[#058c65] disabled:cursor-wait disabled:opacity-60"
                     >
                       <Check className="h-4 w-4 shrink-0" />
                       <span>{lang === 'es' ? 'Entendido' : 'Got it'}</span>
@@ -6263,7 +6435,17 @@ function AppContent() {
       {/* Modal de Ajustes, Pausa y Guía */}
       {phase === 'paused' && (
         <div
-          className="fixed inset-0 z-30 flex items-center justify-center bg-[#241108]/65 p-2 pt-11 sm:p-3 sm:pt-12"
+          className="fixed inset-0 z-30 flex items-center justify-center bg-[#241108]/65 p-2 sm:p-3"
+          style={{
+            paddingTop: 'max(2.75rem, var(--sat))',
+            paddingBottom: 'max(0.75rem, var(--sab))',
+            paddingLeft: 'max(0.75rem, var(--sal))',
+            paddingRight: 'max(0.75rem, var(--sar))',
+            touchAction: 'none',
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
           onClick={() => {
             setConfirmReset(false);
             setPhase('playing');
@@ -6271,7 +6453,11 @@ function AppContent() {
         >
           <div
             className="flex max-h-[78dvh] w-full max-w-[92vw] flex-col overflow-hidden rounded-2xl border border-[#c87d2e]/45 bg-[#fffcf5] text-[#361c10] shadow-2xl sm:max-w-[640px]"
+            style={{ touchAction: 'pan-y' }}
             onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
           >
             {/* Encabezado fijo compacto */}
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-4 py-2 text-[#fff9ef]">

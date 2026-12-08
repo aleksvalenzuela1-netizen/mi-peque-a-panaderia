@@ -61,6 +61,7 @@ import {
   ShopItemConfig,
   ShopItemId,
 } from '../types/bakery';
+import { runWithTapGuard } from '../utils/tapGuard';
 import { ShopItemIllustration } from './CatalogIllustrations';
 
 export type ShopCategoryTab =
@@ -438,7 +439,9 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
         <div className="mt-2 flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => onPlaceStoredItem(primaryId)}
+            onClick={() =>
+              runWithTapGuard(`shop_place_stored_${primaryId}`, () => onPlaceStoredItem(primaryId), 400)
+            }
             className="flex h-7 flex-[1.4] cursor-pointer items-center justify-center gap-1 truncate rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 text-[10.5px] font-extrabold text-white shadow-xs transition-colors hover:from-[#1ad18c] hover:to-[#058c65]"
           >
             <MapPin className="h-3 w-3 shrink-0" />
@@ -457,7 +460,9 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
             <button
               type="button"
               disabled={!canAffordUpgrade}
-              onClick={() => onUpgradeItem(primaryId)}
+              onClick={() =>
+                runWithTapGuard(`shop_upgrade_stored_${primaryId}`, () => onUpgradeItem(primaryId), 420)
+              }
               title={
                 lang === 'es'
                   ? `Mejorar a Nv.${group.level + 1} por $${nextUpgradeCost.toLocaleString()}`
@@ -637,7 +642,9 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
           <button
             type="button"
             disabled={!canBuyCopy}
-            onClick={() => onBuyShopItem(item.id)}
+            onClick={() =>
+              runWithTapGuard(`shop_buy_${item.id}`, () => onBuyShopItem(item.id), 450)
+            }
             className={`flex h-7 items-center justify-center gap-1 truncate rounded-lg px-1.5 text-[10px] font-extrabold transition-colors ${
               isMaxOwned
                 ? 'cursor-not-allowed border border-[#059669]/40 bg-[#d1fae5]/80 text-[#065f46]'
@@ -927,7 +934,9 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
           <button
             type="button"
             disabled={disabled}
-            onClick={() => onRedeem(item.id)}
+            onClick={() =>
+              runWithTapGuard(`shop_redeem_${item.id}`, () => onRedeem(item.id), 500)
+            }
             className={`flex h-7 items-center justify-center gap-1 truncate rounded-lg px-1.5 text-[10px] font-extrabold transition-colors ${
               owned
                 ? 'cursor-default border border-[#16be7e]/35 bg-[#d1fae5] text-[#047857]'
@@ -994,13 +1003,27 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
     );
   };
 
+  const stopBleed = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+  };
+
   return (
     <div
-      className={`fixed inset-0 z-30 flex justify-center p-2 pt-11 sm:p-3 sm:pt-12 ${
+      className={`fixed inset-0 z-30 flex justify-center p-2 sm:p-3 ${
         keepEditPanelVisible
           ? 'items-start bg-[#241108]/45'
           : 'items-center bg-[#241108]/65'
       }`}
+      style={{
+        paddingTop: 'max(2.75rem, var(--sat))',
+        paddingBottom: 'max(0.75rem, var(--sab))',
+        paddingLeft: 'max(0.75rem, var(--sal))',
+        paddingRight: 'max(0.75rem, var(--sar))',
+        touchAction: 'none',
+      }}
+      onPointerDown={stopBleed}
+      onTouchStart={stopBleed}
+      onWheel={stopBleed}
       onClick={onClose}
     >
       <div
@@ -1009,7 +1032,11 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
             ? 'max-h-[58dvh] sm:max-h-[62dvh]'
             : 'max-h-[82dvh]'
         }`}
+        style={{ touchAction: 'pan-y' }}
         onClick={(e) => e.stopPropagation()}
+        onPointerDown={stopBleed}
+        onTouchStart={stopBleed}
+        onWheel={stopBleed}
       >
         {/* Cabecera fija compacta */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-3 py-1.5 text-[#fff9ef]">

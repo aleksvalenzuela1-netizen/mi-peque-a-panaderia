@@ -33,6 +33,7 @@ import {
   Ribbon,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
   TrendingUp,
   Trophy,
   Tv,
@@ -42,6 +43,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { formatCompactCurrency, formatCompactNumber } from '../utils/inventorySafe';
+import { runWithTapGuard } from '../utils/tapGuard';
 import {
   ArtisanOvenIcon,
   ArtisanStarIcon,
@@ -169,6 +171,7 @@ interface ManagementDockProps {
   onCancelLocalContract?: () => void;
   onMaintainEquipment?: (station: EquipmentStationKey) => void;
   onMaintainAllEquipment?: () => void;
+  onOpenDailySpecialBoard?: () => void;
 }
 
 export const ManagementDock: React.FC<ManagementDockProps> = ({
@@ -215,6 +218,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
   onCancelLocalContract,
   onMaintainEquipment,
   onMaintainAllEquipment,
+  onOpenDailySpecialBoard,
 }) => {
   const { lang, text } = useLanguage();
   const t = text.dock;
@@ -304,16 +308,16 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
           transform: `scale(${hudScale})`,
           transformOrigin: 'bottom center',
           bottom: `calc(${Math.round(32 * hudScale)}px + var(--sab))`,
-          paddingLeft: 'max(4px, var(--sal))',
-          paddingRight: 'max(4px, var(--sar))',
+          paddingLeft: `max(6px, calc(var(--sal) / ${hudScale}))`,
+          paddingRight: `max(6px, calc(var(--sar) / ${hudScale}))`,
           width: `${(100 / hudScale).toFixed(2)}%`,
           left: `${((1 - 1 / hudScale) * 50).toFixed(2)}%`,
           right: 'auto',
         }
       : {
           bottom: 'calc(2rem + var(--sab))',
-          paddingLeft: 'max(4px, var(--sal))',
-          paddingRight: 'max(4px, var(--sar))',
+          paddingLeft: 'max(6px, var(--sal))',
+          paddingRight: 'max(6px, var(--sar))',
         };
 
   return (
@@ -322,7 +326,12 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
       className="pointer-events-none fixed right-0 left-0 z-20 flex justify-center"
     >
       {/* Contenedor principal compacto (~25% más reducido) con scroll interno limpio */}
-      <section className="pointer-events-auto flex max-h-[58dvh] w-full max-w-[92vw] flex-col overflow-hidden rounded-lg border border-[#e69f42]/60 bg-[#fffcf5]/97 text-[#361c10] shadow-lg sm:max-h-[62dvh] sm:max-w-[710px]">
+      <section
+        onPointerDown={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
+        className="pointer-events-auto flex max-h-[58dvh] w-full max-w-[92vw] flex-col overflow-hidden rounded-lg border border-[#e69f42]/60 bg-[#fffcf5]/97 text-[#361c10] shadow-lg sm:max-h-[62dvh] sm:max-w-[710px]"
+      >
         {/* Cabecera fija del panel en tono cacao/caramelo rico */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-[#f4ba54]/50 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-1.5 py-0.5 text-[#fff9ef] sm:px-2">
           <div className="bakery-scroll flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-md bg-[#3c190a]/65 p-[1.5px]">
@@ -552,7 +561,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
             {/* Compra rápida de harina (dorado miel brillante) */}
             <button
               type="button"
-              onClick={onBuyFlour}
+              onClick={() => runWithTapGuard('dock_buy_flour', onBuyFlour, 350)}
               disabled={
                 snapshot.money < FLOUR_PACK_COST ||
                 snapshot.flourKg >= snapshot.maxFlourKg
@@ -599,6 +608,47 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
         <div className="bakery-scroll min-h-0 flex-1 overflow-y-auto p-1 sm:p-1.5">
           {activeTab === 'bake' && (
             <div className="flex flex-col gap-1">
+              {/* Pizarra exterior editable de Especial del Día */}
+              {snapshot.dailySpecialBoard && (
+                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[#2f5d3f]/45 bg-gradient-to-r from-[#1f3426] to-[#263f2f] px-2 py-1 text-[10px] text-amber-50">
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                    <span className="truncate">
+                      <span className="font-extrabold text-amber-200">
+                        {lang === 'en' ? 'Sidewalk Board:' : 'Pizarra del Día:'}
+                      </span>{' '}
+                      <span className="font-bold text-white">
+                        {snapshot.dailySpecialBoard.productIds
+                          .map((pid) => getProductText(pid, lang).shortName)
+                          .join(' + ')}
+                      </span>{' '}
+                      <span className="text-emerald-200 font-semibold">
+                        (
+                        {snapshot.dailySpecialBoard.promoMode === 'combo_bonus'
+                          ? lang === 'en'
+                            ? 'Combo 2x'
+                            : 'Combo 2ª'
+                          : '-15%'}
+                        {' · '}
+                        {snapshot.dailySpecialBoard.clearedStockCountToday}{' '}
+                        {lang === 'en' ? 'sold' : 'liq.'})
+                      </span>
+                    </span>
+                  </div>
+                  {onOpenDailySpecialBoard && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        runWithTapGuard('dock_open_special_board', onOpenDailySpecialBoard, 320)
+                      }
+                      className="cursor-pointer rounded bg-amber-400 px-2 py-0.5 text-[9.5px] font-extrabold text-slate-950 transition-colors hover:bg-amber-300 whitespace-nowrap"
+                    >
+                      {lang === 'en' ? 'Edit Board' : 'Editar Pizarra'}
+                    </button>
+                  )}
+                </div>
+              )}
+
               {snapshot.hasBakerStaff && (
                 <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[#10b981]/45 bg-[#ecfdf5] px-2 py-1 text-[10px] text-[#065f46]">
                   <div className="flex items-center gap-1 font-extrabold">
@@ -3776,7 +3826,9 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         {onDeliverLocalContract && (
                           <button
                             type="button"
-                            onClick={onDeliverLocalContract}
+                            onClick={() =>
+                              runWithTapGuard('dock_deliver_contract', onDeliverLocalContract, 420)
+                            }
                             disabled={deliverableNow <= 0}
                             className="font-mono-tabular cursor-pointer rounded-lg bg-gradient-to-b from-[#0ea5e9] to-[#0369a1] px-2.5 py-1 text-[10.5px] font-extrabold text-white shadow-2xs hover:from-[#38bdf8] hover:to-[#0284c7] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
                           >
@@ -3792,7 +3844,9 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                         {onCancelLocalContract && (
                           <button
                             type="button"
-                            onClick={onCancelLocalContract}
+                            onClick={() =>
+                              runWithTapGuard('dock_cancel_contract', onCancelLocalContract, 420)
+                            }
                             className="cursor-pointer rounded-lg border border-[#cbd5e1] bg-white px-2 py-1 text-[9.5px] font-bold text-[#64748b] hover:bg-[#fef2f2] hover:text-[#b91c1c] whitespace-nowrap"
                           >
                             {lang === 'en' ? 'Cancel' : 'Cancelar'}
@@ -3853,7 +3907,13 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                           <button
                             type="button"
                             disabled={Boolean(active)}
-                            onClick={() => onAcceptLocalContract(offer.id)}
+                            onClick={() =>
+                              runWithTapGuard(
+                                `dock_accept_contract_${offer.id}`,
+                                () => onAcceptLocalContract(offer.id),
+                                420,
+                              )
+                            }
                             className="w-full cursor-pointer rounded-md bg-gradient-to-b from-[#0284c7] to-[#0369a1] px-2 py-1 text-[10px] font-extrabold text-white shadow-2xs transition-colors hover:from-[#0ea5e9] hover:to-[#0284c7] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
                           >
                             {active
@@ -3869,6 +3929,74 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     );
                   })}
                 </div>
+
+                {/* Vecinos habituales con nivel de lealtad por ciudad */}
+                {(snapshot.neighborhoodRegulars?.length ?? 0) > 0 && (
+                  <div className="rounded-xl border border-[#e0a863]/55 bg-[#fffaf0] p-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <Users className="h-3.5 w-3.5 text-[#b45309]" />
+                        <span className="text-[11px] font-extrabold text-[#5a2813]">
+                          {lang === 'en'
+                            ? `Neighborhood Regulars · ${cityTitle}`
+                            : `Vecinos Habituales de ${cityTitle}`}
+                        </span>
+                      </div>
+                      <span className="text-[9.5px] font-semibold text-[#784625]">
+                        {lang === 'en'
+                          ? 'Happy service unlocks fixed tips & high-margin custom orders'
+                          : 'Buena atención sube su lealtad: propina fija y pedidos propios'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {snapshot.neighborhoodRegulars.map((reg) => {
+                        const favName = getProductText(reg.favoriteProductId, lang).name;
+                        const isMax = reg.loyaltyLevel >= 5;
+                        const pct = isMax
+                          ? 100
+                          : Math.min(100, Math.round((reg.loyaltyXp / Math.max(1, reg.loyaltyXpNext)) * 100));
+                        return (
+                          <div
+                            key={reg.id}
+                            className="rounded-lg border border-[#ecc38b]/60 bg-white px-2 py-1.5 shadow-2xs"
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <div className="min-w-0">
+                                <div className="truncate text-[10.5px] font-extrabold text-[#361c10]">
+                                  {lang === 'en' ? reg.nameEn : reg.nameEs}
+                                </div>
+                                <div className="truncate text-[9px] font-semibold text-[#784625]">
+                                  {lang === 'en' ? reg.roleEn : reg.roleEs} ·{' '}
+                                  <span className="text-[#0f766e]">♥ {favName}</span>
+                                </div>
+                              </div>
+                              <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1.5 py-0.5 text-[9.5px] font-black text-[#92400e]">
+                                {lang === 'en' ? `Lv.${reg.loyaltyLevel}` : `Nv.${reg.loyaltyLevel}`}
+                              </span>
+                            </div>
+                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#fde68a]/60">
+                              <div
+                                className="h-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] transition-[width] duration-200"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <div className="font-mono-tabular mt-1 flex items-center justify-between text-[9px] font-bold text-[#6b391a]">
+                              <span className="text-[#047857]">
+                                +${reg.fixedTipBonus.toFixed(2)}{' '}
+                                {lang === 'en' ? 'fixed tip' : 'prop. fija'} · +
+                                {reg.customOrderBonusPct}%
+                              </span>
+                              <span>
+                                {reg.happyVisitsCount}/{reg.visitsCount}{' '}
+                                {lang === 'en' ? 'visits' : 'visitas'}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })()}

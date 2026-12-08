@@ -42,6 +42,7 @@ import {
   PlacementValidationReason,
   STORE_ITEM_FEE_USD,
 } from '../types/bakery';
+import { runWithTapGuard } from '../utils/tapGuard';
 import { buildStoredObjectGroups } from './GoldenShopModal';
 
 export type EditPanelTab = 'tools' | 'presets' | 'warehouse';
@@ -250,12 +251,14 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
     ? {
         left: `${position.x}px`,
         top: `${position.y}px`,
+        maxWidth: 'calc(100vw - 16px - var(--sal) - var(--sar))',
         transform: hudScale !== 1 ? `scale(${hudScale})` : undefined,
         transformOrigin: 'top left',
       }
     : {
         left: '50%',
-        bottom: `${Math.round(36 * hudScale)}px`,
+        bottom: `calc(${Math.round(36 * hudScale)}px + var(--sab))`,
+        maxWidth: 'calc(100vw - 16px - var(--sal) - var(--sar))',
         transform:
           hudScale !== 1 ? `translateX(-50%) scale(${hudScale})` : 'translateX(-50%)',
         transformOrigin: 'bottom center',
@@ -267,10 +270,17 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
       : 'border-[#f4ba54] bg-[#4e210e]/96 text-[#fff9ef]'
     : 'border-[#2dd4bf] bg-[#134e4a]/96 text-[#f0fdfa]';
 
+  const stopBleed = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+  };
+
   return (
     <div
       ref={panelRef}
       style={containerStyle}
+      onPointerDown={stopBleed}
+      onTouchStart={stopBleed}
+      onWheel={stopBleed}
       className={`pointer-events-auto fixed z-40 select-none rounded-xl border-2 shadow-2xl ${borderTone} ${
         minimized
           ? 'w-auto max-w-[calc(100vw-16px)]'
@@ -504,7 +514,9 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                   <div className="flex flex-wrap items-center justify-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => onUpgradeObject(draftId)}
+                      onClick={() =>
+                        runWithTapGuard(`edit_upgrade_${draftId}`, () => onUpgradeObject(draftId), 420)
+                      }
                       disabled={nextCost === null || !canAffordUpgrade}
                       title={
                         lang === 'es'
@@ -533,7 +545,9 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => onStoreObject(draftId)}
+                      onClick={() =>
+                        runWithTapGuard(`edit_store_${draftId}`, () => onStoreObject(draftId), 420)
+                      }
                       disabled={!canAffordStore}
                       title={
                         canAffordStore
@@ -587,7 +601,13 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
 
                     <button
                       type="button"
-                      onClick={onConfirmPlacement}
+                      onClick={() =>
+                        runWithTapGuard(
+                          `edit_confirm_${draftId}`,
+                          onConfirmPlacement,
+                          450,
+                        )
+                      }
                       disabled={!canConfirmPlacement}
                       title={
                         !canAffordRelocation
@@ -642,7 +662,9 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={onStoreAllObjects}
+                      onClick={() =>
+                        runWithTapGuard('edit_store_all', onStoreAllObjects, 600)
+                      }
                       className="flex min-h-[36px] cursor-pointer items-center gap-1 rounded-lg border border-[#f59e0b]/60 bg-[#d97706] px-2.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition-all hover:bg-[#b45309] active:scale-[0.97] sm:min-h-[30px]"
                       title={
                         lang === 'es'
@@ -738,7 +760,9 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                     >
                       <button
                         type="button"
-                        onClick={() => onApplyPreset(slotId)}
+                        onClick={() =>
+                          runWithTapGuard(`edit_apply_preset_${slotId}`, () => onApplyPreset(slotId), 500)
+                        }
                         title={text.placement.applyPresetTitle.replace('{n}', String(slotId))}
                         className="flex cursor-pointer items-center gap-1 px-2.5 py-1 transition-colors hover:bg-white/10"
                       >
@@ -749,7 +773,9 @@ export const EditModePanel: React.FC<EditModePanelProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onSavePreset(slotId)}
+                        onClick={() =>
+                          runWithTapGuard(`edit_save_preset_${slotId}`, () => onSavePreset(slotId), 500)
+                        }
                         title={text.placement.savePresetTitle.replace('{n}', String(slotId))}
                         className="flex cursor-pointer items-center gap-0.5 border-l border-[#5eead4]/35 bg-[#042f2e]/70 px-2 py-1 text-[10px] font-extrabold text-[#fde047] transition-colors hover:bg-[#042f2e]"
                       >

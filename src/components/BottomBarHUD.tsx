@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { BakerySnapshot, SimSpeed } from '../types/bakery';
+import { runWithTapGuard } from '../utils/tapGuard';
 
 interface BottomBarHUDProps {
   snapshot: BakerySnapshot;
@@ -109,8 +110,8 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
     hudScale !== 1
       ? {
           bottom: 'max(6px, var(--sab))',
-          paddingLeft: 'max(6px, var(--sal))',
-          paddingRight: 'max(6px, var(--sar))',
+          paddingLeft: `max(6px, calc(var(--sal) / ${hudScale}))`,
+          paddingRight: `max(6px, calc(var(--sar) / ${hudScale}))`,
           transform: `scale(${hudScale})`,
           transformOrigin: 'bottom center',
           width: `${(100 / hudScale).toFixed(2)}%`,
@@ -123,13 +124,22 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
           paddingRight: 'max(6px, var(--sar))',
         };
 
+  const stopBleed = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+  };
+
   return (
     <div
       style={scaleStyle}
       className="pointer-events-none fixed right-0 left-0 z-10 flex flex-wrap-reverse items-end justify-between gap-1.5"
     >
       {/* Esquina inferior izquierda: Velocidad (Pausa, 1x, 2x, 3x) + controles rápidos de cámara */}
-      <div className="pointer-events-auto flex items-center gap-1">
+      <div
+        onPointerDown={stopBleed}
+        onTouchStart={stopBleed}
+        onWheel={stopBleed}
+        className="pointer-events-auto flex items-center gap-1"
+      >
         <div
           className="flex items-center gap-[3px] rounded-lg border border-[#d9953e]/70 bg-[#fffcf5]/96 p-[3px] text-[#2e160b] shadow-[0_4px_12px_rgba(45,18,6,0.18)]"
           role="group"
@@ -214,10 +224,15 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
       </div>
 
       {/* Barra inferior limpia: Iconos de acción con contraste nítido + Gestionar panadería */}
-      <div className="bakery-scroll pointer-events-auto flex max-w-full items-center gap-[3px] overflow-x-auto rounded-lg border border-[#d9953e]/70 bg-[#fffcf5]/96 p-[3px] text-[#2e160b] shadow-[0_4px_12px_rgba(45,18,6,0.18)]">
+      <div
+        onPointerDown={stopBleed}
+        onTouchStart={stopBleed}
+        onWheel={stopBleed}
+        className="bakery-scroll pointer-events-auto flex max-w-full items-center gap-[3px] overflow-x-auto rounded-lg border border-[#d9953e]/70 bg-[#fffcf5]/96 p-[3px] text-[#2e160b] shadow-[0_4px_12px_rgba(45,18,6,0.18)]"
+      >
         <button
           type="button"
-          onClick={onOpenMissions}
+          onClick={() => runWithTapGuard('bottom_missions', onOpenMissions, 260)}
           className="relative flex min-h-[34px] min-w-[34px] shrink-0 cursor-pointer items-center justify-center rounded-md text-[#6d28d9] transition-all hover:bg-[#f3e8ff] active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0d9488] sm:min-h-[28px] sm:min-w-[28px]"
           title={t.missions}
           aria-label={t.missions}
@@ -232,7 +247,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
 
         <button
           type="button"
-          onClick={onOpenStats}
+          onClick={() => runWithTapGuard('bottom_stats', onOpenStats, 260)}
           className="flex min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center rounded text-[#0d9488] transition-all hover:bg-[#ccfbf1]/70 active:scale-95 sm:min-h-[26px] sm:min-w-[26px]"
           title={t.stats}
           aria-label={t.stats}
@@ -242,7 +257,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
 
         <button
           type="button"
-          onClick={onOpenShop}
+          onClick={() => runWithTapGuard('bottom_shop', onOpenShop, 260)}
           className="flex min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center rounded text-[#d97706] transition-all hover:bg-[#fef3c7] active:scale-95 sm:min-h-[26px] sm:min-w-[26px]"
           title={t.shop}
           aria-label={t.shop}
@@ -253,7 +268,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
         {onOpenStorage && (
           <button
             type="button"
-            onClick={onOpenStorage}
+            onClick={() => runWithTapGuard('bottom_storage', onOpenStorage, 260)}
             className={`relative flex min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded px-1.5 text-[9.5px] font-bold transition-all active:scale-95 whitespace-nowrap sm:min-h-[26px] sm:min-w-0 sm:px-1.5 sm:text-[9px] ${
               storedCount > 0
                 ? 'bg-[#ecfdf5] text-[#047857] hover:bg-[#d1fae5]'
@@ -280,7 +295,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
 
         <button
           type="button"
-          onClick={onOpenDesign}
+          onClick={() => runWithTapGuard('bottom_design', onOpenDesign, 260)}
           className="flex min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center rounded text-[#0f766e] transition-all hover:bg-[#ccfbf1]/80 active:scale-95 sm:min-h-[26px] sm:min-w-[26px]"
           title={t.design}
           aria-label={t.design}
@@ -290,7 +305,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
 
         <button
           type="button"
-          onClick={onOpenStudio}
+          onClick={() => runWithTapGuard('bottom_studio', onOpenStudio, 260)}
           className="relative flex min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center rounded text-[#b45309] transition-all hover:bg-[#fef3c7] active:scale-95 sm:min-h-[26px] sm:min-w-[26px]"
           title={lang === 'en' ? 'Studio v1.1 (Skins, Weather, Secrets, Prestige, Ranking)' : 'Estudio v1.1 (Skins, Clima, Recetas Secretas, Prestigio, Ranking)'}
           aria-label={lang === 'en' ? 'Studio v1.1' : 'Estudio v1.1'}
@@ -303,7 +318,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
 
         <button
           type="button"
-          onClick={onOpenRewards}
+          onClick={() => runWithTapGuard('bottom_rewards', onOpenRewards, 260)}
           className="flex min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center rounded text-[#e11d48] transition-all hover:bg-[#ffe4e6] active:scale-95 sm:min-h-[26px] sm:min-w-[26px]"
           title={t.rewards}
           aria-label={t.rewards}
@@ -313,7 +328,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
 
         <button
           type="button"
-          onClick={onToggleEditMode}
+          onClick={() => runWithTapGuard('bottom_edit_mode', onToggleEditMode, 260)}
           className={`flex min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded px-1.5 text-[9.5px] font-bold transition-all active:scale-95 whitespace-nowrap sm:min-h-[26px] sm:min-w-0 sm:px-1.5 sm:text-[9px] ${
             editMode
               ? 'bg-gradient-to-b from-[#1fc4b0] to-[#0d9488] text-white shadow-2xs'
@@ -334,7 +349,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
           return (
             <button
               type="button"
-              onClick={onToggleFirstPerson}
+              onClick={() => runWithTapGuard('bottom_fp', onToggleFirstPerson, 260)}
               disabled={!canToggleFp}
               className={`flex min-h-[34px] shrink-0 items-center justify-center gap-1 rounded-md px-2 text-[10px] font-extrabold transition-all focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[28px] sm:px-2 sm:text-[9.5px] ${
                 firstPersonMode
@@ -384,7 +399,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
 
         <button
           type="button"
-          onClick={onToggleOpen}
+          onClick={() => runWithTapGuard('bottom_toggle_open', onToggleOpen, 300)}
           className={`flex min-h-[34px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md px-2 text-white shadow-2xs transition-all active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[28px] sm:px-2 ${
             snapshot.isOpen
               ? 'bg-gradient-to-b from-[#16be7e] to-[#047857] hover:from-[#1ed08c] hover:to-[#058c65]'
@@ -464,7 +479,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
 
         <button
           type="button"
-          onClick={onOpenPauseModal}
+          onClick={() => runWithTapGuard('bottom_pause_modal', onOpenPauseModal, 280)}
           className="flex min-h-[34px] min-w-[34px] shrink-0 cursor-pointer items-center justify-center rounded-md text-[#5c2c10] transition-all hover:bg-[#ffefd4] hover:text-[#2e160b] active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0d9488] sm:min-h-[28px] sm:min-w-[28px]"
           title={t.settings}
           aria-label={t.settings}

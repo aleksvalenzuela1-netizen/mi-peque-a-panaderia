@@ -81,6 +81,10 @@ export const FirstPersonOverlay: React.FC<FirstPersonOverlayProps> = ({
     },
   });
 
+  const stopBleed = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+  };
+
   if (minimized) {
     return (
       <div
@@ -90,6 +94,9 @@ export const FirstPersonOverlay: React.FC<FirstPersonOverlayProps> = ({
           right: 'max(0.5rem, var(--sar))',
           maxWidth: 'calc(100vw - 1rem - var(--sal) - var(--sar))',
         }}
+        onPointerDown={stopBleed}
+        onTouchStart={stopBleed}
+        onWheel={stopBleed}
       >
         <button
           type="button"
@@ -134,6 +141,9 @@ export const FirstPersonOverlay: React.FC<FirstPersonOverlayProps> = ({
         maxWidth: 'calc(100vw - 1rem - var(--sal) - var(--sar))',
         maxHeight: 'calc(100dvh - 6.75rem - var(--sat) - var(--sab))',
       }}
+      onPointerDown={stopBleed}
+      onTouchStart={stopBleed}
+      onWheel={stopBleed}
     >
       {/* Cabecera compacta */}
       <div className="flex items-center justify-between gap-1 border-b border-[#f4ba54]/30 pb-1.5">

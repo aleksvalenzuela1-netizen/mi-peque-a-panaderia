@@ -81,18 +81,27 @@ export const ShiftMiniGoalsBar: React.FC<ShiftMiniGoalsBarProps> = ({
       ? {
           bottom: 'calc(68px + var(--sab))',
           left: 'max(0.5rem, var(--sal))',
+          maxWidth: 'calc(100vw - 1rem - var(--sal) - var(--sar))',
           transform: `scale(${hudScale})`,
           transformOrigin: 'bottom left',
         }
       : {
           bottom: 'calc(68px + var(--sab))',
           left: 'max(0.5rem, var(--sal))',
+          maxWidth: 'calc(100vw - 1rem - var(--sal) - var(--sar))',
         };
+
+  const stopBleed = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+  };
 
   return (
     <div
       className="pointer-events-auto fixed z-10 w-[186px] rounded-xl border border-[#d6913a]/65 bg-[#2d1409]/92 text-[#fff9ef] shadow-lg sm:w-[214px]"
       style={containerStyle}
+      onPointerDown={stopBleed}
+      onTouchStart={stopBleed}
+      onWheel={stopBleed}
     >
       {/* Cabecera compacta colapsable (opcional) */}
       <button

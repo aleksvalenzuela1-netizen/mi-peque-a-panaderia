@@ -74,10 +74,12 @@ import {
 import {
   createFloatingBadgeTexture,
   createFloorStyleTexture,
+  paintChalkboardCanvas,
   prewarmSharedWorldTextures,
 } from './proceduralTextures';
 import { soundEngine } from '../audio/soundEngine';
 import { FirstPersonPerspective } from '../components/FirstPersonOverlay';
+import { runWithTapGuard } from '../utils/tapGuard';
 
 export interface BakeryCameraHandle {
   rotateBy: (radians: number) => void;
@@ -139,6 +141,7 @@ interface BakeryViewportProps {
   onSelectMovableObject: (id: MovableObjectId) => void;
   onPlacementCellPick: (gx: number, gz: number) => void;
   onPlacementDragCommit: (id: MovableObjectId, gx: number, gz: number, rotSteps: number) => void;
+  onOpenDailySpecialBoard?: () => void;
   onMoneyEvent?: (evt: ViewportMoneyEvent) => void;
   onReady?: () => void;
   cameraRef: React.RefObject<BakeryCameraHandle | null>;
@@ -535,6 +538,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   onSelectMovableObject,
   onPlacementCellPick,
   onPlacementDragCommit,
+  onOpenDailySpecialBoard,
   onMoneyEvent,
   onReady,
   cameraRef,
@@ -568,6 +572,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   const onSelectMovableObjectRef = useRef(onSelectMovableObject);
   const onPlacementCellPickRef = useRef(onPlacementCellPick);
   const onPlacementDragCommitRef = useRef(onPlacementDragCommit);
+  const onOpenDailySpecialBoardRef = useRef(onOpenDailySpecialBoard);
   const onMoneyEventRef = useRef(onMoneyEvent);
   const onReadyRef = useRef(onReady);
   const applyGraphicsSettingsRef = useRef<((settings: GraphicsSettings) => void) | null>(null);
@@ -607,6 +612,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   onSelectMovableObjectRef.current = onSelectMovableObject;
   onPlacementCellPickRef.current = onPlacementCellPick;
   onPlacementDragCommitRef.current = onPlacementDragCommit;
+  onOpenDailySpecialBoardRef.current = onOpenDailySpecialBoard;
   onMoneyEventRef.current = onMoneyEvent;
   onReadyRef.current = onReady;
 
@@ -2272,6 +2278,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       world.movableClickTargets.filter((obj) => obj.visible);
 
     const onCanvasWheel = () => {
+      if (hasModalOpenRef.current) return;
       lastCameraGestureTs = performance.now();
       camTransitionRef.current.active = false;
       camTransitionRef.current.resetToDefault = false;
@@ -2280,9 +2287,18 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       placementCamTransitionActive = false;
     };
 
+    const onTouchShield = (e: TouchEvent) => {
+      if (hasModalOpenRef.current || e.target !== renderer.domElement) {
+        if (hasModalOpenRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }
+    };
+
     const onPointerDown = (e: PointerEvent) => {
-      // Ignorar punteros si hay un modal abierto (evita toques residuales o arrastres bloqueados)
-      if (hasModalOpenRef.current) return;
+      // Ignorar punteros si hay un modal abierto o no tocaron directamente el canvas 3D
+      if (hasModalOpenRef.current || e.target !== renderer.domElement) return;
       activePointers.set(e.pointerId, {
         startX: e.clientX,
         startY: e.clientY,
@@ -2538,14 +2554,25 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         raycaster.setFromCamera(pointerNdc, fpCamera);
         if (perfectBakeGroup.visible && simRef.current.perfectBakeOpportunity) {
           if (raycaster.intersectObject(perfectBakeGroup, true).length > 0) {
-            onClaimPerfectBakeRef.current?.();
+            runWithTapGuard('3d_claim_perfect_bake', () => onClaimPerfectBakeRef.current?.(), 280);
             return;
           }
         }
         if (world.thiefGroup.visible) {
           const thiefHits = raycaster.intersectObject(world.thiefGroup, true);
           if (thiefHits.length > 0) {
-            onCatchThiefRef.current?.();
+            runWithTapGuard('3d_catch_thief', () => onCatchThiefRef.current?.(), 280);
+            return;
+          }
+        }
+        if (world.exteriorSpecialBoard.visible) {
+          const boardHits = raycaster.intersectObject(world.exteriorSpecialBoard, true);
+          if (boardHits.length > 0) {
+            runWithTapGuard(
+              '3d_open_daily_special',
+              () => onOpenDailySpecialBoardRef.current?.(),
+              320,
+            );
             return;
           }
         }
@@ -2557,7 +2584,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           if (cashHits.length > 0) {
             const pId = findUserDataUp<string>(cashHits[0].object, 'cashPileId');
             if (pId) {
-              onCollectCashPileRef.current?.(pId);
+              runWithTapGuard(`3d_cash_${pId}`, () => onCollectCashPileRef.current?.(pId), 260);
               return;
             }
           }
@@ -2850,15 +2877,16 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           const hitCue = cueHits[0].object;
           const action = hitCue.userData?.cueAction as string | undefined;
           if (action === 'catch_thief') {
-            onCatchThiefRef.current?.();
+            runWithTapGuard('3d_catch_thief', () => onCatchThiefRef.current?.(), 280);
             return;
           }
           if (action === 'serve_table' && typeof hitCue.userData?.serveCustomerId === 'string') {
-            onServeTableCustomerRef.current?.(hitCue.userData.serveCustomerId);
+            const sid = hitCue.userData.serveCustomerId as string;
+            runWithTapGuard(`3d_serve_table_${sid}`, () => onServeTableCustomerRef.current?.(sid), 280);
             return;
           }
           if (action === 'low_display') {
-            onSelectStationRef.current('display');
+            runWithTapGuard('3d_open_display', () => onSelectStationRef.current('display'), 280);
             return;
           }
           if (action === 'oven_pull') {
@@ -2866,11 +2894,11 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
               typeof hitCue.userData?.ovenIndex === 'number'
                 ? hitCue.userData.ovenIndex
                 : undefined;
-            onPullOvenBatchRef.current?.(oi);
+            runWithTapGuard(`3d_oven_pull_${oi ?? 'any'}`, () => onPullOvenBatchRef.current?.(oi), 260);
             return;
           }
           if (action === 'oven_ready') {
-            onSelectStationRef.current('oven');
+            runWithTapGuard('3d_open_oven', () => onSelectStationRef.current('oven'), 280);
             return;
           }
         }
@@ -2886,7 +2914,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         if (cashHits.length > 0) {
           const matchedPileId = findUserDataUp<string>(cashHits[0].object, 'cashPileId');
           if (matchedPileId) {
-            onCollectCashPileRef.current?.(matchedPileId);
+            runWithTapGuard(`3d_cash_${matchedPileId}`, () => onCollectCashPileRef.current?.(matchedPileId), 260);
             return;
           }
         }
@@ -3025,16 +3053,25 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         }
       }
 
-      // 3) Comprobar estaciones (horno, vitrina, caja, harina, mesas) para abrir su pestaña
+      // 3) Comprobar estaciones (horno, vitrina, caja, harina, mesas) y Pizarra de Especial del Día
       const hits = raycaster.intersectObjects(world.clickTargets, true);
       if (hits.length > 0) {
+        const boardTag = findUserDataUp<string>(hits[0].object, 'stationBoard');
+        if (boardTag === 'daily_special') {
+          runWithTapGuard(
+            '3d_open_daily_special',
+            () => onOpenDailySpecialBoardRef.current?.(),
+            320,
+          );
+          return;
+        }
         const station = findUserDataUp<StationId>(hits[0].object, 'station');
         if (station) {
           if (
             station === 'oven' &&
             simRef.current.activeBatches.some((b) => b.elapsed >= b.duration)
           ) {
-            onPullOvenBatchRef.current?.();
+            runWithTapGuard('3d_oven_pull_station', () => onPullOvenBatchRef.current?.(), 260);
             return;
           }
           if (
@@ -3042,10 +3079,10 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
             waitingPaying.length > 0 &&
             !simRef.current.staff.cashierActive
           ) {
-            onServeCounterCustomerRef.current?.();
+            runWithTapGuard('3d_serve_counter_station', () => onServeCounterCustomerRef.current?.(), 260);
             return;
           }
-          onSelectStationRef.current(station);
+          runWithTapGuard(`3d_station_${station}`, () => onSelectStationRef.current(station), 280);
         }
       }
     };
@@ -3091,6 +3128,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointercancel', onPointerCancel);
     renderer.domElement.addEventListener('lostpointercapture', onPointerCancel);
+    renderer.domElement.addEventListener('touchstart', onTouchShield, { passive: false });
+    renderer.domElement.addEventListener('touchmove', onTouchShield, { passive: false });
     renderer.domElement.addEventListener('wheel', onCanvasWheel, { passive: true });
 
     // Resize & orientation listener (gestionado por platformBridge con reajuste tras girar pantalla móvil)
@@ -3123,6 +3162,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     let curExtraHalfW = -1;
     let curExtraBackZ = -1;
     let lastRenderedSignKey = '';
+    let lastRenderedSpecialBoardKey = '';
     let lastAppliedWallColor = '';
     let lastAppliedFloorStyle = '';
     let lastAppliedAwningKey = '';
@@ -3284,8 +3324,13 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       const curModalOpen = hasModalOpenRef.current;
       if (curModalOpen && !wasModalOpen) {
         // Al abrir cualquier modal (tienda, edición, resumen del día, novedades), cancelar arrastres,
-        // transiciones pendientes de cámara e inputs táctiles/FP para cero desincronización
+        // purgar inercia de OrbitControls, transiciones pendientes de cámara e inputs táctiles/FP
         cancelActiveDrag();
+        const prevDamp = controls.enableDamping;
+        controls.enableDamping = false;
+        controls.enabled = false;
+        controls.update();
+        controls.enableDamping = prevDamp;
         camTransitionRef.current.active = false;
         camTransitionRef.current.resetToDefault = false;
         camTransitionRef.current.desiredAzimuthDelta = 0;
@@ -5194,11 +5239,44 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         s.visible = idx < visibleSacks;
       });
 
-      // D) Cartel luminoso Abierto / Cerrado, marquesina y letrero personalizado del local
+      // D) Cartel luminoso Abierto / Cerrado, marquesina, pizarra exterior Especial del Día y letrero personalizado
       const desiredSignKey = `${sim.bakeryName}::${langRef.current}`;
       if (desiredSignKey !== lastRenderedSignKey) {
         lastRenderedSignKey = desiredSignKey;
         world.updateBakerySignName(sim.bakeryName, langRef.current);
+      }
+      const boardState = sim.getDailySpecialBoardState();
+      const boardKey = `${boardState.productIds.join(',')}:${boardState.promoMode}:${langRef.current}:${boardState.productIds
+        .map((pid) => sim.products[pid]?.stock ?? 0)
+        .join(',')}`;
+      if (boardKey !== lastRenderedSpecialBoardKey) {
+        lastRenderedSpecialBoardKey = boardKey;
+        const isEn = langRef.current === 'en';
+        const boardTitle = isEn ? 'DAILY SPECIAL' : 'ESPECIAL DEL DÍA';
+        const prodLines = boardState.productIds.map((pid) => {
+          const pName = getProductText(pid, langRef.current).shortName;
+          const stCount = sim.products[pid]?.stock ?? 0;
+          return `${pName} (${stCount})`;
+        });
+        const promoLine =
+          boardState.promoMode === 'combo_bonus'
+            ? isEn
+              ? 'Combo 2nd Item · +Tip'
+              : 'Combo 2ª Pieza · +Propina'
+            : isEn
+              ? '-15% Quick Deal!'
+              : '¡Oferta -15% Hoy!';
+        const finalLines = [...prodLines.slice(0, 2), promoLine];
+        const boardTex = world.exteriorSpecialBoardMat.map;
+        if (boardTex && boardTex.image instanceof HTMLCanvasElement) {
+          paintChalkboardCanvas(boardTex.image, boardTitle, finalLines);
+          boardTex.needsUpdate = true;
+        }
+        const easelTex = world.easelBoardMat.map;
+        if (easelTex && easelTex.image instanceof HTMLCanvasElement) {
+          paintChalkboardCanvas(easelTex.image, boardTitle, finalLines);
+          easelTex.needsUpdate = true;
+        }
       }
       const openHex = sim.isOpen ? 0x16b97c : 0xe54842;
       world.openSignMat.color.setHex(openHex);
@@ -6663,6 +6741,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
       renderer.domElement.removeEventListener('lostpointercapture', onPointerCancel);
+      renderer.domElement.removeEventListener('touchstart', onTouchShield);
+      renderer.domElement.removeEventListener('touchmove', onTouchShield);
       renderer.domElement.removeEventListener('wheel', onCanvasWheel);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);

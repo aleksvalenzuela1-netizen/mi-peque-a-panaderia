@@ -182,6 +182,9 @@ export interface BakerySceneRefs {
   decorGoldenMonument: THREE.Group;
   ornamentBunting: THREE.Group;
   ornamentChalkEasel: THREE.Group;
+  easelBoardMat: THREE.MeshStandardMaterial;
+  exteriorSpecialBoard: THREE.Group;
+  exteriorSpecialBoardMat: THREE.MeshStandardMaterial;
   ornamentDeluxePlanters: THREE.Group;
   ornamentWallLanterns: THREE.Group;
   machineDoughMixer: THREE.Group;
@@ -1339,6 +1342,55 @@ export function buildBakeryWorld(
     openSignFrame,
     openSignMesh,
   );
+
+  // Pizarra exterior editable "Especial del Día" en la acera frente al local (siempre visible y clickeable)
+  const exteriorSpecialBoard = new THREE.Group();
+  exteriorSpecialBoard.position.set(-2.35, 0, 5.18);
+  exteriorSpecialBoard.rotation.y = 0.18;
+  const specialWoodMat = new THREE.MeshStandardMaterial({ color: 0x5d341a, roughness: 0.62 });
+  const exteriorSpecialBoardMat = new THREE.MeshStandardMaterial({
+    map: createChalkboardTexture(
+      'ESPECIAL DEL DÍA',
+      ['Baguette Artesanal', 'Oferta -15% · Atrae'],
+      maxAnisotropy,
+    ),
+    emissive: 0xffffff,
+    emissiveIntensity: 0.14,
+    roughness: 0.84,
+  });
+  exteriorSpecialBoardMat.emissiveMap = exteriorSpecialBoardMat.map;
+  const spFrontFrame = new THREE.Mesh(new THREE.BoxGeometry(0.84, 1.12, 0.055), specialWoodMat);
+  spFrontFrame.position.set(0, 0.57, 0.17);
+  spFrontFrame.rotation.x = -0.18;
+  spFrontFrame.castShadow = true;
+  const spBrassBorder = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.98, 0.04), brassMat);
+  spBrassBorder.position.set(0, 0.58, 0.185);
+  spBrassBorder.rotation.x = -0.18;
+  const spSlate = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.88), exteriorSpecialBoardMat);
+  spSlate.position.set(0, 0.58, 0.212);
+  spSlate.rotation.x = -0.18;
+  const spBackFrame = new THREE.Mesh(new THREE.BoxGeometry(0.84, 1.12, 0.055), specialWoodMat);
+  spBackFrame.position.set(0, 0.57, -0.17);
+  spBackFrame.rotation.x = 0.18;
+  spBackFrame.castShadow = true;
+  const spCrossTie = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.045, 0.36), specialWoodMat);
+  spCrossTie.position.set(0, 0.24, 0);
+  const spLampBar = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.07), warmLedMat);
+  spLampBar.position.set(0, 1.07, 0.12);
+  exteriorSpecialBoard.add(
+    spFrontFrame,
+    spBrassBorder,
+    spSlate,
+    spBackFrame,
+    spCrossTie,
+    spLampBar,
+  );
+  exteriorSpecialBoard.userData.stationBoard = 'daily_special';
+  exteriorSpecialBoard.traverse((child) => {
+    child.userData.stationBoard = 'daily_special';
+  });
+  scene.add(exteriorSpecialBoard);
+  clickTargets.push(exteriorSpecialBoard);
 
   // Lámparas colgantes de cobre/latón sobre las vitrinas
   const pendantPositions: Array<[number, number]> = [
@@ -5863,6 +5915,9 @@ export function buildBakeryWorld(
     floorZones,
     floorZoneClickTargets,
     updateFloorZoneBadge,
+    easelBoardMat,
+    exteriorSpecialBoard,
+    exteriorSpecialBoardMat,
     clickTargets,
     contactShadowTex,
     plasterMat,

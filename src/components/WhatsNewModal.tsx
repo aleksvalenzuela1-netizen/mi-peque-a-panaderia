@@ -107,12 +107,26 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
       ? Math.max(0.84, Math.min(1.12, hudScale))
       : 1;
 
+  const stopBleed = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#1e0d05]/55 p-2.5 backdrop-blur-[2px] sm:p-4"
+      style={{
+        paddingTop: 'max(0.75rem, var(--sat))',
+        paddingBottom: 'max(0.75rem, var(--sab))',
+        paddingLeft: 'max(0.75rem, var(--sal))',
+        paddingRight: 'max(0.75rem, var(--sar))',
+        touchAction: 'none',
+      }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="whats-new-title"
+      onPointerDown={stopBleed}
+      onTouchStart={stopBleed}
+      onWheel={stopBleed}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -124,13 +138,17 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
         style={
           safeScale !== 1
             ? {
+                touchAction: 'pan-y',
                 transform: `scale(${safeScale})`,
                 transformOrigin: 'center center',
                 maxHeight: `${(86 / safeScale).toFixed(2)}dvh`,
                 maxWidth: `min(440px, ${(94 / safeScale).toFixed(2)}vw)`,
               }
-            : undefined
+            : { touchAction: 'pan-y' }
         }
+        onPointerDown={stopBleed}
+        onTouchStart={stopBleed}
+        onWheel={stopBleed}
       >
         {/* Cabecera cálida con fecha de actualización y botón de cierre */}
         <div className="flex shrink-0 items-start justify-between gap-2 border-b border-[#e5c290] bg-gradient-to-r from-[#4b210e] via-[#612c13] to-[#4b210e] px-3.5 py-2.5 text-[#fff9ef]">

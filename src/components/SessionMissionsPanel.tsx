@@ -21,6 +21,7 @@ import {
 import { useLanguage } from '../i18n/LanguageContext';
 import { getAchievementText } from '../i18n/translations';
 import { AchievementItem, SessionMissionItem } from '../types/bakery';
+import { runWithTapGuard } from '../utils/tapGuard';
 
 interface SessionMissionsPanelProps {
   missions: SessionMissionItem[];
@@ -82,10 +83,21 @@ export const SessionMissionsPanel: React.FC<SessionMissionsPanelProps> = ({
     return coins;
   };
 
+  const stopBleed = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+  };
+
   return (
     <aside
       aria-label={t.title}
-      className="pointer-events-none fixed top-[60px] right-1 z-[5] flex flex-col items-end sm:top-[62px] sm:right-1.5"
+      style={{
+        top: 'calc(60px + var(--sat))',
+        right: 'max(4px, var(--sar))',
+      }}
+      onPointerDown={stopBleed}
+      onTouchStart={stopBleed}
+      onWheel={stopBleed}
+      className="pointer-events-none fixed z-[5] flex flex-col items-end"
     >
       {/* Cabecera compacta y discreta */}
       <button
@@ -205,7 +217,9 @@ export const SessionMissionsPanel: React.FC<SessionMissionsPanelProps> = ({
                       <div className="mt-1 flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => onClaim(m.id, false)}
+                          onClick={() =>
+                            runWithTapGuard(`claim_mission_${m.id}`, () => onClaim(m.id, false), 450)
+                          }
                           className="flex min-h-[24px] flex-1 cursor-pointer items-center justify-center gap-1 rounded-md bg-gradient-to-b from-[#16be7e] to-[#047857] px-1.5 py-0.5 text-[9.5px] font-extrabold text-white shadow-2xs transition-colors hover:from-[#1ad18c] hover:to-[#058c65] whitespace-nowrap"
                         >
                           <Check className="h-2.5 w-2.5 shrink-0" />
@@ -217,7 +231,9 @@ export const SessionMissionsPanel: React.FC<SessionMissionsPanelProps> = ({
                         <button
                           type="button"
                           disabled={adBusy}
-                          onClick={() => onClaim(m.id, true)}
+                          onClick={() =>
+                            runWithTapGuard(`claim_mission_ad_${m.id}`, () => onClaim(m.id, true), 550)
+                          }
                           title={t.doubleAdTitle}
                           aria-label={t.doubleAdTitle}
                           className="flex min-h-[24px] shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded-md border border-[#d97706]/60 bg-gradient-to-b from-[#ffe26a] to-[#f59e0b] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#451d08] shadow-2xs transition-colors hover:from-[#ffea8a] hover:to-[#fbbf24] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
@@ -283,7 +299,13 @@ export const SessionMissionsPanel: React.FC<SessionMissionsPanelProps> = ({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => onClaimAchievement(ach.id)}
+                        onClick={() =>
+                          runWithTapGuard(
+                            `claim_ach_${ach.id}`,
+                            () => onClaimAchievement(ach.id),
+                            450,
+                          )
+                        }
                         className="mt-1 flex min-h-[26px] w-full cursor-pointer items-center justify-center gap-1 rounded-lg bg-gradient-to-b from-[#16be7e] to-[#047857] px-2 py-0.5 text-[10px] font-extrabold text-white shadow-2xs transition-colors hover:from-[#1ad18c] hover:to-[#058c65]"
                       >
                         <Check className="h-3 w-3 shrink-0" />
