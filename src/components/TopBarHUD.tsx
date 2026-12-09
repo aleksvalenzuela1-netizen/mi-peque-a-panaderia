@@ -33,6 +33,7 @@ import {
   Sunset,
   Swords,
   Target,
+  UserPlus,
   Wrench,
   Zap,
 } from 'lucide-react';
@@ -87,6 +88,7 @@ interface TopBarHUDProps {
   onOpenRelocateCity?: () => void;
   onOpenDailyStreak: () => void;
   onOpenRenameBakery: () => void;
+  onOpenBakeryFriends?: () => void;
   onOpenWorldMap: () => void;
   onTravelToCity?: (countryCode: string) => void;
   onOpenGuide: () => void;
@@ -108,6 +110,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   onOpenRelocateCity,
   onOpenDailyStreak,
   onOpenRenameBakery,
+  onOpenBakeryFriends,
   onOpenWorldMap,
   onTravelToCity,
   onOpenGuide,
@@ -805,18 +808,40 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           </span>
         )}
 
-        {/* Nombre de panadería */}
+        {/* Nombre de panadería + Identificador #1234 */}
         <button
           type="button"
           onClick={onOpenRenameBakery}
-          className="hidden min-h-[24px] max-w-[110px] shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 font-bold text-[#7c3512] transition-colors hover:bg-[#ffefd4] hover:text-[#4a2010] sm:flex"
+          className="hidden min-h-[24px] max-w-[145px] shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 font-bold text-[#7c3512] transition-colors hover:bg-[#ffefd4] hover:text-[#4a2010] sm:flex"
           title={t.renameBakeryTitle}
           aria-label={text.bakeryNaming.editBadgeAria}
         >
           <StorefrontAwningIcon className="h-3 w-3 shrink-0 text-[#b45309]" />
           <span className="truncate">{snapshot.bakeryName.trim() || text.title.gameName}</span>
+          {snapshot.bakeryTagCode && (
+            <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1 text-[9px] font-black text-[#b45309]">
+              #{snapshot.bakeryTagCode}
+            </span>
+          )}
           <Pencil strokeWidth={2} className="h-2.5 w-2.5 shrink-0 text-[#b45309]/80" />
         </button>
+
+        {/* Agregar / Buscar Panadería (Directorio & Amigos en Firestore) */}
+        {onOpenBakeryFriends && (
+          <button
+            type="button"
+            onClick={() => runWithTapGuard('top_open_friends', onOpenBakeryFriends, 260)}
+            className="flex min-h-[28px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#d99d4e]/60 bg-[#fff5e2] px-2 font-extrabold text-[#5c2c10] transition-colors hover:bg-[#ffe8bf] hover:text-[#36180a] focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[24px] sm:px-1.5"
+            title={
+              lang === 'en'
+                ? 'Add / Search Bakery (Name#1234)'
+                : 'Agregar / Buscar Panadería (Nombre#1234)'
+            }
+          >
+            <UserPlus strokeWidth={2.2} className="h-3 w-3 shrink-0 text-[#b45309]" />
+            <span>{lang === 'en' ? 'Bakeries' : 'Buscar #Tag'}</span>
+          </button>
+        )}
 
         {/* Regalo Diario */}
         <button

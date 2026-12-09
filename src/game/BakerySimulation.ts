@@ -138,8 +138,10 @@ import {
   isProductInSeason,
   PricingTier,
   ProductId,
+  ProductMarginWasteSnapshot,
   PRODUCTS_CATALOG,
   ProductState,
+  ProductWasteStat,
   PROMOTER_SKINS_CATALOG,
   PromoterSkinId,
   ReputationMetrics,
@@ -243,6 +245,7 @@ const STAFF_TRAITS: Array<{ name: string; bonusPercent: number }> = [
 export class BakerySimulation {
   // --- Metadatos y progresión ---
   bakeryName = 'Miga Mia';
+  bakeryTagCode = '';
   currentCountryCode: string = STARTING_COUNTRY_CODE;
   /** Incrementa en cada cambio de ciudad/mapa o carga de partida para limpiar y reencuadrar la escena 3D */
   cityTransitionNonce = 0;
@@ -460,6 +463,9 @@ export class BakerySimulation {
   private flashOrderCooldown = 14;
   private flashOrderSeq = 0;
   private productStockAgeSec: Partial<Record<ProductId, number>> = {};
+  private activeClearanceProductIds: Set<ProductId> = new Set();
+  private productWasteStats: Partial<Record<ProductId, ProductWasteStat>> = {};
+  private dayClearanceRescuedUnits = 0;
   private dayWasteUnits = 0;
   private dayWasteCost = 0;
   private wasteNoticeCooldown = 0;
@@ -4150,9 +4156,11 @@ export class BakerySimulation {
         st.goldenStock = Math.min(st.stock, st.goldenStock ?? 0);
         const unitCost =
           Math.round((PRODUCTS_CATALOG[st.id]?.fairPrice ?? 3) * 0.42 * 100) / 100;
+        const overWasteCost = Math.round(overnightLost * unitCost * 100) / 100;
         this.dayWasteUnits += overnightLost;
         overnightTotalLost += overnightLost;
-        this.dayWasteCost = Math.round((this.dayWasteCost + overnightLost * unitCost) * 100) / 100;
+        this.dayWasteCost = Math.round((this.dayWasteCost + overWasteCost) * 100) / 100;
+        this.recordProductWaste(st.id, overnightLost, overWasteCost);
       }
       this.productStockAgeSec[st.id] = 0;
     }
@@ -4447,6 +4455,8 @@ export class BakerySimulation {
     this.flashOrderCooldown = 14;
     this.dayWasteUnits = 0;
     this.dayWasteCost = 0;
+    this.dayClearanceRescuedUnits = 0;
+    this.activeClearanceProductIds.clear();
     this.wasteNoticeCooldown = 0;
     this.productStockAgeSec = {};
     if (this.activeVipCritic && this.activeVipCritic.remainingSeconds <= 15) {
@@ -5932,6 +5942,9 @@ export class BakerySimulation {
     this.daySecurityBonus = 0;
     this.dayWasteUnits = 0;
     this.dayWasteCost = 0;
+    this.dayClearanceRescuedUnits = 0;
+    this.activeClearanceProductIds.clear();
+    this.productWasteStats = {};
     this.wasteNoticeCooldown = 0;
     this.productStockAgeSec = {};
     this.nightHadTheftLoss = false;
@@ -6069,6 +6082,9 @@ export class BakerySimulation {
       legacySaved?.regularNeighbors,
       city,
     );
+    this.activeClearanceProductIds.clear();
+    this.productWasteStats = {};
+    this.dayClearanceRescuedUnits = 0;
 
     this.ensureStarterArtisanEquipment();
     this.syncStaffVisuals();
@@ -6257,6 +6273,8 @@ export class BakerySimulation {
         productIds: [...this.dailySpecialBoard.productIds],
       },
       regularNeighbors: JSON.parse(JSON.stringify(this.getCityRegularNeighbors(city))),
+      activeClearanceProductIds: Array.from(this.activeClearanceProductIds),
+      productWasteStats: JSON.parse(JSON.stringify(this.productWasteStats)),
     };
   }
 
@@ -6499,6 +6517,13 @@ export class BakerySimulation {
       };
     }
     this.cityRegularNeighbors[city] = normalizeRegularNeighborsList(saved.regularNeighbors, city);
+    this.activeClearanceProductIds = new Set(
+      Array.isArray(saved.activeClearanceProductIds)
+        ? saved.activeClearanceProductIds.filter((pid) => Boolean(this.products[pid]))
+        : [],
+    );
+    this.productWasteStats = this.normalizeProductWasteStats(saved.productWasteStats);
+    this.dayClearanceRescuedUnits = 0;
 
     this.ensureStarterArtisanEquipment();
     this.syncStaffVisuals();
@@ -7124,10 +7149,30 @@ export class BakerySimulation {
     // Pizarra de Especial del Día (descuento rápido para liquidar inventario o combo promocional)
     const activeBoard = this.getDailySpecialBoardState();
     const isBoardSpecialProduct = activeBoard.productIds.includes(c.desiredProduct);
+    const isClearanceActive = this.activeClearanceProductIds.has(c.desiredProduct);
     let specialBoardTipPct = 0;
+    if (isClearanceActive) {
+      // Remate de último tramo (-30%) para rescatar pan antes de merma: menor margen pero salva el costo
+      const unitFlourCost =
+        ((PRODUCTS_CATALOG[c.desiredProduct]?.flourCost ?? 1) * (FLOUR_PACK_COST / FLOUR_PACK_KG)) /
+        Math.max(1, PRODUCTS_CATALOG[c.desiredProduct]?.batchSize ?? 4);
+      salePrice = Math.max(
+        Math.round((unitFlourCost + 0.35) * 100) / 100,
+        Math.round(salePrice * 0.7 * 100) / 100,
+      );
+      this.dayClearanceRescuedUnits += primaryUnits;
+      this.recordProductRescued(c.desiredProduct, primaryUnits);
+      const curAge = this.productStockAgeSec[c.desiredProduct] ?? 0;
+      if (curAge > 0) {
+        this.productStockAgeSec[c.desiredProduct] = Math.round(curAge * 0.8 * 10) / 10;
+      }
+      if (pState.stock <= 1) {
+        this.activeClearanceProductIds.delete(c.desiredProduct);
+      }
+    }
     if (isBoardSpecialProduct) {
       this.dailySpecialBoard.clearedStockCountToday += primaryUnits;
-      if (activeBoard.promoMode === 'discount_15') {
+      if (activeBoard.promoMode === 'discount_15' && !isClearanceActive) {
         salePrice = Math.round(salePrice * 0.85 * 100) / 100;
         specialBoardTipPct = 10;
       } else {
@@ -8281,6 +8326,23 @@ export class BakerySimulation {
       }
     }
 
+    // 3) Remate de último tramo (-30%): atrae compradores para rescatar piezas antes de merma
+    let boughtClearance = false;
+    const stockedClearanceIds = Array.from(this.activeClearanceProductIds).filter(
+      (pid) => this.isProductOrderable(pid) && (this.products[pid]?.stock ?? 0) >= 1,
+    );
+    if (stockedClearanceIds.length > 0 && !regularCustomOrder) {
+      if (Math.random() < (attractedBySpecialBoard ? 0.38 : 0.56)) {
+        stockedClearanceIds.sort(
+          (a, b) => this.getProductFreshnessRiskPct(b) - this.getProductFreshnessRiskPct(a),
+        );
+        desired = stockedClearanceIds[0];
+        boughtClearance = true;
+      }
+    } else if (this.activeClearanceProductIds.has(desired) && (this.products[desired]?.stock ?? 0) >= 1) {
+      boughtClearance = true;
+    }
+
     const finalTier: CustomerTier = pickedRegular ? 'frequent' : resolvedTier;
     const finalBrowseSpot = this.resolveBestBrowseTarget(desired);
 
@@ -8294,7 +8356,8 @@ export class BakerySimulation {
       speed:
         (1.2 + Math.random() * 0.3) *
         Math.min(1.12, Math.max(0.94, cityMarket.streetPace)) *
-        modeSpeedFactor,
+        modeSpeedFactor *
+        (boughtClearance ? 1.14 : 1),
       state: 'entering',
       mood: 'neutral',
       tier: finalTier,
@@ -8311,7 +8374,7 @@ export class BakerySimulation {
         ),
       ),
       actionTimer: 0,
-      actionDuration: visitMode === 'express_takeaway' ? 0.88 : 1.48,
+      actionDuration: (visitMode === 'express_takeaway' ? 0.88 : 1.48) * (boughtClearance ? 0.84 : 1),
       seatIndex: -1,
       coatColor: pickedRegular
         ? pickedRegular.coatColor
@@ -8328,6 +8391,7 @@ export class BakerySimulation {
       regularNeighborId: pickedRegular?.id,
       regularLoyaltyLevel: pickedRegular?.loyaltyLevel,
       regularCustomOrder,
+      boughtClearance,
     });
   }
 
@@ -8536,6 +8600,7 @@ export class BakerySimulation {
         const wasteCostAdded = Math.round(totalWasteUnits * unitCost * 100) / 100;
         this.dayWasteUnits += totalWasteUnits;
         this.dayWasteCost = Math.round((this.dayWasteCost + wasteCostAdded) * 100) / 100;
+        this.recordProductWaste(b.productId, totalWasteUnits, wasteCostAdded);
         if (overbakeLoss > 0) {
           this.accumulateEquipmentWear('ovens', 1.85);
           this.setNoticeSpec('oven_overbaked_waste', {
@@ -8572,6 +8637,7 @@ export class BakerySimulation {
             pState.stock,
             (pState.goldenStock ?? 0) + goldenUnitsAdded,
           );
+          this.recordProductGoldenBaked(b.productId, goldenUnitsAdded);
         } else {
           pState.goldenStock = Math.min(pState.stock, pState.goldenStock ?? 0);
         }
@@ -8915,8 +8981,16 @@ export class BakerySimulation {
     this.speed = spd;
   }
 
-  setBakeryName(name: string): void {
+  setBakeryName(name: string, tagCode?: string): void {
     this.bakeryName = name.trim() || 'Miga Mia';
+    if (typeof tagCode === 'string' && /^\d{4}$/.test(tagCode.trim())) {
+      this.bakeryTagCode = tagCode.trim();
+    }
+  }
+
+  getBakeryFullTag(): string {
+    const cleanName = this.bakeryName.trim() || 'Miga Mia';
+    return /^\d{4}$/.test(this.bakeryTagCode) ? `${cleanName}#${this.bakeryTagCode}` : cleanName;
   }
 
   getMaxOvenSlots(): number {
@@ -9590,8 +9664,10 @@ export class BakerySimulation {
           const unitCost =
             Math.round((PRODUCTS_CATALOG[st.id]?.fairPrice ?? 3) * 0.42 * 100) / 100;
           const prevWaste = this.dayWasteUnits;
+          const vitrineWasteCost = Math.round(lost * unitCost * 100) / 100;
           this.dayWasteUnits += lost;
-          this.dayWasteCost = Math.round((this.dayWasteCost + lost * unitCost) * 100) / 100;
+          this.dayWasteCost = Math.round((this.dayWasteCost + vitrineWasteCost) * 100) / 100;
+          this.recordProductWaste(st.id, lost, vitrineWasteCost);
           if (prevWaste < 3 && this.dayWasteUnits >= 3) {
             this.reputationMetrics.spoilageEventsCount += 1;
             this.bakeryRating = Math.max(1, Math.round((this.bakeryRating - 0.02) * 100) / 100);
@@ -9620,17 +9696,275 @@ export class BakerySimulation {
     }
   }
 
+  private normalizeProductWasteStats(
+    raw?: Partial<Record<ProductId, ProductWasteStat>>,
+  ): Partial<Record<ProductId, ProductWasteStat>> {
+    const out: Partial<Record<ProductId, ProductWasteStat>> = {};
+    if (!raw || typeof raw !== 'object') return out;
+    for (const [pid, stat] of Object.entries(raw)) {
+      if (!stat || typeof stat !== 'object') continue;
+      if (!this.products[pid as ProductId]) continue;
+      out[pid as ProductId] = {
+        wasteUnits: Math.max(0, Math.floor(Number(stat.wasteUnits) || 0)),
+        wasteCost: Math.max(0, Math.round((Number(stat.wasteCost) || 0) * 100) / 100),
+        goldenUnits: Math.max(0, Math.floor(Number(stat.goldenUnits) || 0)),
+        rescuedUnits: Math.max(0, Math.floor(Number(stat.rescuedUnits) || 0)),
+      };
+    }
+    return out;
+  }
+
+  private ensureProductWasteStat(pid: ProductId): ProductWasteStat {
+    if (!this.productWasteStats[pid]) {
+      this.productWasteStats[pid] = {
+        wasteUnits: 0,
+        wasteCost: 0,
+        goldenUnits: 0,
+        rescuedUnits: 0,
+      };
+    }
+    return this.productWasteStats[pid]!;
+  }
+
+  private recordProductWaste(pid: ProductId, units: number, cost: number): void {
+    if (units <= 0) return;
+    const entry = this.ensureProductWasteStat(pid);
+    entry.wasteUnits += Math.max(0, Math.floor(units));
+    entry.wasteCost = Math.round((entry.wasteCost + Math.max(0, cost)) * 100) / 100;
+  }
+
+  private recordProductGoldenBaked(pid: ProductId, units: number): void {
+    if (units <= 0) return;
+    const entry = this.ensureProductWasteStat(pid);
+    entry.goldenUnits += Math.max(0, Math.floor(units));
+  }
+
+  private recordProductRescued(pid: ProductId, units: number): void {
+    if (units <= 0) return;
+    const entry = this.ensureProductWasteStat(pid);
+    entry.rescuedUnits += Math.max(0, Math.floor(units));
+  }
+
+  private isFinalShiftStretch(): boolean {
+    const hr = this.getInGameHour();
+    return hr >= 18.5 && hr < 24;
+  }
+
+  private getProductFreshnessRiskPct(pid: ProductId): number {
+    const st = this.products[pid];
+    if (!st || !st.unlocked || st.stock < 3) return 0;
+    const limit = this.getProductFreshnessLimitSec(pid);
+    const age = this.productStockAgeSec[pid] ?? 0;
+    return Math.min(100, Math.round((age / Math.max(1, limit)) * 100));
+  }
+
+  private isProductClearanceEligible(pid: ProductId): boolean {
+    const st = this.products[pid];
+    if (!st || !st.unlocked || !this.isProductOrderable(pid)) return false;
+    if (this.activeClearanceProductIds.has(pid) && st.stock >= 1) return true;
+    if (this.isFinalShiftStretch() && st.stock >= 2) return true;
+    return st.stock >= 3 && this.getProductFreshnessRiskPct(pid) >= 65;
+  }
+
+  toggleProductClearance(pid: ProductId): { active: boolean; productId: ProductId } {
+    const st = this.products[pid];
+    if (!st || !st.unlocked) {
+      return { active: false, productId: pid };
+    }
+    if (this.activeClearanceProductIds.has(pid)) {
+      this.activeClearanceProductIds.delete(pid);
+      this.setNotice(`Remate desactivado en ${PRODUCTS_CATALOG[pid]?.shortName ?? pid}.`);
+      return { active: false, productId: pid };
+    }
+    if (!this.isProductClearanceEligible(pid)) {
+      this.setNotice(
+        `Remate disponible en recta final (18:30+) o cuando ${PRODUCTS_CATALOG[pid]?.shortName ?? pid} esté por caducar.`,
+      );
+      return { active: false, productId: pid };
+    }
+    this.activeClearanceProductIds.add(pid);
+    this.setNotice(
+      `¡Remate -30% activo en ${PRODUCTS_CATALOG[pid]?.shortName ?? pid}! Atraerá clientes antes de merma.`,
+    );
+    return { active: true, productId: pid };
+  }
+
+  activateUrgentClearance(): number {
+    let activated = 0;
+    for (const st of Object.values(this.products)) {
+      if (!st || !st.unlocked) continue;
+      if (this.activeClearanceProductIds.has(st.id)) continue;
+      if (this.isProductClearanceEligible(st.id)) {
+        this.activeClearanceProductIds.add(st.id);
+        activated++;
+      }
+    }
+    if (activated > 0) {
+      this.setNotice(`¡Remate rápido (-30%) activado en ${activated} producto(s) para evitar merma!`);
+    }
+    return activated;
+  }
+
+  private buildProductEconomicsMap(): {
+    map: Partial<Record<ProductId, ProductMarginWasteSnapshot>>;
+    bestProductId: ProductId | null;
+  } {
+    const map: Partial<Record<ProductId, ProductMarginWasteSnapshot>> = {};
+    let bestProductId: ProductId | null = null;
+    let bestMarginScore = -Infinity;
+
+    const flourCostPerKg = FLOUR_PACK_COST / FLOUR_PACK_KG;
+    const hasBaker = this.hasBakerStaff();
+    const bakerCapLv = Math.max(
+      this.principalBakers.master_baker.carryLevel,
+      this.hiredStaff.find((s) => s.role === 'baker')?.capacityLevel ?? 1,
+    );
+    const trayExtra = hasBaker ? getBakerTrayExtraBreads(bakerCapLv) : 0;
+    const hasColdCase = this.unlockedFloorZones.has('cold_pastry_case');
+    const hasCoffeeBar = this.unlockedFloorZones.has('coffee_bar');
+    const chainBonus = this.getCityChainBonusSummary();
+    const hasCashier = this.hasCashierStaff();
+    const cashierCapLv = hasCashier
+      ? Math.max(
+          this.principalBakers.master_cashier.carryLevel,
+          this.hiredStaff.find((s) => s.role === 'waiter')?.capacityLevel ?? 1,
+        )
+      : 1;
+    const cashierCapValuePct = hasCashier ? Math.max(0, cashierCapLv - 1) * 2.5 : 0;
+    const rawSaleBonus =
+      this.getPlacedItemStatBonusPct('sale_value') +
+      this.getSecretRecipeBonusPct() +
+      this.getGoldenCrumbsBonusPct() +
+      chainBonus.incomeBonusPct +
+      cashierCapValuePct;
+    const saleValueBonusPct = Math.min(
+      110,
+      rawSaleBonus <= 50 ? rawSaleBonus : 50 + (rawSaleBonus - 50) * 0.42,
+    );
+    const activeBoard = this.getDailySpecialBoardState();
+    const isFinalStretch = this.isFinalShiftStretch();
+
+    for (const st of Object.values(this.products)) {
+      if (!st || !st.unlocked) continue;
+      const cfg = PRODUCTS_CATALOG[st.id];
+      if (!cfg) continue;
+
+      const coldCaseExtra =
+        hasColdCase &&
+        (st.id === 'tarta' || st.id === 'brioche' || st.id === 'canela')
+          ? 1
+          : 0;
+      const effectiveYield = Math.max(1, cfg.batchSize + trayExtra + coldCaseExtra);
+      const unitIngredientCost =
+        Math.round(((cfg.flourCost * flourCostPerKg) / effectiveYield) * 100) / 100;
+
+      const isColdSweetPastry =
+        st.id === 'tarta' ||
+        st.id === 'brioche' ||
+        st.id === 'canela' ||
+        st.id === 'croissant' ||
+        st.id === 'pan_chocolate' ||
+        st.id.startsWith('recipe_');
+      const coldPastryBonusPct = hasColdCase && isColdSweetPastry ? 14 : 0;
+      const coffeeBarBonusPct = hasCoffeeBar && Boolean(cfg.isBeverage) ? 16 : 0;
+      const starCfg = getStationStarRecipeForProduct(st.id, this.unlockedFloorZones);
+      const highDemandBonusPct =
+        starCfg && this.isHighDemandActive() ? Math.round(starCfg.highDemandBonusPct * 0.75) : 0;
+
+      let effectiveUnitPrice =
+        st.price *
+        (1 +
+          (saleValueBonusPct + coldPastryBonusPct + coffeeBarBonusPct + highDemandBonusPct) / 100);
+
+      const wasteStat = this.productWasteStats[st.id];
+      const wasteUnits = wasteStat?.wasteUnits ?? 0;
+      const wasteCost = wasteStat?.wasteCost ?? 0;
+      const goldenUnits = wasteStat?.goldenUnits ?? 0;
+      const rescuedUnits = wasteStat?.rescuedUnits ?? 0;
+
+      const totalThroughput = Math.max(1, st.totalSold + wasteUnits);
+      const wasteRatePct = Math.min(95, Math.round((wasteUnits / totalThroughput) * 100));
+      const activeGoldenShare =
+        st.stock > 0
+          ? (st.goldenStock ?? 0) / st.stock
+          : st.totalSold > 0
+            ? Math.min(0.75, goldenUnits / Math.max(1, st.totalSold + st.stock))
+            : 0;
+      const goldenRatePct = Math.min(100, Math.round(activeGoldenShare * 100));
+
+      // Valor promedio esperado incorporando Punto Dorado (+30%) y promociones/remate activos
+      effectiveUnitPrice *= 1 + activeGoldenShare * 0.3;
+      const isClearanceActive = this.activeClearanceProductIds.has(st.id);
+      if (isClearanceActive) {
+        effectiveUnitPrice = Math.max(unitIngredientCost + 0.35, effectiveUnitPrice * 0.7);
+      } else if (
+        activeBoard.productIds.includes(st.id) &&
+        activeBoard.promoMode === 'discount_15'
+      ) {
+        effectiveUnitPrice *= 0.85;
+      }
+      effectiveUnitPrice = Math.round(effectiveUnitPrice * 100) / 100;
+
+      const wasteDragPerUnit =
+        wasteUnits > 0
+          ? Math.min(effectiveUnitPrice * 0.45, wasteCost / Math.max(2, st.totalSold + wasteUnits))
+          : 0;
+      const netProfitPerUnit =
+        Math.round((effectiveUnitPrice - unitIngredientCost - wasteDragPerUnit) * 100) / 100;
+      const netMarginPct =
+        effectiveUnitPrice > 0
+          ? Math.round((netProfitPerUnit / effectiveUnitPrice) * 100)
+          : 0;
+
+      const freshnessRiskPct = this.getProductFreshnessRiskPct(st.id);
+      const isExpiringSoon = st.stock >= 3 && freshnessRiskPct >= 65;
+      const isClearanceEligible =
+        this.isProductOrderable(st.id) &&
+        ((isClearanceActive && st.stock >= 1) ||
+          (isFinalStretch && st.stock >= 2) ||
+          isExpiringSoon);
+
+      map[st.id] = {
+        productId: st.id,
+        unitIngredientCost,
+        effectiveUnitPrice,
+        netProfitPerUnit,
+        netMarginPct,
+        wasteUnits,
+        wasteCost,
+        wasteRatePct,
+        goldenRatePct,
+        rescuedUnits,
+        freshnessRiskPct,
+        isExpiringSoon,
+        isClearanceEligible,
+        isClearanceActive,
+      };
+
+      if (this.isProductOrderable(st.id) && netProfitPerUnit > bestMarginScore) {
+        bestMarginScore = netProfitPerUnit;
+        bestProductId = st.id;
+      }
+    }
+
+    return { map, bestProductId };
+  }
+
   private getWasteSummary(): BakeryWasteSummary {
     let atRiskProductsCount = 0;
     let highestRiskProductId: ProductId | null = null;
     let highestRiskPct = 0;
 
     for (const st of Object.values(this.products)) {
-      if (!st || !st.unlocked || st.stock < 3) continue;
-      const limit = this.getProductFreshnessLimitSec(st.id);
-      const age = this.productStockAgeSec[st.id] ?? 0;
-      const pct = Math.min(100, Math.round((age / Math.max(1, limit)) * 100));
-      if (pct >= 72) {
+      if (!st || !st.unlocked) continue;
+      if (st.stock < 3 && !(this.isFinalShiftStretch() && st.stock >= 2)) continue;
+      const pct =
+        st.stock >= 3
+          ? this.getProductFreshnessRiskPct(st.id)
+          : this.isFinalShiftStretch()
+            ? 70
+            : 0;
+      if (pct >= 65) {
         atRiskProductsCount++;
       }
       if (pct > highestRiskPct) {
@@ -9645,6 +9979,11 @@ export class BakerySimulation {
       atRiskProductsCount,
       highestRiskProductId,
       highestRiskPct,
+      isFinalStretch: this.isFinalShiftStretch(),
+      activeClearanceCount: Array.from(this.activeClearanceProductIds).filter(
+        (pid) => (this.products[pid]?.stock ?? 0) >= 1,
+      ).length,
+      rescuedUnitsToday: this.dayClearanceRescuedUnits,
     };
   }
 
@@ -10324,6 +10663,8 @@ export class BakerySimulation {
       version: 4,
       lastSavedAt: Date.now(),
       bakeryName: this.bakeryName,
+      bakeryTagCode: this.bakeryTagCode || undefined,
+      bakeryFullTag: this.getBakeryFullTag(),
       currentCountryCode: this.currentCountryCode,
       visitedCountries: [...this.visitedCountries],
       conqueredCountries: [...this.conqueredCountries],
@@ -10426,6 +10767,8 @@ export class BakerySimulation {
         productIds: [...this.dailySpecialBoard.productIds],
       },
       cityRegularNeighbors: JSON.parse(JSON.stringify(this.cityRegularNeighbors)),
+      activeClearanceProductIds: Array.from(this.activeClearanceProductIds),
+      productWasteStats: JSON.parse(JSON.stringify(this.productWasteStats)),
     };
   }
 
@@ -10433,6 +10776,17 @@ export class BakerySimulation {
     if (!data) return;
     if (typeof data.bakeryName === 'string' && data.bakeryName.trim()) {
       this.bakeryName = data.bakeryName;
+    }
+    if (typeof data.bakeryTagCode === 'string' && /^\d{4}$/.test(data.bakeryTagCode.trim())) {
+      this.bakeryTagCode = data.bakeryTagCode.trim();
+    } else if (typeof data.bakeryFullTag === 'string') {
+      const hashIdx = data.bakeryFullTag.lastIndexOf('#');
+      if (hashIdx > 0) {
+        const extractedTag = data.bakeryFullTag.slice(hashIdx + 1).trim();
+        if (/^\d{4}$/.test(extractedTag)) {
+          this.bakeryTagCode = extractedTag;
+        }
+      }
     }
     if (typeof data.currentCountryCode === 'string' && data.currentCountryCode) {
       this.currentCountryCode = data.currentCountryCode.toLowerCase();
@@ -10869,6 +11223,14 @@ export class BakerySimulation {
         this.currentCountryCode,
       );
     }
+    this.activeClearanceProductIds = new Set(
+      Array.isArray(data.activeClearanceProductIds)
+        ? data.activeClearanceProductIds.filter((pid) => Boolean(this.products[pid]))
+        : [],
+    );
+    this.productWasteStats = this.normalizeProductWasteStats(
+      data.productWasteStats ?? data.cityLayouts?.[this.currentCountryCode]?.productWasteStats,
+    );
     this.navCacheVersion = -1;
 
     this.syncStaffVisuals();
@@ -11000,6 +11362,8 @@ export class BakerySimulation {
 
     return {
       bakeryName: this.bakeryName,
+      bakeryTagCode: this.bakeryTagCode,
+      bakeryFullTag: this.getBakeryFullTag(),
       expansionLevel: this.expansionLevel,
       maxExpansionLevel: MAX_EXPANSION_LEVEL,
       patioLeftUnlocked: this.patioLeftUnlocked,
@@ -11241,6 +11605,16 @@ export class BakerySimulation {
       hygieneState: this.getHygieneSummary(),
       dailySpecialBoard: this.getDailySpecialBoardState(),
       neighborhoodRegulars: this.getCityRegularNeighbors().map((r) => ({ ...r })),
+      ...(() => {
+        const econ = this.buildProductEconomicsMap();
+        return {
+          productEconomics: econ.map,
+          bestMarginProductId: econ.bestProductId,
+          activeClearanceProductIds: Array.from(this.activeClearanceProductIds).filter(
+            (pid) => (this.products[pid]?.stock ?? 0) >= 1,
+          ),
+        };
+      })(),
     };
   }
 }

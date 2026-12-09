@@ -312,6 +312,7 @@ export interface CustomerEntity {
   regularNeighborId?: string;
   regularLoyaltyLevel?: number;
   regularCustomOrder?: boolean;
+  boughtClearance?: boolean;
 }
 
 export type CustomerVisitMode = 'express_takeaway' | 'dine_in';
@@ -2298,12 +2299,16 @@ export interface CityPlacementSaveState {
   reputationMetrics?: ReputationMetrics;
   dailySpecialBoard?: DailySpecialBoardState;
   regularNeighbors?: RegularNeighborState[];
+  activeClearanceProductIds?: ProductId[];
+  productWasteStats?: Partial<Record<ProductId, ProductWasteStat>>;
 }
 
 export interface BakerySaveData {
   version: number;
   lastSavedAt: number;
   bakeryName?: string;
+  bakeryTagCode?: string;
+  bakeryFullTag?: string;
   expansionLevel?: number;
   patioLeftUnlocked?: boolean;
   patioRightUnlocked?: boolean;
@@ -2405,6 +2410,8 @@ export interface BakerySaveData {
   reputationMetrics?: ReputationMetrics;
   dailySpecialBoard?: DailySpecialBoardState;
   cityRegularNeighbors?: Record<string, RegularNeighborState[]>;
+  activeClearanceProductIds?: ProductId[];
+  productWasteStats?: Partial<Record<ProductId, ProductWasteStat>>;
 }
 
 export type StaffMoraleMood = 'optimal' | 'steady' | 'tired';
@@ -2549,6 +2556,8 @@ export interface CityDuelConfig {
 
 export interface BakerySnapshot {
   bakeryName: string;
+  bakeryTagCode: string;
+  bakeryFullTag: string;
   expansionLevel: number;
   maxExpansionLevel: number;
   patioLeftUnlocked: boolean;
@@ -2733,6 +2742,10 @@ export interface BakerySnapshot {
   dailySpecialBoard: DailySpecialBoardState;
   /** Clientes habituales / vecinos frecuentes de la ciudad actual con su nivel de lealtad */
   neighborhoodRegulars: RegularNeighborState[];
+  /** Margen neto real, merma acumulada y riesgo por producto/receta */
+  productEconomics: Partial<Record<ProductId, ProductMarginWasteSnapshot>>;
+  bestMarginProductId: ProductId | null;
+  activeClearanceProductIds: ProductId[];
 }
 
 export type DailySpecialPromoMode = 'discount_15' | 'combo_bonus';
@@ -2913,12 +2926,39 @@ export interface NavigationObstacleBox {
   maxZ: number;
 }
 
+export interface ProductWasteStat {
+  wasteUnits: number;
+  wasteCost: number;
+  goldenUnits: number;
+  rescuedUnits: number;
+}
+
+export interface ProductMarginWasteSnapshot {
+  productId: ProductId;
+  unitIngredientCost: number;
+  effectiveUnitPrice: number;
+  netProfitPerUnit: number;
+  netMarginPct: number;
+  wasteUnits: number;
+  wasteCost: number;
+  wasteRatePct: number;
+  goldenRatePct: number;
+  rescuedUnits: number;
+  freshnessRiskPct: number;
+  isExpiringSoon: boolean;
+  isClearanceEligible: boolean;
+  isClearanceActive: boolean;
+}
+
 export interface BakeryWasteSummary {
   dayWasteUnits: number;
   dayWasteCost: number;
   atRiskProductsCount: number;
   highestRiskProductId: ProductId | null;
   highestRiskPct: number;
+  isFinalStretch: boolean;
+  activeClearanceCount: number;
+  rescuedUnitsToday: number;
 }
 
 export interface EndOfDayAlmostThereGoal {

@@ -107,6 +107,107 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation blueprint: BakeryDirectoryProfile (matches firebase-blueprint.json, zero PII)
+    function isValidBakeryDirectoryProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'bakeryName',
+          'tagCode',
+          'fullTag',
+          'normalizedName',
+          'normalizedFullTag',
+          'cityCode',
+          'level',
+          'visibility',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'bakeryName',
+          'tagCode',
+          'fullTag',
+          'normalizedName',
+          'normalizedFullTag',
+          'cityCode',
+          'level',
+          'visibility',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.bakeryName is string
+        && data.bakeryName.size() >= 2 && data.bakeryName.size() <= 24
+        && data.tagCode is string
+        && data.tagCode.size() == 4
+        && data.tagCode.matches('^[0-9]{4}$')
+        && data.fullTag is string
+        && data.fullTag.size() >= 7 && data.fullTag.size() <= 29
+        && data.normalizedName is string
+        && data.normalizedName.size() >= 1 && data.normalizedName.size() <= 24
+        && data.normalizedFullTag is string
+        && data.normalizedFullTag.size() >= 6 && data.normalizedFullTag.size() <= 29
+        && data.cityCode is string
+        && data.cityCode.size() >= 2 && data.cityCode.size() <= 16
+        && data.cityCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.level is int
+        && data.level >= 1 && data.level <= 10000
+        && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: BakeryFriendContact (matches firebase-blueprint.json)
+    function isValidBakeryFriend(data, userId, friendId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'friendUid',
+          'bakeryName',
+          'tagCode',
+          'fullTag',
+          'cityCode',
+          'level',
+          'addedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'friendUid',
+          'bakeryName',
+          'tagCode',
+          'fullTag',
+          'cityCode',
+          'level',
+          'addedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.friendUid is string
+        && data.friendUid.size() >= 1 && data.friendUid.size() <= 128
+        && data.friendUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.friendUid == friendId
+        && data.friendUid != userId
+        && data.bakeryName is string
+        && data.bakeryName.size() >= 1 && data.bakeryName.size() <= 64
+        && data.tagCode is string
+        && data.tagCode.size() == 4
+        && data.tagCode.matches('^[0-9]{4}$')
+        && data.fullTag is string
+        && data.fullTag.size() >= 6 && data.fullTag.size() <= 70
+        && data.cityCode is string
+        && data.cityCode.size() >= 2 && data.cityCode.size() <= 16
+        && data.cityCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.level is int
+        && data.level >= 1 && data.level <= 10000
+        && data.addedAt is timestamp;
+    }
+
     // Private per-user profile (contains PII: email -> strictly owner-only, no list)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
@@ -128,6 +229,27 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])
         );
       allow delete: if false;
+
+      // Private per-user friends / contacts list
+      match /friends/{friendId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(friendId) && isOwner(userId);
+        allow list: if isSignedIn()
+          && isValidId(userId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && request.query.limit <= 50;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(friendId)
+          && isOwner(userId)
+          && isValidBakeryFriend(incoming(), userId, friendId)
+          && incoming().addedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(friendId)
+          && isOwner(userId);
+      }
     }
 
     // Private per-user cloud bakery save (strictly owner-only, no list)
@@ -158,6 +280,41 @@ service cloud.firestore {
             'currentCountryCode',
             'clientSavedAt',
             'saveState',
+            'updatedAt'
+          ])
+        );
+      allow delete: if false;
+    }
+
+    // Public zero-PII bakery identity directory (NombrePanadería#1234)
+    match /bakeryProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn()
+        && existing().visibility == 'public'
+        && request.query.limit <= 25;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidBakeryDirectoryProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidBakeryDirectoryProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'bakeryName',
+            'tagCode',
+            'fullTag',
+            'normalizedName',
+            'normalizedFullTag',
+            'cityCode',
+            'level',
+            'visibility',
             'updatedAt'
           ])
         );

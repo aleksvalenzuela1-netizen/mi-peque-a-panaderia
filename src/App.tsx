@@ -55,6 +55,7 @@ import { voiceEngine } from './audio/voiceEngine';
 import { AdRewardModal } from './components/AdRewardModal';
 import { ArtisanStarIcon, CashierBellIcon } from './components/BakeryIcons';
 import { BakeryDesignModal } from './components/BakeryDesignModal';
+import { BakeryFriendsModal } from './components/BakeryFriendsModal';
 import { BakeryNamingModal } from './components/BakeryNamingModal';
 import { BottomBarHUD } from './components/BottomBarHUD';
 import { CityRelocationModal } from './components/CityRelocationModal';
@@ -126,6 +127,7 @@ import { AdManager } from './services/AdManager';
 import { AdService, AdServiceStateSnapshot } from './services/AdService';
 import { platformBridge } from './services/platformBridge';
 import { AuthUser, authService, getAccountProfileId } from './services/authService';
+import { loadLocalIdentityProfile } from './services/bakeryDirectoryService';
 import { cloudSyncService } from './services/cloudSyncService';
 import { storyService } from './services/storyService';
 import { getStorySceneById, StorySceneChoice, StorySceneConfig, StorySceneId } from './types/story';
@@ -530,6 +532,7 @@ function AppContent() {
   const [selectedEmployeeAnchor, setSelectedEmployeeAnchor] = useState<{ x: number; y: number } | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
+  const [friendsModalOpen, setFriendsModalOpen] = useState(false);
   const [activeLoader, setActiveLoader] = useState<{
     mode: LoadingScreenMode;
     key: number;
@@ -582,6 +585,7 @@ function AppContent() {
       setDailySpecialBoardOpen(false);
       setCateringModalOpen(false);
       setRenameOpen(false);
+      setFriendsModalOpen(false);
       setPrivacyOpen(false);
       setStoryLogOpen(false);
       setGuideOpen(false);
@@ -1334,7 +1338,18 @@ function AppContent() {
     startLoader(
       'account',
       () => {
-        if (!simRef.current.bakeryName.trim()) {
+        const localIdentity = loadLocalIdentityProfile(accountId);
+        if (
+          !simRef.current.bakeryTagCode &&
+          localIdentity &&
+          /^\d{4}$/.test(localIdentity.tagCode)
+        ) {
+          simRef.current.setBakeryName(localIdentity.bakeryName, localIdentity.tagCode);
+        }
+        if (
+          !simRef.current.bakeryName.trim() ||
+          !/^\d{4}$/.test(simRef.current.bakeryTagCode)
+        ) {
           setPhase('naming');
         } else if (!authService.hasSeenIntro(accountId)) {
           setPhase('intro');
@@ -1385,6 +1400,7 @@ function AppContent() {
     setDailyStreakOpen(false);
     setRewardsOpen(false);
     setRenameOpen(false);
+    setFriendsModalOpen(false);
     setEditMode(false);
     setFirstPersonMode(false);
     setFpPanelMinimized(false);
@@ -1429,8 +1445,8 @@ function AppContent() {
   }, [startLoader, syncHud, text.title.guestName]);
 
   const handleConfirmOnboardingName = useCallback(
-    (name: string) => {
-      simRef.current.setBakeryName(name);
+    (name: string, tagCode: string) => {
+      simRef.current.setBakeryName(name, tagCode);
       persistNow();
       syncHud();
       const accountId = getAccountProfileId(userRef.current);
@@ -1444,8 +1460,8 @@ function AppContent() {
   );
 
   const handleConfirmRenameBakery = useCallback(
-    (name: string) => {
-      simRef.current.setBakeryName(name);
+    (name: string, tagCode: string) => {
+      simRef.current.setBakeryName(name, tagCode);
       persistNow();
       syncHud();
       setRenameOpen(false);
@@ -3295,6 +3311,8 @@ function AppContent() {
           return;
         } else if (renameOpen) {
           setRenameOpen(false);
+        } else if (friendsModalOpen) {
+          setFriendsModalOpen(false);
         } else if (offlineReport) {
           handleClaimOffline();
         } else if (arrivalTravel) {
@@ -3382,6 +3400,7 @@ function AppContent() {
         storyLogOpen ||
         rewardsOpen ||
         renameOpen ||
+        friendsModalOpen ||
         privacyOpen ||
         guideOpen ||
         changelogOpen ||
@@ -3474,6 +3493,7 @@ function AppContent() {
     rewardsOpen,
     changelogOpen,
     renameOpen,
+    friendsModalOpen,
     editMode,
     firstPersonMode,
     placementDraft,
@@ -3732,6 +3752,7 @@ function AppContent() {
     storyLogOpen ||
     rewardsOpen ||
     renameOpen ||
+    friendsModalOpen ||
     privacyOpen ||
     studioOpen ||
     changelogOpen ||
@@ -4002,6 +4023,7 @@ function AppContent() {
           activeLoader ||
           isAdActive ||
           renameOpen ||
+          friendsModalOpen ||
           offlineReport ||
           changelogOpen ||
           Boolean(activeEndOfDaySummary) ||
@@ -4129,11 +4151,15 @@ function AppContent() {
         />
       )}
 
-      {/* Pantalla compacta para nombrar la panadería tras el primer acceso */}
+      {/* Pantalla obligatoria de registro de identidad (NombrePanadería#1234) al entrar al juego */}
       {phase === 'naming' && (
         <BakeryNamingModal
           mode="onboarding"
           initialValue={snapshot.bakeryName}
+          initialTagCode={snapshot.bakeryTagCode}
+          accountId={getAccountProfileId(user)}
+          cityCode={snapshot.currentCountryCode}
+          level={snapshot.level}
           onConfirm={handleConfirmOnboardingName}
         />
       )}
@@ -4188,6 +4214,10 @@ function AppContent() {
             onOpenRenameBakery={() => {
               closeAllOverlays();
               setRenameOpen(true);
+            }}
+            onOpenBakeryFriends={() => {
+              closeAllOverlays();
+              setFriendsModalOpen(true);
             }}
             onOpenWorldMap={handleOpenWorldMap}
             onTravelToCity={handleTravelToCity}
@@ -6404,8 +6434,27 @@ function AppContent() {
             <BakeryNamingModal
               mode="rename"
               initialValue={snapshot.bakeryName}
+              initialTagCode={snapshot.bakeryTagCode}
+              accountId={getAccountProfileId(user)}
+              cityCode={snapshot.currentCountryCode}
+              level={snapshot.level}
               onConfirm={handleConfirmRenameBakery}
               onCancel={() => setRenameOpen(false)}
+            />
+          )}
+
+          {friendsModalOpen && (
+            <BakeryFriendsModal
+              accountId={getAccountProfileId(user)}
+              bakeryName={snapshot.bakeryName}
+              bakeryTagCode={snapshot.bakeryTagCode}
+              cityCode={snapshot.currentCountryCode}
+              level={snapshot.level}
+              onClose={() => setFriendsModalOpen(false)}
+              onOpenEditIdentity={() => {
+                setFriendsModalOpen(false);
+                setRenameOpen(true);
+              }}
             />
           )}
 
@@ -6543,20 +6592,38 @@ function AppContent() {
                         <span className="truncate">
                           {snapshot.bakeryName.trim() || text.title.gameName}
                         </span>
+                        {snapshot.bakeryTagCode && (
+                          <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1 text-[10px] font-black text-[#b45309]">
+                            #{snapshot.bakeryTagCode}
+                          </span>
+                        )}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setConfirmReset(false);
-                          setPhase('playing');
-                          setRenameOpen(true);
-                        }}
-                        className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#e4b36f] bg-[#fff5e2] px-2 py-0.5 text-[11px] font-bold text-[#6e3500] transition-colors hover:bg-[#ffe8bf]"
-                        title={text.bakeryNaming.settingsLabel}
-                      >
-                        <Pencil className="h-3 w-3 shrink-0" />
-                        <span>{text.bakeryNaming.editBtn}</span>
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmReset(false);
+                            setPhase('playing');
+                            setFriendsModalOpen(true);
+                          }}
+                          className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#d99b43] bg-[#fff5e2] px-2 py-0.5 text-[11px] font-bold text-[#6e3500] transition-colors hover:bg-[#ffe8bf]"
+                        >
+                          <span>{lang === 'en' ? 'Search #Tag' : 'Buscar #Tag'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmReset(false);
+                            setPhase('playing');
+                            setRenameOpen(true);
+                          }}
+                          className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#e4b36f] bg-[#fff5e2] px-2 py-0.5 text-[11px] font-bold text-[#6e3500] transition-colors hover:bg-[#ffe8bf]"
+                          title={text.bakeryNaming.settingsLabel}
+                        >
+                          <Pencil className="h-3 w-3 shrink-0" />
+                          <span>{text.bakeryNaming.editBtn}</span>
+                        </button>
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-between gap-2 border-b border-[#e5c290] pb-1.5">

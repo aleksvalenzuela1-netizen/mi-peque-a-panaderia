@@ -116,6 +116,156 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "BakeryDirectoryProfile": {
+      "title": "BakeryDirectoryProfile",
+      "description": "Public zero-PII bakery identity profile (NombrePanadería#1234) enabling player search and discovery.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the bakery owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bakeryName": {
+          "type": "string",
+          "description": "Display name of the player's bakery.",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "tagCode": {
+          "type": "string",
+          "description": "4-digit numeric identifier (0000-9999).",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "fullTag": {
+          "type": "string",
+          "description": "Combined identity tag formatted as NombrePanadería#1234.",
+          "minLength": 7,
+          "maxLength": 29
+        },
+        "normalizedName": {
+          "type": "string",
+          "description": "Lowercase accent-stripped bakery name for search.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "normalizedFullTag": {
+          "type": "string",
+          "description": "Lowercase normalized full tag (normalizedName#tagCode) for uniqueness and exact search.",
+          "minLength": 6,
+          "maxLength": 29
+        },
+        "cityCode": {
+          "type": "string",
+          "description": "Active city code of the bakery.",
+          "minLength": 2,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "level": {
+          "type": "integer",
+          "description": "Current bakery level."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"],
+          "description": "Directory visibility flag."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the bakery identity was first registered."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the bakery identity was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "bakeryName",
+        "tagCode",
+        "fullTag",
+        "normalizedName",
+        "normalizedFullTag",
+        "cityCode",
+        "level",
+        "visibility",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BakeryFriendContact": {
+      "title": "BakeryFriendContact",
+      "description": "Saved friend/contact entry in a player's private friends subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player who owns this contact list.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "friendUid": {
+          "type": "string",
+          "description": "UID of the added friend bakery.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bakeryName": {
+          "type": "string",
+          "description": "Friend bakery name.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "tagCode": {
+          "type": "string",
+          "description": "Friend 4-digit tag code.",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "fullTag": {
+          "type": "string",
+          "description": "Friend full tag (NombrePanadería#1234).",
+          "minLength": 6,
+          "maxLength": 70
+        },
+        "cityCode": {
+          "type": "string",
+          "description": "Friend bakery city code.",
+          "minLength": 2,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "level": {
+          "type": "integer",
+          "description": "Friend bakery level at time of addition."
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the friend was added."
+        }
+      },
+      "required": [
+        "ownerId",
+        "friendUid",
+        "bakeryName",
+        "tagCode",
+        "fullTag",
+        "cityCode",
+        "level",
+        "addedAt"
+      ]
     }
   },
   "firestore": {
@@ -125,11 +275,23 @@
       },
       "description": "Private per-user profile document storing displayName and verified email (strictly owner-only)."
     },
+    "/users/{userId}/friends/{friendId}": {
+      "schema": {
+        "$ref": "#/entities/BakeryFriendContact"
+      },
+      "description": "Private per-user subcollection storing added friend bakeries."
+    },
     "/bakerySaves/{userId}": {
       "schema": {
         "$ref": "#/entities/BakerySave"
       },
       "description": "Private per-user cloud save document syncing money, level, inventory, bakery upgrades, unlocked/placed/stored items, city layouts, and timestamps across devices."
+    },
+    "/bakeryProfiles/{userId}": {
+      "schema": {
+        "$ref": "#/entities/BakeryDirectoryProfile"
+      },
+      "description": "Public zero-PII directory of player bakery identities (NombrePanadería#1234) for multiplayer search."
     }
   }
 }

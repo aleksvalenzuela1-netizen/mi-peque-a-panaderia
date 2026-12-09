@@ -714,7 +714,9 @@ function isFreshUninitializedSave(data: BakerySaveData): boolean {
   if (getEmpireMaxLevel(data) > 1) return false;
 
   const name = (data.bakeryName ?? '').trim().toLowerCase();
-  const isDefaultName = !name || name === 'miga mia' || name === 'miga mía';
+  const hasRegisteredTag =
+    typeof data.bakeryTagCode === 'string' && /^\d{4}$/.test(data.bakeryTagCode.trim());
+  const isDefaultName = (!name || name === 'miga mia' || name === 'miga mía') && !hasRegisteredTag;
   const customers = data.economy?.customersServed ?? 0;
   const batches = data.economy?.batchesBaked ?? 0;
   const ownedCount = data.ownedShopItems?.length ?? 0;
