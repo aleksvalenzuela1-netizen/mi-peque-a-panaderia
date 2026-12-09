@@ -17,6 +17,7 @@ import {
   DoorClosed,
   DoorOpen,
   Eye,
+  Layers,
   Medal,
   Move,
   Music,
@@ -44,9 +45,11 @@ interface BottomBarHUDProps {
   musicMuted: boolean;
   dockCollapsed: boolean;
   editMode: boolean;
+  wallCutaway?: boolean;
   firstPersonMode?: boolean;
   onToggleDock: () => void;
   onToggleEditMode: () => void;
+  onToggleWallCutaway?: () => void;
   onToggleFirstPerson?: () => void;
   onToggleOpen: () => void;
   onSetSpeed: (speed: SimSpeed) => void;
@@ -58,6 +61,7 @@ interface BottomBarHUDProps {
   onOpenMissions: () => void;
   onOpenStats: () => void;
   onOpenShop: () => void;
+  onOpenWallsShop?: () => void;
   onOpenStorage?: () => void;
   onOpenDesign: () => void;
   onOpenStudio: () => void;
@@ -73,9 +77,11 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
   musicMuted,
   dockCollapsed,
   editMode,
+  wallCutaway = true,
   firstPersonMode = false,
   onToggleDock,
   onToggleEditMode,
+  onToggleWallCutaway,
   onToggleFirstPerson,
   onToggleOpen,
   onSetSpeed,
@@ -87,6 +93,7 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
   onOpenMissions,
   onOpenStats,
   onOpenShop,
+  onOpenWallsShop,
   onOpenStorage,
   onOpenDesign,
   onOpenStudio,
@@ -223,12 +230,12 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
         </div>
       </div>
 
-      {/* Barra inferior limpia: Iconos de acción con contraste nítido + Gestionar panadería */}
+      {/* Barra inferior limpia: Botones visibles de Tienda, Paredes, Almacén, Mover/Construir, Vista Interior y Gestión */}
       <div
         onPointerDown={stopBleed}
         onTouchStart={stopBleed}
         onWheel={stopBleed}
-        className="bakery-scroll pointer-events-auto flex max-w-full items-center gap-[3px] overflow-x-auto rounded-lg border border-[#d9953e]/70 bg-[#fffcf5]/96 p-[3px] text-[#2e160b] shadow-[0_4px_12px_rgba(45,18,6,0.18)]"
+        className="bakery-scroll pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-[#d9953e]/75 bg-[#fffcf5]/96 p-1 text-[#2e160b] shadow-[0_4px_12px_rgba(45,18,6,0.18)]"
       >
         <button
           type="button"
@@ -258,21 +265,39 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
         <button
           type="button"
           onClick={() => runWithTapGuard('bottom_shop', onOpenShop, 260)}
-          className="flex min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center rounded text-[#d97706] transition-all hover:bg-[#fef3c7] active:scale-95 sm:min-h-[26px] sm:min-w-[26px]"
+          className="flex min-h-[32px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md border border-[#d97706]/55 bg-[#fef3c7] px-2 text-[10px] font-extrabold text-[#92400e] shadow-2xs transition-all hover:bg-[#fde68a] active:scale-95 whitespace-nowrap sm:min-h-[28px] sm:text-[9.5px]"
           title={t.shop}
           aria-label={t.shop}
         >
-          <ShoppingBag strokeWidth={2} className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+          <ShoppingBag strokeWidth={2.2} className="h-3.5 w-3.5 shrink-0 text-[#d97706] sm:h-3 sm:w-3" />
+          <span>{lang === 'en' ? 'Shop' : 'Tienda'}</span>
         </button>
+
+        {onOpenWallsShop && (
+          <button
+            type="button"
+            onClick={() => runWithTapGuard('bottom_walls_shop', onOpenWallsShop, 260)}
+            className="flex min-h-[32px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md border border-[#b45309]/55 bg-[#ffedd5] px-2 text-[10px] font-extrabold text-[#7c2d12] shadow-2xs transition-all hover:bg-[#fed7aa] active:scale-95 whitespace-nowrap sm:min-h-[28px] sm:text-[9.5px]"
+            title={
+              lang === 'en'
+                ? 'Buy, build or replace bakery walls'
+                : 'Comprar, colocar o reemplazar paredes de la panadería'
+            }
+            aria-label={lang === 'en' ? 'Walls' : 'Paredes'}
+          >
+            <Layers strokeWidth={2.2} className="h-3.5 w-3.5 shrink-0 text-[#c2410c] sm:h-3 sm:w-3" />
+            <span>{lang === 'en' ? 'Walls' : 'Paredes'}</span>
+          </button>
+        )}
 
         {onOpenStorage && (
           <button
             type="button"
             onClick={() => runWithTapGuard('bottom_storage', onOpenStorage, 260)}
-            className={`relative flex min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded px-1.5 text-[9.5px] font-bold transition-all active:scale-95 whitespace-nowrap sm:min-h-[26px] sm:min-w-0 sm:px-1.5 sm:text-[9px] ${
+            className={`relative flex min-h-[32px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md border px-2 text-[10px] font-extrabold transition-all active:scale-95 whitespace-nowrap sm:min-h-[28px] sm:text-[9.5px] ${
               storedCount > 0
-                ? 'bg-[#ecfdf5] text-[#047857] hover:bg-[#d1fae5]'
-                : 'text-[#059669] hover:bg-[#ecfdf5]'
+                ? 'border-[#059669]/55 bg-[#ecfdf5] text-[#047857] hover:bg-[#d1fae5]'
+                : 'border-[#10b981]/45 bg-[#f0fdf4] text-[#059669] hover:bg-[#dcfce7]'
             }`}
             title={
               lang === 'en'
@@ -281,15 +306,69 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
             }
             aria-label={lang === 'en' ? 'Warehouse' : 'Almacén'}
           >
-            <Archive strokeWidth={2} className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
-            <span className="hidden sm:inline">
+            <Archive strokeWidth={2.1} className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
+            <span>
               {lang === 'en' ? 'Warehouse' : 'Almacén'}
             </span>
             {storedCount > 0 && (
-              <span className="font-mono-tabular rounded bg-[#059669] px-1 text-[8px] font-extrabold text-white">
+              <span className="font-mono-tabular rounded bg-[#059669] px-1 text-[8.5px] font-extrabold text-white">
                 {storedCount}
               </span>
             )}
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => runWithTapGuard('bottom_edit_mode', onToggleEditMode, 260)}
+          className={`flex min-h-[32px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md border px-2 text-[10px] font-extrabold transition-all active:scale-95 whitespace-nowrap sm:min-h-[28px] sm:text-[9.5px] ${
+            editMode
+              ? 'border-[#0f766e] bg-gradient-to-b from-[#1fc4b0] to-[#0d9488] text-white shadow-2xs'
+              : 'border-[#0d9488]/50 bg-[#ccfbf1]/85 text-[#0f766e] hover:bg-[#99f6e4]/80'
+          }`}
+          title={editMode ? text.placement.editModeActiveBtn : text.placement.editModeBtn}
+          aria-label={editMode ? text.placement.editModeActiveBtn : text.placement.editModeBtn}
+        >
+          <Move strokeWidth={2.1} className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
+          <span>
+            {editMode
+              ? text.placement.editModeActiveBtn
+              : lang === 'en'
+                ? 'Move / Build'
+                : 'Mover / Construir'}
+          </span>
+        </button>
+
+        {onToggleWallCutaway && (
+          <button
+            type="button"
+            onClick={() => runWithTapGuard('bottom_cutaway', onToggleWallCutaway, 220)}
+            className={`flex min-h-[32px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md border px-2 text-[10px] font-extrabold transition-all active:scale-95 whitespace-nowrap sm:min-h-[28px] sm:text-[9.5px] ${
+              wallCutaway
+                ? 'border-[#0284c7]/55 bg-[#e0f2fe] text-[#0369a1] hover:bg-[#bae6fd]'
+                : 'border-[#94a3b8]/55 bg-[#f1f5f9] text-[#475569] hover:bg-[#e2e8f0]'
+            }`}
+            title={
+              wallCutaway
+                ? lang === 'en'
+                  ? 'Wall Cutaway ON (Interior & counter clearly visible — click to show full front wall)'
+                  : 'Corte de Pared ACTIVO (Interior y mostrador despejados — clic para ver fachada completa)'
+                : lang === 'en'
+                  ? 'Full Facade ON (Click to lower front wall and see interior clearly)'
+                  : 'Fachada Completa (Clic para activar Corte de Pared y ver el interior)'
+            }
+            aria-pressed={wallCutaway}
+          >
+            <Eye strokeWidth={2} className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
+            <span>
+              {wallCutaway
+                ? lang === 'en'
+                  ? 'Interior View'
+                  : 'Vista Interior'
+                : lang === 'en'
+                  ? 'Full Wall'
+                  : 'Muro Completo'}
+            </span>
           </button>
         )}
 
@@ -324,23 +403,6 @@ export const BottomBarHUD: React.FC<BottomBarHUDProps> = ({
           aria-label={t.rewards}
         >
           <Medal strokeWidth={2} className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => runWithTapGuard('bottom_edit_mode', onToggleEditMode, 260)}
-          className={`flex min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded px-1.5 text-[9.5px] font-bold transition-all active:scale-95 whitespace-nowrap sm:min-h-[26px] sm:min-w-0 sm:px-1.5 sm:text-[9px] ${
-            editMode
-              ? 'bg-gradient-to-b from-[#1fc4b0] to-[#0d9488] text-white shadow-2xs'
-              : 'text-[#0f766e] hover:bg-[#ccfbf1]/70'
-          }`}
-          title={editMode ? text.placement.editModeActiveBtn : text.placement.editModeBtn}
-          aria-label={editMode ? text.placement.editModeActiveBtn : text.placement.editModeBtn}
-        >
-          <Move strokeWidth={2} className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
-          <span className="hidden sm:inline">
-            {editMode ? text.placement.editModeActiveBtn : text.placement.editModeBtn}
-          </span>
         </button>
 
         {onToggleFirstPerson && (() => {

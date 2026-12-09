@@ -9,6 +9,16 @@
 
 import * as THREE from 'three';
 import { ShopItemId } from '../types/bakery';
+import {
+  createBakeryCeramicWallNormalTexture,
+  createBakeryCeramicWallTexture,
+  createBrickNormalTexture,
+  createBrickTexture,
+  createRusticBlockNormalTexture,
+  createRusticBlockTexture,
+  createStuccoNormalTexture,
+  createStuccoPlasterTexture,
+} from './proceduralTextures';
 
 export type ExtraShopItemId = Exclude<
   ShopItemId,
@@ -1023,6 +1033,113 @@ export function createExtraShopItemModels(
     );
   });
 
+  // =========================================================================
+  // 5) PAREDES Y MUROS ARQUITECTÓNICOS 3D (CONSTRUCCIÓN Y DIVISIÓN DE ZONAS)
+  // =========================================================================
+
+  const rusticBlockWallMat = new THREE.MeshStandardMaterial({
+    color: 0xd6cec2,
+    map: createRusticBlockTexture(4),
+    normalMap: createRusticBlockNormalTexture(4),
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughness: 0.84,
+    metalness: 0.04,
+  });
+
+  const artisanBrickWallMat = new THREE.MeshStandardMaterial({
+    color: 0xe69a73,
+    map: createBrickTexture(4),
+    normalMap: createBrickNormalTexture(4),
+    normalScale: new THREE.Vector2(0.72, 0.72),
+    roughness: 0.68,
+    metalness: 0.04,
+  });
+
+  const warmStuccoWallMat = new THREE.MeshStandardMaterial({
+    color: 0xf5e6cf,
+    map: createStuccoPlasterTexture(4),
+    normalMap: createStuccoNormalTexture(4),
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 0.66,
+    metalness: 0.02,
+  });
+
+  const bakeryTileWallMat = new THREE.MeshStandardMaterial({
+    color: 0xfaf3e6,
+    map: createBakeryCeramicWallTexture(4),
+    normalMap: createBakeryCeramicWallNormalTexture(4),
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughness: 0.28,
+    metalness: 0.08,
+  });
+
+  const wallRusticBlock = registerItem('wallRusticBlock', (g) => {
+    // Muro 1.0m de ancho para ensamblar tramos continuos celda a celda
+    g.add(
+      part(box(1.0, 0.12, 0.28), mats.darkSteelMat, 0, 0.06, 0, true),
+      part(box(0.98, 1.16, 0.24), rusticBlockWallMat, 0, 0.7, 0, true),
+      part(box(1.02, 0.07, 0.29), mats.oakMat, 0, 1.315, 0, true),
+      part(box(1.0, 0.03, 0.27), mats.darkWoodMat, 0, 1.265, 0),
+      part(box(0.08, 1.22, 0.26), mats.darkWoodMat, -0.46, 0.67, 0),
+      part(box(0.08, 1.22, 0.26), mats.darkWoodMat, 0.46, 0.67, 0),
+    );
+  });
+
+  const wallArtisanBrick = registerItem('wallArtisanBrick', (g) => {
+    g.add(
+      part(box(1.0, 0.11, 0.28), mats.creamMoldingMat, 0, 0.055, 0, true),
+      part(box(0.98, 1.18, 0.24), artisanBrickWallMat, 0, 0.7, 0, true),
+      part(box(1.02, 0.08, 0.3), terracottaMat, 0, 1.33, 0, true),
+      part(box(1.0, 0.035, 0.27), mats.brassMat, 0, 1.275, 0),
+      part(box(0.12, 0.16, 0.06), mats.brassMat, 0, 0.96, 0.14),
+      part(sph(0.055, 8, 6), mats.lampGlowMat, 0, 0.96, 0.18),
+    );
+  });
+
+  const wallWarmStucco = registerItem('wallWarmStucco', (g) => {
+    g.add(
+      part(box(1.0, 0.1, 0.27), mats.darkWoodMat, 0, 0.05, 0, true),
+      part(box(0.99, 0.42, 0.25), mats.oakMat, 0, 0.31, 0, true),
+      part(box(1.01, 0.04, 0.27), mats.brassMat, 0, 0.53, 0),
+      part(box(0.98, 0.76, 0.23), warmStuccoWallMat, 0, 0.93, 0, true),
+      part(box(1.02, 0.07, 0.29), mats.darkWoodMat, 0, 1.345, 0, true),
+      part(box(0.38, 0.26, 0.02), mats.creamMoldingMat, -0.23, 0.31, 0.13),
+      part(box(0.38, 0.26, 0.02), mats.creamMoldingMat, 0.23, 0.31, 0.13),
+    );
+  });
+
+  const wallBakeryTile = registerItem('wallBakeryTile', (g) => {
+    g.add(
+      part(box(1.0, 0.1, 0.27), mats.darkWoodMat, 0, 0.05, 0, true),
+      part(box(0.98, 1.18, 0.24), bakeryTileWallMat, 0, 0.69, 0, true),
+      part(box(1.0, 0.035, 0.26), mats.brassMat, 0, 0.86, 0),
+      part(box(1.02, 0.075, 0.29), mats.oakMat, 0, 1.315, 0, true),
+      part(box(1.0, 0.025, 0.27), mats.brassMat, 0, 1.265, 0),
+    );
+  });
+
+  const wallWindowCounter = registerItem('wallWindowCounter', (g) => {
+    // Muro bajo artesanal + barra mostrador pasaplatos de mármol/roble + ventanal de madera y cristal
+    g.add(
+      part(box(1.0, 0.1, 0.32), mats.darkWoodMat, 0, 0.05, 0, true),
+      part(box(0.98, 0.72, 0.24), artisanBrickWallMat, 0, 0.46, 0, true),
+      // Mostrador pasaplatos ancho en mármol con borde de roble y latón
+      part(box(1.04, 0.065, 0.46), mats.marbleMat, 0, 0.85, 0.04, true),
+      part(box(1.06, 0.03, 0.48), mats.oakMat, 0, 0.81, 0.04),
+      // Marco de ventanal superior
+      part(box(0.09, 0.62, 0.22), mats.darkWoodMat, -0.455, 1.18, 0, true),
+      part(box(0.09, 0.62, 0.22), mats.darkWoodMat, 0.455, 1.18, 0, true),
+      part(box(1.02, 0.09, 0.26), mats.darkWoodMat, 0, 1.51, 0, true),
+      part(box(0.035, 0.56, 0.06), mats.oakMat, 0, 1.18, 0),
+      part(box(0.82, 0.54, 0.03), mats.glassMat, 0, 1.18, 0),
+      // Bandeja de pan recién horneado y luminaria cálida en el mostrador
+      part(cyl(0.11, 0.09, 0.022, 10), ceramicWhiteMat, -0.2, 0.895, 0.08),
+      part(sph(0.062, 8, 6), crustGoldMat, -0.2, 0.93, 0.08),
+      part(cyl(0.045, 0.038, 0.08, 8), ceramicTealMat, 0.22, 0.92, 0.09),
+      part(box(0.24, 0.03, 0.06), mats.lampGlowMat, 0, 1.44, 0.06),
+    );
+  });
+
   return {
     objPaddedChair,
     objOakBistroTable,
@@ -1082,5 +1199,10 @@ export function createExtraShopItemModels(
     ornAromaticFlowerPlanter,
     ornWarmPendantLamp,
     ornMenuChalkboard,
+    wallRusticBlock,
+    wallArtisanBrick,
+    wallWarmStucco,
+    wallBakeryTile,
+    wallWindowCounter,
   };
 }

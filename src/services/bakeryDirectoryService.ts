@@ -12,14 +12,51 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
   Timestamp,
+  Unsubscribe,
   updateDoc,
   where,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  BakeryPresenceStatus,
+  BidirectionalFriendshipRecord,
+  multiplayerDuelService,
+} from './multiplayerDuelService';
+import {
+  BakeryAvatarPreset,
+  deriveDefaultAvatarPreset,
+  isValidAvatarPreset,
+  loadLocalPlayerAvatar,
+  PlayerAvatarConfig,
+  sanitizeAvatarUrl,
+  saveLocalPlayerAvatar,
+} from './playerProfileService';
+import {
+  BakeryRankDivision,
+  BakeryRankTier,
+  deriveRivalRankedStats,
+  loadLocalRankedStats,
+  sanitizeRankedStats,
+} from './rankedEloService';
+import {
+  BakeryTitleId,
+  DEFAULT_EQUIPPED_TITLE,
+  isValidBakeryTitleId,
+  loadLocalEquippedTitle,
+  saveLocalEquippedTitle,
+} from './duelMissionsAndTitlesService';
+import {
+  BakeryAvatarFrameId,
+  DEFAULT_EQUIPPED_FRAME,
+  isValidAvatarFrameId,
+  loadLocalEquippedFrame,
+  saveLocalEquippedFrame,
+} from './seasonRewardsService';
 
 export interface BakeryIdentityProfile {
   uid: string;
@@ -33,6 +70,18 @@ export interface BakeryIdentityProfile {
   cityCode: string;
   level: number;
   visibility: 'public';
+  rankTier: BakeryRankTier;
+  rankDivision: BakeryRankDivision;
+  lp: number;
+  eloRating: number;
+  wins: number;
+  losses: number;
+  presenceStatus: BakeryPresenceStatus;
+  lastActiveAt: number;
+  avatarUrl?: string;
+  avatarPreset?: BakeryAvatarPreset;
+  equippedTitle?: BakeryTitleId;
+  equippedFrame?: BakeryAvatarFrameId;
   updatedAt: number;
 }
 
@@ -88,6 +137,16 @@ const COMMUNITY_SEED_PROFILES: ReadonlyArray<BakeryIdentityProfile> = [
     cityCode: 'mx',
     level: 6,
     visibility: 'public',
+    rankTier: 'hornero',
+    rankDivision: 'III',
+    lp: 64,
+    eloRating: 1210,
+    wins: 14,
+    losses: 7,
+    presenceStatus: 'online',
+    lastActiveAt: 1733680000000,
+    avatarPreset: 'sourdough',
+    equippedTitle: 'hornero_implacable',
     updatedAt: 1733680000000,
   },
   {
@@ -102,6 +161,16 @@ const COMMUNITY_SEED_PROFILES: ReadonlyArray<BakeryIdentityProfile> = [
     cityCode: 'es',
     level: 10,
     visibility: 'public',
+    rankTier: 'panadero_artesanal',
+    rankDivision: 'II',
+    lp: 78,
+    eloRating: 1485,
+    wins: 28,
+    losses: 11,
+    presenceStatus: 'online',
+    lastActiveAt: 1733680000000,
+    avatarPreset: 'chef_hat',
+    equippedTitle: 'maestro_pastelero',
     updatedAt: 1733680000000,
   },
   {
@@ -116,6 +185,16 @@ const COMMUNITY_SEED_PROFILES: ReadonlyArray<BakeryIdentityProfile> = [
     cityCode: 'mx',
     level: 7,
     visibility: 'public',
+    rankTier: 'hornero',
+    rankDivision: 'I',
+    lp: 42,
+    eloRating: 1315,
+    wins: 19,
+    losses: 9,
+    presenceStatus: 'in_lobby',
+    lastActiveAt: 1733680000000,
+    avatarPreset: 'croissant',
+    equippedTitle: 'mano_de_oro',
     updatedAt: 1733680000000,
   },
   {
@@ -130,6 +209,16 @@ const COMMUNITY_SEED_PROFILES: ReadonlyArray<BakeryIdentityProfile> = [
     cityCode: 'fr',
     level: 11,
     visibility: 'public',
+    rankTier: 'maestro_pastelero',
+    rankDivision: 'III',
+    lp: 55,
+    eloRating: 1790,
+    wins: 41,
+    losses: 15,
+    presenceStatus: 'online',
+    lastActiveAt: 1733680000000,
+    avatarPreset: 'cupcake',
+    equippedTitle: 'maestro_pastelero',
     updatedAt: 1733680000000,
   },
   {
@@ -144,6 +233,16 @@ const COMMUNITY_SEED_PROFILES: ReadonlyArray<BakeryIdentityProfile> = [
     cityCode: 'co',
     level: 5,
     visibility: 'public',
+    rankTier: 'masa_madre',
+    rankDivision: 'I',
+    lp: 82,
+    eloRating: 1120,
+    wins: 10,
+    losses: 6,
+    presenceStatus: 'online',
+    lastActiveAt: 1733680000000,
+    avatarPreset: 'coffee',
+    equippedTitle: 'panadero_madrugador',
     updatedAt: 1733680000000,
   },
   {
@@ -158,6 +257,16 @@ const COMMUNITY_SEED_PROFILES: ReadonlyArray<BakeryIdentityProfile> = [
     cityCode: 'es',
     level: 9,
     visibility: 'public',
+    rankTier: 'panadero_artesanal',
+    rankDivision: 'IV',
+    lp: 36,
+    eloRating: 1410,
+    wins: 22,
+    losses: 12,
+    presenceStatus: 'in_duel',
+    lastActiveAt: 1733680000000,
+    avatarPreset: 'sourdough',
+    equippedTitle: 'hornero_implacable',
     updatedAt: 1733680000000,
   },
   {
@@ -172,6 +281,16 @@ const COMMUNITY_SEED_PROFILES: ReadonlyArray<BakeryIdentityProfile> = [
     cityCode: 'jp',
     level: 14,
     visibility: 'public',
+    rankTier: 'gran_maestro',
+    rankDivision: 'APEX',
+    lp: 245,
+    eloRating: 2180,
+    wins: 64,
+    losses: 14,
+    presenceStatus: 'online',
+    lastActiveAt: 1733680000000,
+    avatarPreset: 'crown',
+    equippedTitle: 'leyenda_horno',
     updatedAt: 1733680000000,
   },
 ];
@@ -406,6 +525,47 @@ function docToIdentityProfile(id: string, data: Record<string, unknown>): Bakery
     typeof data.level === 'number' && Number.isFinite(data.level)
       ? Math.max(1, Math.floor(data.level))
       : 1;
+
+  const hasExplicitRank = typeof data.rankTier === 'string';
+  const ranked = hasExplicitRank
+    ? sanitizeRankedStats({
+        rankTier: data.rankTier as BakeryRankTier,
+        rankDivision: data.rankDivision as BakeryRankDivision,
+        lp: Number(data.lp ?? 0),
+        eloRating: Number(data.eloRating ?? 1000),
+        wins: Number(data.wins ?? 0),
+        losses: Number(data.losses ?? 0),
+      })
+    : uid.startsWith('community_')
+      ? deriveRivalRankedStats(level, tagCode.charCodeAt(0) || 1)
+      : sanitizeRankedStats(undefined);
+
+  const rawPresence = data.presenceStatus;
+  const presenceStatus: BakeryPresenceStatus =
+    rawPresence === 'online' ||
+    rawPresence === 'in_lobby' ||
+    rawPresence === 'in_duel' ||
+    rawPresence === 'offline'
+      ? rawPresence
+      : 'online';
+
+  const updatedAtMs = parseTimestampMs(data.updatedAt);
+  const lastActiveAt =
+    typeof data.lastActiveAt === 'number' && Number.isFinite(data.lastActiveAt)
+      ? data.lastActiveAt
+      : updatedAtMs;
+
+  const avatarUrl = sanitizeAvatarUrl(data.avatarUrl);
+  const avatarPreset: BakeryAvatarPreset = isValidAvatarPreset(data.avatarPreset)
+    ? data.avatarPreset
+    : deriveDefaultAvatarPreset(bakeryName);
+  const equippedTitle: BakeryTitleId = isValidBakeryTitleId(data.equippedTitle)
+    ? data.equippedTitle
+    : DEFAULT_EQUIPPED_TITLE;
+  const equippedFrame: BakeryAvatarFrameId = isValidAvatarFrameId(data.equippedFrame)
+    ? data.equippedFrame
+    : DEFAULT_EQUIPPED_FRAME;
+
   return {
     uid,
     bakeryName,
@@ -418,7 +578,19 @@ function docToIdentityProfile(id: string, data: Record<string, unknown>): Bakery
     cityCode,
     level,
     visibility: 'public',
-    updatedAt: parseTimestampMs(data.updatedAt),
+    rankTier: ranked.rankTier,
+    rankDivision: ranked.rankDivision,
+    lp: ranked.lp,
+    eloRating: ranked.eloRating,
+    wins: ranked.wins,
+    losses: ranked.losses,
+    presenceStatus,
+    lastActiveAt,
+    avatarUrl,
+    avatarPreset,
+    equippedTitle,
+    equippedFrame,
+    updatedAt: updatedAtMs,
   };
 }
 
@@ -604,6 +776,11 @@ export const bakeryDirectoryService = {
         .slice(0, 16) || 'mx';
     const safeLevel = Math.max(1, Math.min(10000, Math.floor(params.level || 1)));
 
+    const localRanked = loadLocalRankedStats(params.accountId || fbUid || 'guest');
+    const localAvatar = loadLocalPlayerAvatar(params.accountId || fbUid || 'guest', cleanedName);
+    const localTitle = loadLocalEquippedTitle(params.accountId || fbUid || 'guest');
+    const localFrame = loadLocalEquippedFrame(params.accountId || fbUid || 'guest');
+    const nowMs = Date.now();
     const profile: BakeryIdentityProfile = {
       uid: effectiveUid,
       bakeryName: cleanedName,
@@ -616,7 +793,19 @@ export const bakeryDirectoryService = {
       cityCode: safeCity,
       level: safeLevel,
       visibility: 'public',
-      updatedAt: Date.now(),
+      rankTier: localRanked.rankTier,
+      rankDivision: localRanked.rankDivision,
+      lp: localRanked.lp,
+      eloRating: localRanked.eloRating,
+      wins: localRanked.wins,
+      losses: localRanked.losses,
+      presenceStatus: 'online',
+      lastActiveAt: nowMs,
+      avatarUrl: localAvatar.avatarUrl,
+      avatarPreset: localAvatar.avatarPreset,
+      equippedTitle: localTitle,
+      equippedFrame: localFrame,
+      updatedAt: nowMs,
     };
 
     saveLocalIdentityProfile(params.accountId || 'guest', profile);
@@ -629,6 +818,32 @@ export const bakeryDirectoryService = {
       const profileRef = doc(db, 'bakeryProfiles', fbUid);
       try {
         const existingSnap = await withTimeout(getDoc(profileRef), 'profile_get');
+        const existingData = existingSnap.exists() ? existingSnap.data() : null;
+        const mergedRanked = existingData && typeof existingData.rankTier === 'string'
+          ? sanitizeRankedStats({
+              rankTier: existingData.rankTier as BakeryRankTier,
+              rankDivision: existingData.rankDivision as BakeryRankDivision,
+              lp: Number(existingData.lp ?? localRanked.lp),
+              eloRating: Number(existingData.eloRating ?? localRanked.eloRating),
+              wins: Number(existingData.wins ?? localRanked.wins),
+              losses: Number(existingData.losses ?? localRanked.losses),
+            })
+          : localRanked;
+
+        const mergedAvatarUrl =
+          localAvatar.avatarUrl || sanitizeAvatarUrl(existingData?.avatarUrl);
+        const mergedAvatarPreset = isValidAvatarPreset(localAvatar.avatarPreset)
+          ? localAvatar.avatarPreset
+          : isValidAvatarPreset(existingData?.avatarPreset)
+            ? existingData.avatarPreset
+            : deriveDefaultAvatarPreset(cleanedName);
+        const mergedTitle: BakeryTitleId = isValidBakeryTitleId(existingData?.equippedTitle)
+          ? existingData.equippedTitle
+          : localTitle;
+        const mergedFrame: BakeryAvatarFrameId = isValidAvatarFrameId(existingData?.equippedFrame)
+          ? existingData.equippedFrame
+          : localFrame;
+
         const payload = {
           uid: fbUid,
           bakeryName: cleanedName,
@@ -641,6 +856,18 @@ export const bakeryDirectoryService = {
           cityCode: safeCity,
           level: safeLevel,
           visibility: 'public' as const,
+          rankTier: mergedRanked.rankTier,
+          rankDivision: mergedRanked.rankDivision,
+          lp: mergedRanked.lp,
+          eloRating: mergedRanked.eloRating,
+          wins: mergedRanked.wins,
+          losses: mergedRanked.losses,
+          presenceStatus: 'online' as const,
+          lastActiveAt: nowMs,
+          avatarUrl: mergedAvatarUrl,
+          avatarPreset: mergedAvatarPreset,
+          equippedTitle: mergedTitle,
+          equippedFrame: mergedFrame,
         };
 
         if (existingSnap.exists()) {
@@ -661,7 +888,18 @@ export const bakeryDirectoryService = {
             'profile_create',
           );
         }
-        return { ok: true, profile, syncedToCloud: true };
+        return {
+          ok: true,
+          profile: {
+            ...profile,
+            ...mergedRanked,
+            avatarUrl: mergedAvatarUrl,
+            avatarPreset: mergedAvatarPreset,
+            equippedTitle: mergedTitle,
+            equippedFrame: mergedFrame,
+          },
+          syncedToCloud: true,
+        };
       } catch (err) {
         if (isPermissionDeniedError(err)) {
           try {
@@ -975,6 +1213,7 @@ export const bakeryDirectoryService = {
     ok: boolean;
     status: 'added' | 'already_added' | 'network_error' | 'invalid_target';
     contact?: BakeryFriendContact;
+    syncedToCloud?: boolean;
   }> {
     if (
       !target ||
@@ -982,27 +1221,33 @@ export const bakeryDirectoryService = {
       !SAFE_ID_PATTERN.test(target.uid) ||
       !isValidTagCode(target.tagCode)
     ) {
-      return { ok: false, status: 'invalid_target' };
+      return { ok: false, status: 'invalid_target', syncedToCloud: false };
     }
 
     const fbUid = getActiveVerifiedFirebaseUid();
     const effectiveOwnerId = fbUid || accountId || 'guest';
     if (target.uid === effectiveOwnerId) {
-      return { ok: false, status: 'invalid_target' };
-    }
-
-    const existingLocal = readLocalFriends(effectiveOwnerId);
-    if (
-      existingLocal.some(
-        (f) => f.friendUid === target.uid || f.fullTag.toLowerCase() === target.fullTag.toLowerCase(),
-      )
-    ) {
-      return { ok: true, status: 'already_added' };
+      return { ok: false, status: 'invalid_target', syncedToCloud: false };
     }
 
     const cleanedName = cleanBakeryName(target.bakeryName) || 'Panadería';
     const cleanedTag = target.tagCode.trim();
     const fullTag = `${cleanedName}#${cleanedTag}`;
+    const fullTagLower = fullTag.toLowerCase();
+
+    const existingLocal = readLocalFriends(effectiveOwnerId);
+    const existingMatch = existingLocal.find(
+      (f) => f.friendUid === target.uid || f.fullTag.toLowerCase() === fullTagLower,
+    );
+    if (existingMatch) {
+      return {
+        ok: true,
+        status: 'already_added',
+        contact: existingMatch,
+        syncedToCloud: Boolean(fbUid),
+      };
+    }
+
     const safeCity =
       (target.cityCode || 'mx')
         .trim()
@@ -1022,9 +1267,10 @@ export const bakeryDirectoryService = {
       addedAt: Date.now(),
     };
 
+    let syncedToCloud = false;
     if (fbUid) {
       if (!isNavigatorOnline()) {
-        return { ok: false, status: 'network_error' };
+        return { ok: false, status: 'network_error', syncedToCloud: false };
       }
       const path = `users/${fbUid}/friends/${target.uid}`;
       const friendRef = doc(db, 'users', fbUid, 'friends', target.uid);
@@ -1033,10 +1279,12 @@ export const bakeryDirectoryService = {
         if (snap.exists()) {
           const updatedList = [
             newContact,
-            ...existingLocal.filter((f) => f.friendUid !== target.uid),
+            ...existingLocal.filter(
+              (f) => f.friendUid !== target.uid && f.fullTag.toLowerCase() !== fullTagLower,
+            ),
           ];
           writeLocalFriends(effectiveOwnerId, updatedList);
-          return { ok: true, status: 'already_added', contact: newContact };
+          return { ok: true, status: 'already_added', contact: newContact, syncedToCloud: true };
         }
 
         await withTimeout(
@@ -1052,6 +1300,7 @@ export const bakeryDirectoryService = {
           }),
           'add_friend',
         );
+        syncedToCloud = true;
       } catch (err) {
         if (isPermissionDeniedError(err)) {
           try {
@@ -1060,17 +1309,45 @@ export const bakeryDirectoryService = {
             // Continuar para informar error en UI
           }
         }
-        return { ok: false, status: 'network_error' };
+        return { ok: false, status: 'network_error', syncedToCloud: false };
+      }
+
+      // Sincronizar también la relación bidireccional en `/friendships/{uidA__uidB}` para que el otro jugador lo vea en tiempo real
+      const selfLocal = loadLocalIdentityProfile(fbUid) ?? loadLocalIdentityProfile(accountId);
+      if (selfLocal && !target.uid.startsWith('community_')) {
+        void multiplayerDuelService.createBidirectionalFriendship({
+          self: {
+            uid: fbUid,
+            bakeryName: selfLocal.bakeryName,
+            tagCode: selfLocal.tagCode,
+            fullTag: selfLocal.fullTag,
+            cityCode: selfLocal.cityCode,
+            level: selfLocal.level,
+          },
+          target: {
+            uid: target.uid,
+            bakeryName: cleanedName,
+            tagCode: cleanedTag,
+            fullTag,
+            cityCode: safeCity,
+            level: safeLevel,
+          },
+        });
       }
     }
 
-    const updatedLocal = [newContact, ...existingLocal];
+    const updatedLocal = [
+      newContact,
+      ...existingLocal.filter(
+        (f) => f.friendUid !== target.uid && f.fullTag.toLowerCase() !== fullTagLower,
+      ),
+    ];
     writeLocalFriends(effectiveOwnerId, updatedLocal);
-    return { ok: true, status: 'added', contact: newContact };
+    return { ok: true, status: 'added', contact: newContact, syncedToCloud };
   },
 
   /**
-   * Elimina una panadería de la lista de contactos del jugador.
+   * Elimina una panadería de la lista de contactos del jugador (y su enlace bidireccional).
    */
   async removeFriend(
     accountId: string | null,
@@ -1086,6 +1363,9 @@ export const bakeryDirectoryService = {
       const path = `users/${fbUid}/friends/${friendUid}`;
       try {
         await withTimeout(deleteDoc(doc(db, 'users', fbUid, 'friends', friendUid)), 'remove_friend');
+        if (!friendUid.startsWith('community_')) {
+          void multiplayerDuelService.removeBidirectionalFriendship(friendUid);
+        }
       } catch (err) {
         if (isPermissionDeniedError(err)) {
           try {
@@ -1101,5 +1381,342 @@ export const bakeryDirectoryService = {
     const nextLocal = readLocalFriends(effectiveOwnerId).filter((f) => f.friendUid !== friendUid);
     writeLocalFriends(effectiveOwnerId, nextLocal);
     return { ok: true };
+  },
+
+  /**
+   * Suscripción en tiempo real (`onSnapshot`) a la lista de amigos combinando la subcolección privada
+   * `/users/{uid}/friends` y las amistades bidireccionales `/friendships`.
+   */
+  subscribeToFriendsRealtime(
+    accountId: string | null,
+    onFriendsChange: (friends: BakeryFriendContact[]) => void,
+  ): Unsubscribe {
+    const signedInUid = getActiveSignedInFirebaseUid();
+    const safeAccount = signedInUid || accountId || 'guest';
+
+    // Emisión inicial desde caché local para 0ms de espera
+    onFriendsChange(readLocalFriends(safeAccount));
+
+    if (!signedInUid || !isNavigatorOnline()) {
+      return () => {};
+    }
+
+    const privateMap = new Map<string, BakeryFriendContact>();
+    const biMap = new Map<string, BakeryFriendContact>();
+
+    const emitMerged = () => {
+      const merged = new Map<string, BakeryFriendContact>();
+      for (const [k, v] of biMap.entries()) merged.set(k, v);
+      for (const [k, v] of privateMap.entries()) merged.set(k, v);
+      const list = Array.from(merged.values()).sort((a, b) => b.addedAt - a.addedAt);
+      writeLocalFriends(signedInUid, list);
+      onFriendsChange(list);
+    };
+
+    const qPrivate = query(
+      collection(db, 'users', signedInUid, 'friends'),
+      where('ownerId', '==', signedInUid),
+      limit(50),
+    );
+    const unsubPrivate = onSnapshot(
+      qPrivate,
+      (snap) => {
+        privateMap.clear();
+        for (const docSnap of snap.docs) {
+          const data = docSnap.data();
+          const friendUid =
+            typeof data.friendUid === 'string' && data.friendUid ? data.friendUid : docSnap.id;
+          const bakeryName =
+            typeof data.bakeryName === 'string' ? cleanBakeryName(data.bakeryName) : 'Panadería';
+          const tagCode =
+            typeof data.tagCode === 'string' && isValidTagCode(data.tagCode) ? data.tagCode : '0000';
+          const fullTag =
+            typeof data.fullTag === 'string' && data.fullTag.includes('#')
+              ? data.fullTag
+              : `${bakeryName}#${tagCode}`;
+          const cityCode =
+            typeof data.cityCode === 'string' && data.cityCode ? data.cityCode : 'mx';
+          const level =
+            typeof data.level === 'number' && Number.isFinite(data.level)
+              ? Math.max(1, Math.floor(data.level))
+              : 1;
+          privateMap.set(friendUid, {
+            ownerId: signedInUid,
+            friendUid,
+            bakeryName,
+            tagCode,
+            fullTag,
+            cityCode,
+            level,
+            addedAt: parseTimestampMs(data.addedAt),
+          });
+        }
+        emitMerged();
+      },
+      (err) => {
+        if (isPermissionDeniedError(err)) {
+          try {
+            handleFirestoreError(err, OperationType.LIST, `users/${signedInUid}/friends`);
+          } catch {
+            // Mantener estado actual
+          }
+        }
+      },
+    );
+
+    const unsubBi = multiplayerDuelService.subscribeToBidirectionalFriendships(
+      (records: BidirectionalFriendshipRecord[]) => {
+        biMap.clear();
+        for (const rec of records) {
+          const isSelfA: boolean = rec.userA === signedInUid;
+          const friendUid: string = isSelfA ? rec.userB : rec.userA;
+        if (!friendUid || friendUid === signedInUid) continue;
+        biMap.set(friendUid, {
+          ownerId: signedInUid,
+          friendUid,
+          bakeryName: isSelfA ? rec.userBBakeryName : rec.userABakeryName,
+          tagCode: isSelfA ? rec.userBTagCode : rec.userATagCode,
+          fullTag: isSelfA ? rec.userBFullTag : rec.userAFullTag,
+          cityCode: isSelfA ? rec.userBCityCode : rec.userACityCode,
+          level: isSelfA ? rec.userBLevel : rec.userALevel,
+          addedAt: rec.createdAt,
+        });
+      }
+      emitMerged();
+    });
+
+    return () => {
+      unsubPrivate();
+      unsubBi();
+    };
+  },
+
+  /**
+   * Suscripción en tiempo real (`onSnapshot`) a perfiles públicos del directorio
+   * para reflejar al instante estados de presencia (`En línea`, `En sala`, `En duelo`) y rangos ELO/LP.
+   */
+  subscribeToDirectoryProfiles(
+    onProfilesMap: (profilesByUid: Record<string, BakeryIdentityProfile>) => void,
+  ): Unsubscribe {
+    const buildSeedMap = (): Record<string, BakeryIdentityProfile> => {
+      const map: Record<string, BakeryIdentityProfile> = {};
+      for (const item of readLocalDirectoryCache()) {
+        map[item.uid] = item;
+      }
+      return map;
+    };
+
+    onProfilesMap(buildSeedMap());
+
+    const signedInUid = getActiveSignedInFirebaseUid();
+    if (!signedInUid || !isNavigatorOnline()) {
+      return () => {};
+    }
+
+    const qDir = query(
+      collection(db, 'bakeryProfiles'),
+      where('visibility', '==', 'public'),
+      limit(25),
+    );
+    return onSnapshot(
+      qDir,
+      (snap) => {
+        const nextMap = buildSeedMap();
+        for (const docSnap of snap.docs) {
+          const parsed = docToIdentityProfile(
+            docSnap.id,
+            docSnap.data() as Record<string, unknown>,
+          );
+          if (parsed) {
+            upsertLocalDirectoryCache(parsed);
+            nextMap[parsed.uid] = parsed;
+          }
+        }
+        onProfilesMap(nextMap);
+      },
+      (err) => {
+        if (isPermissionDeniedError(err)) {
+          try {
+            handleFirestoreError(err, OperationType.LIST, 'bakeryProfiles');
+          } catch {
+            // Mantener mapa local
+          }
+        }
+      },
+    );
+  },
+
+  /**
+   * Actualiza la foto o avatar artesanal del jugador en Firestore (`/bakeryProfiles/{uid}`)
+   * y en caché local para que aparezca al instante en perfiles, liga y sala de duelo.
+   */
+  async updatePlayerAvatar(
+    accountId: string | null,
+    config: PlayerAvatarConfig,
+  ): Promise<{ ok: boolean; syncedToCloud: boolean }> {
+    const cleanUrl = sanitizeAvatarUrl(config.avatarUrl);
+    const cleanPreset: BakeryAvatarPreset = isValidAvatarPreset(config.avatarPreset)
+      ? config.avatarPreset
+      : 'chef_hat';
+
+    saveLocalPlayerAvatar(accountId, { avatarUrl: cleanUrl, avatarPreset: cleanPreset });
+    const fbUid = getActiveVerifiedFirebaseUid();
+    if (fbUid && fbUid !== accountId) {
+      saveLocalPlayerAvatar(fbUid, { avatarUrl: cleanUrl, avatarPreset: cleanPreset });
+    }
+
+    const localProfile = loadLocalIdentityProfile(fbUid || accountId);
+    if (localProfile) {
+      saveLocalIdentityProfile(fbUid || accountId || 'guest', {
+        ...localProfile,
+        avatarUrl: cleanUrl,
+        avatarPreset: cleanPreset,
+      });
+    }
+
+    if (!fbUid || !isNavigatorOnline()) {
+      return { ok: true, syncedToCloud: false };
+    }
+
+    const path = `bakeryProfiles/${fbUid}`;
+    const ref = doc(db, 'bakeryProfiles', fbUid);
+    try {
+      const snap = await withTimeout(getDoc(ref), 'avatar_profile_check');
+      if (snap.exists()) {
+        await withTimeout(
+          updateDoc(ref, {
+            avatarUrl: cleanUrl,
+            avatarPreset: cleanPreset,
+            updatedAt: serverTimestamp(),
+          }),
+          'avatar_profile_update',
+        );
+        return { ok: true, syncedToCloud: true };
+      }
+      return { ok: true, syncedToCloud: false };
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        try {
+          handleFirestoreError(err, OperationType.UPDATE, path);
+        } catch {
+          // Seguir con respaldo local
+        }
+      }
+      return { ok: false, syncedToCloud: false };
+    }
+  },
+
+  /**
+   * Actualiza el título competitivo equipado del jugador en Firestore (`/bakeryProfiles/{uid}`)
+   * y en respaldo local para mostrarlo en el ranking, la sala de espera y el perfil.
+   */
+  async updateEquippedTitle(
+    accountId: string | null,
+    titleId: BakeryTitleId,
+  ): Promise<{ ok: boolean; syncedToCloud: boolean }> {
+    const cleanTitle: BakeryTitleId = isValidBakeryTitleId(titleId)
+      ? titleId
+      : DEFAULT_EQUIPPED_TITLE;
+
+    saveLocalEquippedTitle(accountId, cleanTitle);
+    const fbUid = getActiveVerifiedFirebaseUid();
+    if (fbUid && fbUid !== accountId) {
+      saveLocalEquippedTitle(fbUid, cleanTitle);
+    }
+
+    const localProfile = loadLocalIdentityProfile(fbUid || accountId);
+    if (localProfile) {
+      saveLocalIdentityProfile(fbUid || accountId || 'guest', {
+        ...localProfile,
+        equippedTitle: cleanTitle,
+      });
+    }
+
+    if (!fbUid || !isNavigatorOnline()) {
+      return { ok: true, syncedToCloud: false };
+    }
+
+    const path = `bakeryProfiles/${fbUid}`;
+    const ref = doc(db, 'bakeryProfiles', fbUid);
+    try {
+      const snap = await withTimeout(getDoc(ref), 'title_profile_check');
+      if (snap.exists()) {
+        await withTimeout(
+          updateDoc(ref, {
+            equippedTitle: cleanTitle,
+            updatedAt: serverTimestamp(),
+          }),
+          'title_profile_update',
+        );
+        return { ok: true, syncedToCloud: true };
+      }
+      return { ok: true, syncedToCloud: false };
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        try {
+          handleFirestoreError(err, OperationType.UPDATE, path);
+        } catch {
+          // Seguir con respaldo local
+        }
+      }
+      return { ok: false, syncedToCloud: false };
+    }
+  },
+
+  /**
+   * Actualiza el marco de foto de perfil (Temporada 1) en Firestore (`/bakeryProfiles/{uid}`)
+   * y en respaldo local para lucirlo en la sala de espera, el ranking y el perfil.
+   */
+  async updateEquippedFrame(
+    accountId: string | null,
+    frameId: BakeryAvatarFrameId,
+  ): Promise<{ ok: boolean; syncedToCloud: boolean }> {
+    const cleanFrame: BakeryAvatarFrameId = isValidAvatarFrameId(frameId)
+      ? frameId
+      : DEFAULT_EQUIPPED_FRAME;
+
+    saveLocalEquippedFrame(accountId, cleanFrame);
+    const fbUid = getActiveVerifiedFirebaseUid();
+    if (fbUid && fbUid !== accountId) {
+      saveLocalEquippedFrame(fbUid, cleanFrame);
+    }
+
+    const localProfile = loadLocalIdentityProfile(fbUid || accountId);
+    if (localProfile) {
+      saveLocalIdentityProfile(fbUid || accountId || 'guest', {
+        ...localProfile,
+        equippedFrame: cleanFrame,
+      });
+    }
+
+    if (!fbUid || !isNavigatorOnline()) {
+      return { ok: true, syncedToCloud: false };
+    }
+
+    const path = `bakeryProfiles/${fbUid}`;
+    const ref = doc(db, 'bakeryProfiles', fbUid);
+    try {
+      const snap = await withTimeout(getDoc(ref), 'frame_profile_check');
+      if (snap.exists()) {
+        await withTimeout(
+          updateDoc(ref, {
+            equippedFrame: cleanFrame,
+            updatedAt: serverTimestamp(),
+          }),
+          'frame_profile_update',
+        );
+        return { ok: true, syncedToCloud: true };
+      }
+      return { ok: true, syncedToCloud: false };
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        try {
+          handleFirestoreError(err, OperationType.UPDATE, path);
+        } catch {
+          // Seguir con respaldo local
+        }
+      }
+      return { ok: false, syncedToCloud: false };
+    }
   },
 };

@@ -1620,6 +1620,147 @@ class BakerySoundEngine {
   }
 
   /**
+   * Alerta rítmica de cuenta regresiva / poco tiempo en duelos (sintetizada con Web Audio).
+   * Cuando `urgent` es true (últimos 5s), agrega un segundo pulso agudo claro sin estridencia.
+   */
+  public playTimeWarningTick(urgent = false) {
+    if (!this.canPlayThrottled('timeWarning', 220)) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    const pulses = urgent ? [987.77, 1318.51] : [880];
+    pulses.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = now + idx * 0.085;
+      osc.type = urgent ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.94, t + 0.07);
+
+      gain.gain.setValueAtTime(0.0006, t);
+      gain.gain.linearRampToValueAtTime(urgent ? 0.095 : 0.068, t + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0006, t + 0.095);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
+      osc.start(t);
+      osc.stop(t + 0.11);
+    });
+  }
+
+  /**
+   * Sonido brillante al sumar LP en clasificatoria o ascender de división/liga.
+   */
+  public playLpRankUp(promoted = false) {
+    if (!this.canPlayThrottled('lpRankUp', 300)) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    const notes = promoted
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98]
+      : [659.25, 880, 1174.66];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const isLast = idx === notes.length - 1;
+      const t = now + idx * (promoted ? 0.062 : 0.055);
+      const dur = isLast ? (promoted ? 0.56 : 0.34) : 0.24;
+
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.0008, t);
+      gain.gain.linearRampToValueAtTime(isLast ? 0.115 : 0.09, t + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
+      osc.start(t);
+      osc.stop(t + dur + 0.03);
+    });
+  }
+
+  /**
+   * Fanfarria triunfal cálida al ganar un Duelo de Hornos.
+   */
+  public playDuelVictory() {
+    if (!this.canPlayThrottled('duelVictory', 450)) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    const melody = [
+      { freq: 523.25, offset: 0, dur: 0.22, gain: 0.1 },
+      { freq: 659.25, offset: 0.085, dur: 0.22, gain: 0.105 },
+      { freq: 783.99, offset: 0.17, dur: 0.24, gain: 0.11 },
+      { freq: 1046.5, offset: 0.265, dur: 0.56, gain: 0.125 },
+      { freq: 1318.51, offset: 0.285, dur: 0.52, gain: 0.085 },
+    ];
+
+    melody.forEach((n) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = now + n.offset;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(n.freq, t);
+
+      gain.gain.setValueAtTime(0.0008, t);
+      gain.gain.linearRampToValueAtTime(n.gain, t + 0.016);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + n.dur);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
+      osc.start(t);
+      osc.stop(t + n.dur + 0.04);
+    });
+  }
+
+  /**
+   * Cadencia suave descendente al perder un Duelo de Hornos (expresiva pero amigable).
+   */
+  public playDuelDefeat() {
+    if (!this.canPlayThrottled('duelDefeat', 450)) return;
+    const audio = this.getSfxDestination();
+    if (!audio) return;
+    const { ctx, dest } = audio;
+    const now = ctx.currentTime;
+
+    const notes = [
+      { freq: 392.0, offset: 0, dur: 0.22, gain: 0.085 },
+      { freq: 349.23, offset: 0.14, dur: 0.22, gain: 0.08 },
+      { freq: 311.13, offset: 0.28, dur: 0.26, gain: 0.075 },
+      { freq: 261.63, offset: 0.43, dur: 0.46, gain: 0.085 },
+    ];
+
+    notes.forEach((n) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = now + n.offset;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.freq, t);
+      osc.frequency.exponentialRampToValueAtTime(n.freq * 0.985, t + n.dur);
+
+      gain.gain.setValueAtTime(0.0008, t);
+      gain.gain.linearRampToValueAtTime(n.gain, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + n.dur);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      this.bindAutoDisconnect(osc, gain);
+      osc.start(t);
+      osc.stop(t + n.dur + 0.04);
+    });
+  }
+
+  /**
    * Emite un blip melódico corto estilo diálogo cozy (Animal Crossing) sincronizado con el texto.
    * Respeta automáticamente el volumen de SFX y el silencio general.
    */

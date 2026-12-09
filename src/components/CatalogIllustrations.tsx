@@ -612,6 +612,84 @@ export const ShopItemIllustration: React.FC<ShopIllustrationProps> = ({
     );
   }
 
+  // 6) PAREDES Y MUROS ARQUITECTÓNICOS 3D
+  if (id === 'wallRusticBlock') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#F5F3EF" />
+        <rect x="7" y="10" width="34" height="4" rx="1.5" fill="#92400E" />
+        <rect x="8" y="14" width="32" height="24" rx="2" fill="#78716C" stroke="#44403C" strokeWidth="1.5" />
+        <rect x="10" y="16" width="13" height="6" rx="1" fill="#A8A29E" />
+        <rect x="25" y="16" width="13" height="6" rx="1" fill="#9E9791" />
+        <rect x="10" y="24" width="8" height="6" rx="1" fill="#9E9791" />
+        <rect x="20" y="24" width="11" height="6" rx="1" fill="#B5AFA9" />
+        <rect x="33" y="24" width="5" height="6" rx="1" fill="#A8A29E" />
+        <rect x="10" y="32" width="14" height="5" rx="1" fill="#A8A29E" />
+        <rect x="26" y="32" width="12" height="5" rx="1" fill="#9E9791" />
+      </svg>
+    );
+  }
+
+  if (id === 'wallArtisanBrick') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FFF7ED" />
+        <rect x="7" y="10" width="34" height="4" rx="1.5" fill="#9A3412" />
+        <rect x="8" y="14" width="32" height="24" rx="2" fill="#7C2D12" stroke="#431407" strokeWidth="1.5" />
+        <rect x="10" y="16" width="13" height="5.5" rx="1" fill="#C2410C" />
+        <rect x="25" y="16" width="13" height="5.5" rx="1" fill="#EA580C" />
+        <rect x="10" y="23.5" width="7" height="5.5" rx="1" fill="#EA580C" />
+        <rect x="19" y="23.5" width="11" height="5.5" rx="1" fill="#D97706" />
+        <rect x="32" y="23.5" width="6" height="5.5" rx="1" fill="#C2410C" />
+        <rect x="10" y="31" width="13" height="5.5" rx="1" fill="#D97706" />
+        <rect x="25" y="31" width="13" height="5.5" rx="1" fill="#C2410C" />
+      </svg>
+    );
+  }
+
+  if (id === 'wallWarmStucco') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
+        <rect x="7" y="10" width="34" height="3.5" rx="1.2" fill="#78350F" />
+        <rect x="8" y="13.5" width="32" height="15" fill="#FDE68A" stroke="#B45309" strokeWidth="1.4" />
+        <path d="M13 18Q18 16 23 18M26 22Q31 20 35 22" stroke="#D97706" strokeWidth="1.4" strokeLinecap="round" />
+        <rect x="8" y="28.5" width="32" height="9.5" rx="1.5" fill="#92400E" stroke="#451A03" strokeWidth="1.4" />
+        <rect x="11" y="30.5" width="11" height="5.5" rx="1" fill="#B45309" />
+        <rect x="26" y="30.5" width="11" height="5.5" rx="1" fill="#B45309" />
+      </svg>
+    );
+  }
+
+  if (id === 'wallBakeryTile') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#ECFEFF" />
+        <rect x="7" y="10" width="34" height="3.5" rx="1.2" fill="#B45309" />
+        <rect x="8" y="13.5" width="32" height="24.5" rx="2" fill="#FFFBEB" stroke="#0F766E" strokeWidth="1.5" />
+        <line x1="8" y1="21" x2="40" y2="21" stroke="#D97706" strokeWidth="1.2" />
+        <rect x="9" y="22" width="30" height="4.5" fill="#14B8A6" />
+        <line x1="8" y1="27.5" x2="40" y2="27.5" stroke="#D97706" strokeWidth="1.2" />
+        <line x1="8" y1="33" x2="40" y2="33" stroke="#D97706" strokeWidth="1.2" />
+        <line x1="18" y1="13.5" x2="18" y2="38" stroke="#D97706" strokeWidth="1.1" />
+        <line x1="29" y1="13.5" x2="29" y2="38" stroke="#D97706" strokeWidth="1.1" />
+      </svg>
+    );
+  }
+
+  if (id === 'wallWindowCounter') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#FEF3C7" />
+        <rect x="8" y="10" width="32" height="15" rx="2" fill="#BAE6FD" stroke="#78350F" strokeWidth="2" />
+        <line x1="24" y1="10" x2="24" y2="25" stroke="#78350F" strokeWidth="1.6" />
+        <rect x="6" y="24.5" width="36" height="4" rx="1.5" fill="#FFF7ED" stroke="#92400E" strokeWidth="1.4" />
+        <rect x="8" y="28.5" width="32" height="10" rx="1.5" fill="#C2410C" stroke="#7C2D12" strokeWidth="1.5" />
+        <ellipse cx="17" cy="23.5" rx="3.5" ry="1.8" fill="#F59E0B" />
+      </svg>
+    );
+  }
+
   // Adorno / Cuadro general (ornArtisanPaintingFrame y especiales VIP)
   return (
     <svg viewBox="0 0 48 48" className={className} fill="none">

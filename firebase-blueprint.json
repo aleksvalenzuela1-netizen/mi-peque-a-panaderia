@@ -188,6 +188,76 @@
           "enum": ["public"],
           "description": "Directory visibility flag."
         },
+        "rankTier": {
+          "type": "string",
+          "enum": ["masa_madre", "hornero", "panadero_artesanal", "maestro_pastelero", "gran_maestro"],
+          "description": "Competitive bakery rank tier."
+        },
+        "rankDivision": {
+          "type": "string",
+          "enum": ["IV", "III", "II", "I", "APEX"],
+          "description": "Competitive division within the tier (APEX for Gran Maestro)."
+        },
+        "lp": {
+          "type": "integer",
+          "description": "League Points (0-99 within divisions, unbounded in Gran Maestro)."
+        },
+        "eloRating": {
+          "type": "integer",
+          "description": "Competitive ELO rating used to calculate LP gains and losses."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total ranked duel victories."
+        },
+        "losses": {
+          "type": "integer",
+          "description": "Total ranked duel defeats."
+        },
+        "presenceStatus": {
+          "type": "string",
+          "enum": ["online", "in_lobby", "in_duel", "offline"],
+          "description": "Real-time player availability state shown in friends list."
+        },
+        "lastActiveAt": {
+          "type": "integer",
+          "description": "Client epoch milliseconds timestamp of the last presence update."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "Optional compressed custom profile photo (data:image/webp|jpeg|png;base64 or https URL).",
+          "minLength": 0,
+          "maxLength": 16000
+        },
+        "avatarPreset": {
+          "type": "string",
+          "enum": ["chef_hat", "croissant", "sourdough", "coffee", "cupcake", "crown"],
+          "description": "Optional artisan bakery avatar preset identifier."
+        },
+        "equippedTitle": {
+          "type": "string",
+          "enum": [
+            "aprendiz_masa",
+            "panadero_madrugador",
+            "hornero_implacable",
+            "mano_de_oro",
+            "maestro_pastelero",
+            "leyenda_horno"
+          ],
+          "description": "Optional competitive bakery title equipped by the player and displayed in Lobby and Leaderboard."
+        },
+        "equippedFrame": {
+          "type": "string",
+          "enum": [
+            "classic",
+            "s1_masa_madre",
+            "s1_hornero",
+            "s1_artesanal",
+            "s1_pastelero",
+            "s1_gran_maestro"
+          ],
+          "description": "Optional Season 1 profile photo frame equipped by the player and displayed on avatars."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -424,6 +494,403 @@
         "cityCode",
         "createdAt"
       ]
+    },
+    "BidirectionalFriendship": {
+      "title": "BidirectionalFriendship",
+      "description": "Shared bidirectional friendship document between two players keyed deterministically as uidA__uidB so both players see each other in real time.",
+      "type": "object",
+      "properties": {
+        "friendshipId": {
+          "type": "string",
+          "description": "Deterministic friendship document ID (uidA__uidB).",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userA": {
+          "type": "string",
+          "description": "Lexicographically smaller Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userB": {
+          "type": "string",
+          "description": "Lexicographically larger Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the player who initiated the friendship.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userABakeryName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "userATagCode": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
+        "userAFullTag": { "type": "string", "minLength": 6, "maxLength": 70 },
+        "userACityCode": { "type": "string", "minLength": 2, "maxLength": 16, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userALevel": { "type": "integer" },
+        "userBBakeryName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "userBTagCode": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
+        "userBFullTag": { "type": "string", "minLength": 6, "maxLength": 70 },
+        "userBCityCode": { "type": "string", "minLength": 2, "maxLength": 16, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userBLevel": { "type": "integer" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the friendship was created."
+        }
+      },
+      "required": [
+        "friendshipId",
+        "userA",
+        "userB",
+        "createdBy",
+        "userABakeryName",
+        "userATagCode",
+        "userAFullTag",
+        "userACityCode",
+        "userALevel",
+        "userBBakeryName",
+        "userBTagCode",
+        "userBFullTag",
+        "userBCityCode",
+        "userBLevel",
+        "createdAt"
+      ]
+    },
+    "DuelRoom": {
+      "title": "DuelRoom",
+      "description": "Synchronized competitive Chef-vs-Chef duel invitation and pre-match lobby room storing both chefs, rank/LP cards, mode rules, ready states, and countdown state.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostBakeryName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "hostTagCode": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
+        "hostFullTag": { "type": "string", "minLength": 6, "maxLength": 70 },
+        "hostCityCode": { "type": "string", "minLength": 2, "maxLength": 16, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostLevel": { "type": "integer" },
+        "hostRankTier": { "type": "string", "enum": ["masa_madre", "hornero", "panadero_artesanal", "maestro_pastelero", "gran_maestro"] },
+        "hostRankDivision": { "type": "string", "enum": ["IV", "III", "II", "I", "APEX"] },
+        "hostLp": { "type": "integer" },
+        "hostElo": { "type": "integer" },
+        "hostWins": { "type": "integer" },
+        "hostLosses": { "type": "integer" },
+        "hostReady": { "type": "boolean" },
+        "guestUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guestBakeryName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "guestTagCode": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
+        "guestFullTag": { "type": "string", "minLength": 6, "maxLength": 70 },
+        "guestCityCode": { "type": "string", "minLength": 2, "maxLength": 16, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guestLevel": { "type": "integer" },
+        "guestRankTier": { "type": "string", "enum": ["masa_madre", "hornero", "panadero_artesanal", "maestro_pastelero", "gran_maestro"] },
+        "guestRankDivision": { "type": "string", "enum": ["IV", "III", "II", "I", "APEX"] },
+        "guestLp": { "type": "integer" },
+        "guestElo": { "type": "integer" },
+        "guestWins": { "type": "integer" },
+        "guestLosses": { "type": "integer" },
+        "guestReady": { "type": "boolean" },
+        "modeId": { "type": "string", "enum": ["precision_rush", "artisan_combo", "grand_bakeoff"] },
+        "durationSec": { "type": "integer" },
+        "lpStake": { "type": "integer" },
+        "cityCode": { "type": "string", "minLength": 2, "maxLength": 16, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["invited", "lobby", "countdown", "active", "finished", "cancelled"] },
+        "countdownStartedAt": { "type": "integer" },
+        "hostLastSeenAt": { "type": "integer", "description": "Optional epoch ms heartbeat timestamp from the host participant." },
+        "guestLastSeenAt": { "type": "integer", "description": "Optional epoch ms heartbeat timestamp from the guest participant." },
+        "hostDisconnectedAt": { "type": "integer", "description": "Optional epoch ms timestamp when host disconnected (0 when connected)." },
+        "guestDisconnectedAt": { "type": "integer", "description": "Optional epoch ms timestamp when guest disconnected (0 when connected)." },
+        "forfeitWinnerUid": { "type": "string", "minLength": 0, "maxLength": 128, "description": "Optional UID of the participant awarded victory by opponent disconnect (>20s) or forfeit." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomId",
+        "hostUid",
+        "hostBakeryName",
+        "hostTagCode",
+        "hostFullTag",
+        "hostCityCode",
+        "hostLevel",
+        "hostRankTier",
+        "hostRankDivision",
+        "hostLp",
+        "hostElo",
+        "hostWins",
+        "hostLosses",
+        "hostReady",
+        "guestUid",
+        "guestBakeryName",
+        "guestTagCode",
+        "guestFullTag",
+        "guestCityCode",
+        "guestLevel",
+        "guestRankTier",
+        "guestRankDivision",
+        "guestLp",
+        "guestElo",
+        "guestWins",
+        "guestLosses",
+        "guestReady",
+        "modeId",
+        "durationSec",
+        "lpStake",
+        "cityCode",
+        "status",
+        "countdownStartedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DuelEmote": {
+      "title": "DuelEmote",
+      "description": "Real-time bakery-themed quick reaction/emote event sent inside an active Chef-vs-Chef duel room.",
+      "type": "object",
+      "properties": {
+        "emoteEventId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "emoteId": {
+          "type": "string",
+          "enum": [
+            "good_bread",
+            "burning",
+            "hurry",
+            "golden_point",
+            "fire_icon",
+            "croissant_icon"
+          ]
+        },
+        "sentAtMs": {
+          "type": "integer",
+          "description": "Client epoch milliseconds timestamp when the emote was dispatched."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the emote event was recorded."
+        }
+      },
+      "required": [
+        "emoteEventId",
+        "roomId",
+        "senderUid",
+        "emoteId",
+        "sentAtMs",
+        "createdAt"
+      ]
+    },
+    "DailyDuelMissionsState": {
+      "title": "DailyDuelMissionsState",
+      "description": "Private per-user daily progress and claimed rewards for the 3 competitive duel missions keyed by YYYY-MM-DD.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "duelsCompleted": { "type": "integer" },
+        "duelsWon": { "type": "integer" },
+        "highAccuracyDuels": { "type": "integer" },
+        "claimedIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["complete_1_duel", "win_2_duels", "high_accuracy_duel"]
+          }
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "dateKey",
+        "duelsCompleted",
+        "duelsWon",
+        "highAccuracyDuels",
+        "claimedIds",
+        "updatedAt"
+      ]
+    },
+    "MatchmakingQueueTicket": {
+      "title": "MatchmakingQueueTicket",
+      "description": "Live ranked matchmaking queue entry keyed by Firebase Auth UID (1 active ticket per player) enabling rank/ELO pairing and atomic duel room creation.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bakeryName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "tagCode": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
+        "fullTag": { "type": "string", "minLength": 6, "maxLength": 70 },
+        "cityCode": { "type": "string", "minLength": 2, "maxLength": 16, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "level": { "type": "integer" },
+        "rankTier": { "type": "string", "enum": ["masa_madre", "hornero", "panadero_artesanal", "maestro_pastelero", "gran_maestro"] },
+        "rankDivision": { "type": "string", "enum": ["IV", "III", "II", "I", "APEX"] },
+        "lp": { "type": "integer" },
+        "eloRating": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "losses": { "type": "integer" },
+        "status": { "type": "string", "enum": ["searching", "matched"] },
+        "matchedRoomId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "matchedWithUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "lastHeartbeatAt": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "bakeryName",
+        "tagCode",
+        "fullTag",
+        "cityCode",
+        "level",
+        "rankTier",
+        "rankDivision",
+        "lp",
+        "eloRating",
+        "wins",
+        "losses",
+        "status",
+        "matchedRoomId",
+        "matchedWithUid",
+        "joinedAt",
+        "lastHeartbeatAt",
+        "updatedAt"
+      ]
+    },
+    "DuelHistoryEntry": {
+      "title": "DuelHistoryEntry",
+      "description": "Public zero-PII Match History summary entry for a completed 10-minigame Chef-vs-Chef duel stored under /bakeryProfiles/{userId}/duelHistory/{matchId}.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "rivalUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "rivalBakeryName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "rivalTagCode": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
+        "rivalFullTag": { "type": "string", "minLength": 6, "maxLength": 70 },
+        "rivalAvatarUrl": { "type": "string", "minLength": 0, "maxLength": 16000 },
+        "rivalAvatarPreset": {
+          "type": "string",
+          "enum": ["chef_hat", "croissant", "sourdough", "coffee", "cupcake", "crown"]
+        },
+        "rivalIsRealPlayer": { "type": "boolean" },
+        "outcome": { "type": "string", "enum": ["win", "loss"] },
+        "playerScore": { "type": "integer" },
+        "rivalScore": { "type": "integer" },
+        "minigamesWon": { "type": "integer" },
+        "minigamesTotal": { "type": "integer" },
+        "accuracyPct": { "type": "integer" },
+        "lpDelta": { "type": "integer" },
+        "cityCode": { "type": "string", "minLength": 2, "maxLength": 16, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "matchId",
+        "ownerUid",
+        "rivalUid",
+        "rivalBakeryName",
+        "rivalTagCode",
+        "rivalFullTag",
+        "rivalAvatarUrl",
+        "rivalAvatarPreset",
+        "rivalIsRealPlayer",
+        "outcome",
+        "playerScore",
+        "rivalScore",
+        "minigamesWon",
+        "minigamesTotal",
+        "accuracyPct",
+        "lpDelta",
+        "cityCode",
+        "playedAtMs",
+        "createdAt"
+      ]
+    },
+    "SeasonProgressState": {
+      "title": "SeasonProgressState",
+      "description": "Private per-user competitive season progress tracking peak rank reached and claimed league reward tiers.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "seasonId": {
+          "type": "string",
+          "enum": ["s1_horno_dorado"]
+        },
+        "peakRankTier": {
+          "type": "string",
+          "enum": ["masa_madre", "hornero", "panadero_artesanal", "maestro_pastelero", "gran_maestro"]
+        },
+        "peakRankDivision": {
+          "type": "string",
+          "enum": ["IV", "III", "II", "I", "APEX"]
+        },
+        "claimedTiers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["masa_madre", "hornero", "panadero_artesanal", "maestro_pastelero", "gran_maestro"]
+          }
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "seasonId",
+        "peakRankTier",
+        "peakRankDivision",
+        "claimedTiers",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -445,6 +912,18 @@
       },
       "description": "Private per-user subcollection storing completed Chef-vs-Chef duel score breakdowns and reputation updates."
     },
+    "/users/{userId}/dailyDuelMissions/{dateKey}": {
+      "schema": {
+        "$ref": "#/entities/DailyDuelMissionsState"
+      },
+      "description": "Private per-user daily competitive duel mission progress and claimed reward IDs keyed by YYYY-MM-DD."
+    },
+    "/users/{userId}/seasonProgress/{seasonId}": {
+      "schema": {
+        "$ref": "#/entities/SeasonProgressState"
+      },
+      "description": "Private per-user Season 1 (Horno Dorado) peak rank and claimed league reward tiers."
+    },
     "/bakerySaves/{userId}": {
       "schema": {
         "$ref": "#/entities/BakerySave"
@@ -455,7 +934,37 @@
       "schema": {
         "$ref": "#/entities/BakeryDirectoryProfile"
       },
-      "description": "Public zero-PII directory of player bakery identities (NombrePanadería#1234) for multiplayer search."
+      "description": "Public zero-PII directory of player bakery identities (NombrePanadería#1234), equipped titles/frames, live presence status, and competitive rank/ELO/LP."
+    },
+    "/bakeryProfiles/{userId}/duelHistory/{matchId}": {
+      "schema": {
+        "$ref": "#/entities/DuelHistoryEntry"
+      },
+      "description": "Public zero-PII Match History of recent 10-minigame Chef-vs-Chef duels viewable from any player's profile modal."
+    },
+    "/friendships/{friendshipId}": {
+      "schema": {
+        "$ref": "#/entities/BidirectionalFriendship"
+      },
+      "description": "Shared bidirectional friendships between two authenticated players enabling real-time friend list synchronization via onSnapshot."
+    },
+    "/duelRooms/{roomId}": {
+      "schema": {
+        "$ref": "#/entities/DuelRoom"
+      },
+      "description": "Real-time Chef-vs-Chef duel invitations and synchronized competitive pre-match lobbies."
+    },
+    "/duelRooms/{roomId}/emotes/{emoteId}": {
+      "schema": {
+        "$ref": "#/entities/DuelEmote"
+      },
+      "description": "Real-time quick bakery reactions/emotes exchanged between duel participants inside a duel room."
+    },
+    "/matchmakingQueue/{userId}": {
+      "schema": {
+        "$ref": "#/entities/MatchmakingQueueTicket"
+      },
+      "description": "Real-time Quick Ranked Matchmaking queue keyed by player UID (1 ticket per player) supporting ELO-based pairing and atomic duel room handoff."
     }
   }
 }

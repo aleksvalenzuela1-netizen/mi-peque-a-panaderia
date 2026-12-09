@@ -29,20 +29,33 @@ import {
 import {
   create3DTitleTexture,
   createAwningTexture,
+  createBakeryCeramicWallNormalTexture,
+  createBakeryCeramicWallTexture,
   createBakeryTileTexture,
+  createBrickNormalTexture,
   createBrickTexture,
   createChalkboardTexture,
+  createClayRoofTileNormalTexture,
+  createClayRoofTileTexture,
+  createCobbleNormalTexture,
   createCobbleTexture,
   createContactShadowTexture,
   createGlowingSignTexture,
   createNeighborSignTexture,
   createOakWoodTexture,
+  createRusticBlockNormalTexture,
+  createRusticBlockTexture,
+  createSidewalkFlagstoneTexture,
+  createSidewalkNormalTexture,
   createStreetTexture,
+  createStuccoNormalTexture,
+  createStuccoPlasterTexture,
   createRadialLightPoolTexture,
   createHeadlightBeamTexture,
   createWindowWoodFrameTexture,
   createWindowPaneTexture,
   createWarmInteriorWindowTexture,
+  createWoodNormalTexture,
   paintAwningCanvas,
   paintChalkboardCanvas,
   paintGlowingSignCanvas,
@@ -201,6 +214,8 @@ export interface BakerySceneRefs {
   setOutdoorZones: (patioLeft: boolean, patioRight: boolean, parking: boolean) => void;
   setFloorStyleMap: (tex: THREE.CanvasTexture) => void;
   setAwningStyle: (style: AwningStyleConfig, bakeryName: string, lang?: 'es' | 'en') => void;
+  setFrontWallCutaway: (cutaway: boolean) => void;
+  setPerimeterWallFinish: (wallItemId: ShopItemId | null) => void;
   floorGrimeSpots: THREE.Object3D[];
   updateBakerySignName: (bakeryName: string, lang?: 'es' | 'en') => void;
   floorZones: Record<BakeryFloorZoneId, FloorZoneSceneNode>;
@@ -611,62 +626,102 @@ export function buildBakeryWorld(
 ): BakerySceneRefs {
   const tileTex = createBakeryTileTexture(maxAnisotropy);
   const woodTex = createOakWoodTexture(maxAnisotropy);
+  const woodNormalTex = createWoodNormalTexture(maxAnisotropy);
   const brickTex = createBrickTexture(maxAnisotropy);
+  const brickNormalTex = createBrickNormalTexture(maxAnisotropy);
+  const clayRoofTex = createClayRoofTileTexture(maxAnisotropy);
+  const clayRoofNormalTex = createClayRoofTileNormalTexture(maxAnisotropy);
+  const stuccoTex = createStuccoPlasterTexture(maxAnisotropy);
+  const stuccoNormalTex = createStuccoNormalTexture(maxAnisotropy);
+  const sidewalkTex = createSidewalkFlagstoneTexture(maxAnisotropy);
+  const sidewalkNormalTex = createSidewalkNormalTexture(maxAnisotropy);
   const cobbleTex = createCobbleTexture(maxAnisotropy);
+  const cobbleNormalTex = createCobbleNormalTexture(maxAnisotropy);
   const awningTex = createAwningTexture(maxAnisotropy);
   const windowWoodTex = createWindowWoodFrameTexture(maxAnisotropy);
   const windowPaneTex = createWindowPaneTexture(maxAnisotropy);
   const warmInteriorWinTex = createWarmInteriorWindowTexture(maxAnisotropy);
   const contactShadowTex = createContactShadowTexture();
 
-  // Materiales compartidos PBR estilizados, limpios y vibrantes (estética tycoon isométrica artesanal)
-  const oakMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.48, metalness: 0.04 });
-  const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x6b3a1d, roughness: 0.52, metalness: 0.05 });
-  const windowFrameWoodMat = new THREE.MeshStandardMaterial({
-    map: windowWoodTex,
-    roughness: 0.4,
-    metalness: 0.06,
-  });
-  const windowMetalTrimMat = new THREE.MeshStandardMaterial({
-    color: 0x2d2624,
-    roughness: 0.32,
-    metalness: 0.72,
-  });
-  const terracottaTrimMat = new THREE.MeshStandardMaterial({
-    color: 0xd94b3d,
-    roughness: 0.48,
-    metalness: 0.04,
-  });
-  const crimsonBakeryMat = new THREE.MeshStandardMaterial({
-    color: 0xd9383c,
+  // Materiales compartidos PBR estilizados, cálidos y táctiles (ladrillo cocido, roble, barro, latón)
+  const oakMat = new THREE.MeshStandardMaterial({
+    map: woodTex,
+    normalMap: woodNormalTex,
+    normalScale: new THREE.Vector2(0.42, 0.42),
     roughness: 0.46,
     metalness: 0.04,
   });
+  const darkWoodMat = new THREE.MeshStandardMaterial({
+    color: 0x5c3017,
+    normalMap: woodNormalTex,
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    roughness: 0.5,
+    metalness: 0.05,
+  });
+  const windowFrameWoodMat = new THREE.MeshStandardMaterial({
+    map: windowWoodTex,
+    normalMap: woodNormalTex,
+    normalScale: new THREE.Vector2(0.28, 0.28),
+    roughness: 0.38,
+    metalness: 0.06,
+  });
+  const windowMetalTrimMat = new THREE.MeshStandardMaterial({
+    color: 0x2b2421,
+    roughness: 0.3,
+    metalness: 0.76,
+  });
+  const terracottaTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xc95239,
+    roughness: 0.62,
+    metalness: 0.03,
+  });
+  const bakeryClayEaveMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: clayRoofTex,
+    normalMap: clayRoofNormalTex,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.68,
+    metalness: 0.04,
+  });
+  const crimsonBakeryMat = new THREE.MeshStandardMaterial({
+    color: 0xc93b36,
+    roughness: 0.48,
+    metalness: 0.04,
+  });
   const creamClothMat = new THREE.MeshStandardMaterial({
-    color: 0xfff8eb,
-    roughness: 0.58,
+    color: 0xfff5e3,
+    roughness: 0.62,
     metalness: 0.02,
   });
   const porcelainMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.22,
+    color: 0xfffdf8,
+    roughness: 0.2,
     metalness: 0.04,
   });
-  const creamMoldingMat = new THREE.MeshStandardMaterial({ color: 0xfffaf0, roughness: 0.44, metalness: 0.02 });
-  const wainscotMat = new THREE.MeshStandardMaterial({ color: 0xf4e8d4, roughness: 0.58, metalness: 0.02 });
-  const plasterMat = new THREE.MeshStandardMaterial({ color: 0xfff7e8, roughness: 0.68, metalness: 0.0 });
+  const creamMoldingMat = new THREE.MeshStandardMaterial({ color: 0xf8eedc, roughness: 0.48, metalness: 0.02 });
+  const wainscotMat = new THREE.MeshStandardMaterial({ color: 0xeddcc2, roughness: 0.58, metalness: 0.02 });
+  const plasterMat = new THREE.MeshStandardMaterial({
+    color: 0xfff5e2,
+    map: stuccoTex,
+    normalMap: stuccoNormalTex,
+    normalScale: new THREE.Vector2(0.35, 0.35),
+    roughness: 0.74,
+    metalness: 0.0,
+  });
   const brickMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: brickTex,
-    roughness: 0.66,
+    normalMap: brickNormalTex,
+    normalScale: new THREE.Vector2(0.82, 0.82),
+    roughness: 0.78,
     metalness: 0.02,
   });
-  const brassMat = new THREE.MeshStandardMaterial({ color: 0xf9c746, roughness: 0.22, metalness: 0.84 });
-  const copperMat = new THREE.MeshStandardMaterial({ color: 0xea7a3a, roughness: 0.26, metalness: 0.78 });
-  const marbleMat = new THREE.MeshStandardMaterial({ color: 0xfffdf7, roughness: 0.22, metalness: 0.04 });
-  const ironMat = new THREE.MeshStandardMaterial({ color: 0x353130, roughness: 0.4, metalness: 0.7 });
-  const mintAccentMat = new THREE.MeshStandardMaterial({ color: 0x16b89e, roughness: 0.42, metalness: 0.06 });
-  const coralAccentMat = new THREE.MeshStandardMaterial({ color: 0xf0544f, roughness: 0.44, metalness: 0.04 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0xeeb943, roughness: 0.22, metalness: 0.86 });
+  const copperMat = new THREE.MeshStandardMaterial({ color: 0xd96e34, roughness: 0.26, metalness: 0.8 });
+  const marbleMat = new THREE.MeshStandardMaterial({ color: 0xfcf7ed, roughness: 0.22, metalness: 0.04 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x2f2b2a, roughness: 0.38, metalness: 0.74 });
+  const mintAccentMat = new THREE.MeshStandardMaterial({ color: 0x1e9b85, roughness: 0.46, metalness: 0.05 });
+  const coralAccentMat = new THREE.MeshStandardMaterial({ color: 0xd94e3f, roughness: 0.48, metalness: 0.04 });
   const furnitureShadowMat = new THREE.MeshBasicMaterial({
     map: contactShadowTex,
     transparent: true,
@@ -746,10 +801,12 @@ export function buildBakeryWorld(
   const shopItemClickTargets: THREE.Object3D[] = [];
   const movableClickTargets: THREE.Object3D[] = [];
 
-  // 1. Terreno extendido exterior, banquetas y calle frontal
+  // 1. Terreno extendido exterior, banquetas de piedra arenisca cálida y calle frontal
   const groundMat = new THREE.MeshStandardMaterial({
     map: cobbleTex,
-    roughness: 0.9,
+    normalMap: cobbleNormalTex,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughness: 0.86,
     metalness: 0.0,
   });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(110, 110), groundMat);
@@ -758,8 +815,15 @@ export function buildBakeryWorld(
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.85 });
-  const curbMat = new THREE.MeshStandardMaterial({ color: 0xb0b5bc, roughness: 0.6 });
+  const sidewalkMat = new THREE.MeshStandardMaterial({
+    color: 0xd8cab6,
+    map: sidewalkTex,
+    normalMap: sidewalkNormalTex,
+    normalScale: new THREE.Vector2(0.5, 0.5),
+    roughness: 0.82,
+    metalness: 0.02,
+  });
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0xc2b29b, roughness: 0.68, metalness: 0.02 });
 
   const sidewalk = new THREE.Mesh(new THREE.BoxGeometry(58, 0.1, 4.4), sidewalkMat);
   sidewalk.position.set(0, 0.05, 6.7);
@@ -1119,9 +1183,15 @@ export function buildBakeryWorld(
   wallGroup.add(rightWallGroup);
 
   // 2d. Fachada frontal con alas laterales expandibles, ventanales panorámicos sin obstrucción y puerta amplia
+  const frontUpperCutawayNodes: THREE.Object3D[] = [];
+  const frontLowerCutawayGroups: THREE.Object3D[] = [];
+
   function createFrontWing(centerX: number): THREE.Group {
     const wing = new THREE.Group();
     wing.position.set(centerX, 0, 4.5);
+    const lowerBaseGroup = new THREE.Group();
+    const upperCutawayGroup = new THREE.Group();
+
     const wall = new THREE.Mesh(new THREE.BoxGeometry(3.75, 1.15, 0.24), brickMat);
     wall.position.set(0, 0.575, 0);
     wall.castShadow = true;
@@ -1174,19 +1244,80 @@ export function buildBakeryWorld(
     baySheen.position.set(0, 1.74, 0.025);
     baySheen.renderOrder = 7;
 
-    // Tira sutil de luz cálida interior en el alféizar al caer la tarde o llover
+    // Tira cálida interior en el alféizar + repisa escaparate con panes dorados visibles desde la calle
     const innerSillGlow = new THREE.Mesh(
-      new THREE.BoxGeometry(3.38, 0.024, 0.06),
-      bakeryWarmGlowMat,
+      new THREE.BoxGeometry(3.38, 0.028, 0.08),
+      warmLedMat,
     );
     innerSillGlow.position.set(0, 1.24, -0.09);
 
-    wing.add(
+    const showcaseLedge = new THREE.Mesh(new THREE.BoxGeometry(3.26, 0.055, 0.42), oakMat);
+    showcaseLedge.position.set(0, 1.24, -0.26);
+    showcaseLedge.receiveShadow = true;
+    upperCutawayGroup.add(showcaseLedge);
+
+    const displayBreadOrder: Array<{ id: CoreProductId; x: number; rotY: number; scale: number }> =
+      centerX < 0
+        ? [
+            { id: 'baguette', x: -1.05, rotY: 0.28, scale: 1.08 },
+            { id: 'croissant', x: -0.35, rotY: -0.25, scale: 1.12 },
+            { id: 'hogaza', x: 0.42, rotY: 0.15, scale: 1.08 },
+            { id: 'brioche', x: 1.08, rotY: 0.35, scale: 1.06 },
+          ]
+        : [
+            { id: 'hogaza', x: -1.02, rotY: -0.2, scale: 1.08 },
+            { id: 'croissant', x: -0.32, rotY: 0.3, scale: 1.12 },
+            { id: 'baguette', x: 0.44, rotY: -0.32, scale: 1.08 },
+            { id: 'tarta', x: 1.06, rotY: 0.12, scale: 0.96 },
+          ];
+    for (const item of displayBreadOrder) {
+      const tray = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.21, 0.035, 12), brassMat);
+      tray.position.set(item.x, 1.28, -0.26);
+      const pastry = createBreadPiece(item.id);
+      pastry.position.set(item.x, 1.305, -0.26);
+      pastry.rotation.y = item.rotY;
+      pastry.scale.setScalar(item.scale);
+      upperCutawayGroup.add(tray, pastry);
+    }
+
+    // Alero inclinado de tejas de barro artesanal sobre cada ventanal panorámico
+    const eaveRoof = new THREE.Mesh(new THREE.BoxGeometry(3.96, 0.11, 0.88), bakeryClayEaveMat);
+    eaveRoof.position.set(0, 2.48, 0.28);
+    eaveRoof.rotation.x = 0.32;
+    eaveRoof.castShadow = true;
+    eaveRoof.receiveShadow = true;
+    const eaveFascia = new THREE.Mesh(new THREE.BoxGeometry(3.98, 0.08, 0.07), darkWoodMat);
+    eaveFascia.position.set(0, 2.34, 0.7);
+    upperCutawayGroup.add(eaveRoof, eaveFascia);
+
+    // Jardinera exterior de terracota con follaje suave y flores cálidas bajo el ventanal
+    const planterBox = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.24, 0.28), terracottaTrimMat);
+    planterBox.position.set(0, 1.01, 0.26);
+    planterBox.castShadow = true;
+    const planterRim = new THREE.Mesh(new THREE.BoxGeometry(2.54, 0.055, 0.33), creamMoldingMat);
+    planterRim.position.set(0, 1.13, 0.26);
+    const planterFoliageMat = new THREE.MeshStandardMaterial({ color: 0x5c9652, roughness: 0.78 });
+    const planterBloomA = new THREE.MeshStandardMaterial({ color: 0xf47a55, roughness: 0.52 });
+    const planterBloomB = new THREE.MeshStandardMaterial({ color: 0xf7c948, roughness: 0.52 });
+    const planterSoil = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.14, 0.22), planterFoliageMat);
+    planterSoil.position.set(0, 1.18, 0.26);
+    lowerBaseGroup.add(planterBox, planterRim, planterSoil);
+    for (let f = -3; f <= 3; f++) {
+      const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11 + (Math.abs(f) % 2) * 0.025, 0), planterFoliageMat);
+      bush.position.set(f * 0.32, 1.24, 0.27 + (f % 2) * 0.04);
+      const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.048, 7, 6), f % 2 === 0 ? planterBloomA : planterBloomB);
+      bloom.position.set(f * 0.32 + 0.05, 1.32, 0.31);
+      lowerBaseGroup.add(bush, bloom);
+    }
+
+    lowerBaseGroup.add(
       wall,
       plinth,
       sill,
       sillUnderAccent,
       trim,
+    );
+    upperCutawayGroup.add(
       winPostL,
       winPostR,
       winTopLint,
@@ -1198,6 +1329,9 @@ export function buildBakeryWorld(
       baySheen,
       innerSillGlow,
     );
+    wing.add(lowerBaseGroup, upperCutawayGroup);
+    frontLowerCutawayGroups.push(lowerBaseGroup);
+    frontUpperCutawayNodes.push(upperCutawayGroup);
     return wing;
   }
 
@@ -1232,10 +1366,21 @@ export function buildBakeryWorld(
   const transomGlass = new THREE.Mesh(new THREE.BoxGeometry(3.12, 0.16, 0.14), bakeryWarmGlowMat);
   transomGlass.position.set(0, 2.54, 4.59);
   wallGroup.add(doorInnerTrimL, doorInnerTrimR, doorHeaderCrown, transomFrame, transomGlass);
+  frontUpperCutawayNodes.push(
+    doorPostL,
+    doorPostR,
+    doorInnerTrimL,
+    doorInnerTrimR,
+    doorHeader,
+    doorHeaderCrown,
+    transomFrame,
+    transomGlass,
+  );
   for (const mx of [-0.78, 0, 0.78]) {
     const tBar = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.19, 0.18), brassMat);
     tBar.position.set(mx, 2.54, 4.6);
     wallGroup.add(tBar);
+    frontUpperCutawayNodes.push(tBar);
   }
 
   // Hojas francesas acristaladas abiertas hacia afuera sin invadir el paso de entrada
@@ -1263,6 +1408,7 @@ export function buildBakeryWorld(
     dHandle.position.set(-side * 0.56, 1.02, 0.05);
     doorLeaf.add(dStileL, dStileR, dKick, dMidRail, dTopRail, dPane, dSheen, dHandle);
     wallGroup.add(doorLeaf);
+    frontLowerCutawayGroups.push(doorLeaf);
   }
 
   for (const dx of [-1.78, 1.78]) {
@@ -1271,11 +1417,12 @@ export function buildBakeryWorld(
     const pCollar = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.06, 0.38), brassMat);
     pCollar.position.set(dx, 2.34, 4.5);
     wallGroup.add(pBase, pCollar);
+    frontUpperCutawayNodes.push(pCollar);
   }
 
-  // Toldo rayado vivo exterior sobre entrada amplia (personalizable por sucursal)
+  // Toldo rayado vivo exterior sobre entrada amplia (personalizable por sucursal) con cenefa ondulada y ménsulas de hierro
   let activeAwningStyle: AwningStyleConfig = AWNING_STYLES_CATALOG[0];
-  const awningMat = new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.72 });
+  const awningMat = new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.76 });
   const awning = new THREE.Mesh(
     new THREE.BoxGeometry(5.5, 0.09, 1.24),
     awningMat,
@@ -1283,6 +1430,48 @@ export function buildBakeryWorld(
   awning.position.set(0, 2.32, 5.08);
   awning.rotation.x = 0.28;
   awning.castShadow = true;
+
+  // Cenefa festoneada cálida y ménsulas de hierro forjado + faroles de latón junto a la entrada
+  const awningValanceGroup = new THREE.Group();
+  for (let s = -5; s <= 5; s++) {
+    const scallop = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.24, 0.045, 10),
+      s % 2 === 0 ? terracottaTrimMat : creamClothMat,
+    );
+    scallop.rotation.x = Math.PI / 2;
+    scallop.position.set(s * 0.49, 2.09, 5.66);
+    awningValanceGroup.add(scallop);
+  }
+  for (const bx of [-2.45, 2.45]) {
+    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.1), ironMat);
+    bracket.position.set(bx, 2.15, 5.06);
+    bracket.rotation.x = -0.32;
+    awningValanceGroup.add(bracket);
+  }
+  // Faroles artesanales de latón cálido flanqueando la puerta de entrada
+  for (const sx of [-2.02, 2.02]) {
+    const sconce = new THREE.Group();
+    sconce.position.set(sx, 1.88, 4.68);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.22), ironMat);
+    arm.position.set(0, 0.08, 0.06);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.12, 6), brassMat);
+    cap.position.set(0, 0.16, 0.14);
+    const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.068, 0.19, 8), warmLedMat);
+    bulb.position.set(0, 0.02, 0.14);
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), brassMat);
+    finial.position.set(0, -0.1, 0.14);
+    sconce.add(arm, cap, bulb, finial);
+    wallGroup.add(sconce);
+    frontUpperCutawayNodes.push(sconce);
+  }
+  // Dos macetas de terracota con olivo/laurel frondoso flanqueando los pilares de entrada
+  for (const px of [-2.12, 2.12]) {
+    const entryPlant = createDecorativePottedPlant(0.92, px < 0 ? 0xf27954 : 0xf4c443);
+    entryPlant.position.set(px, 0.1, 4.95);
+    addFurnitureShadow(entryPlant, 0.72, 0.72, 0.015);
+    wallGroup.add(entryPlant);
+  }
+  wallGroup.add(awningValanceGroup);
 
   // Letrero luminoso de marquesina elevado y ligeramente inclinado para leer el nombre del local con claridad
   const facadeSignGroup = new THREE.Group();
@@ -1339,6 +1528,13 @@ export function buildBakeryWorld(
     doorPostR,
     doorHeader,
     awning,
+    openSignFrame,
+    openSignMesh,
+  );
+  frontUpperCutawayNodes.push(
+    awning,
+    awningValanceGroup,
+    facadeSignGroup,
     openSignFrame,
     openSignMesh,
   );
@@ -1412,7 +1608,50 @@ export function buildBakeryWorld(
     bulb.position.y = -0.05;
     pendant.add(cord, shade, rimRing, bulb);
     wallGroup.add(pendant);
+    frontUpperCutawayNodes.push(pendant);
   }
+
+  let frontWallCutawayActive = false;
+  const setFrontWallCutaway = (cutaway: boolean) => {
+    if (frontWallCutawayActive === cutaway) return;
+    frontWallCutawayActive = cutaway;
+    for (let i = 0; i < frontUpperCutawayNodes.length; i++) {
+      frontUpperCutawayNodes[i].visible = !cutaway;
+    }
+    const targetScaleY = cutaway ? 0.34 : 1.0;
+    for (let i = 0; i < frontLowerCutawayGroups.length; i++) {
+      frontLowerCutawayGroups[i].scale.y = targetScaleY;
+    }
+  };
+
+  let activePerimeterFinish: ShopItemId | null = null;
+  const setPerimeterWallFinish = (wallItemId: ShopItemId | null) => {
+    const baseId = wallItemId ? (getBaseMovableId(wallItemId) as ShopItemId) : null;
+    if (activePerimeterFinish === baseId) return;
+    activePerimeterFinish = baseId;
+    if (baseId === 'wallRusticBlock') {
+      plasterMat.map = createRusticBlockTexture(maxAnisotropy);
+      plasterMat.normalMap = createRusticBlockNormalTexture(maxAnisotropy);
+      plasterMat.normalScale.set(0.72, 0.72);
+      plasterMat.roughness = 0.84;
+    } else if (baseId === 'wallArtisanBrick' || baseId === 'wallWindowCounter') {
+      plasterMat.map = brickTex;
+      plasterMat.normalMap = brickNormalTex;
+      plasterMat.normalScale.set(0.68, 0.68);
+      plasterMat.roughness = 0.68;
+    } else if (baseId === 'wallBakeryTile') {
+      plasterMat.map = createBakeryCeramicWallTexture(maxAnisotropy);
+      plasterMat.normalMap = createBakeryCeramicWallNormalTexture(maxAnisotropy);
+      plasterMat.normalScale.set(0.55, 0.55);
+      plasterMat.roughness = 0.28;
+    } else {
+      plasterMat.map = stuccoTex;
+      plasterMat.normalMap = stuccoNormalTex;
+      plasterMat.normalScale.set(0.38, 0.38);
+      plasterMat.roughness = 0.68;
+    }
+    plasterMat.needsUpdate = true;
+  };
 
   // Jardineras exteriores con arbustos frondosos y flores de colores vivos (separadas de la puerta ancha)
   const planterPositions: Array<[number, number]> = [
@@ -3140,26 +3379,46 @@ export function buildBakeryWorld(
   scene.add(thiefGroup);
 
   // 9. Entorno urbano rediseñado: edificios vecinos, casas acogedoras, aceras, faroles y árboles
-  // Geometrías y materiales compartidos de bajo poligonaje para mantener FPS fluidos en Android gama baja
-  const pastelRoofMat = new THREE.MeshStandardMaterial({ color: 0xe66d4c, roughness: 0.72 });
-  const pastelSlateRoofMat = new THREE.MeshStandardMaterial({ color: 0x5c89ab, roughness: 0.7 });
-  const creamTrimMat = new THREE.MeshStandardMaterial({ color: 0xfffaf0, roughness: 0.58 });
-  const cityShutterMat = new THREE.MeshStandardMaterial({ color: 0x3b7a8c, roughness: 0.65 });
-  const cityTrimMat = new THREE.MeshStandardMaterial({ color: 0xf9f1e2, roughness: 0.62 });
-  const chimneyBrickMat = new THREE.MeshStandardMaterial({ color: 0xa6533b, roughness: 0.82 });
-  const flowerBlossomMatA = new THREE.MeshStandardMaterial({ color: 0xff6b7a, roughness: 0.55 });
-  const flowerBlossomMatB = new THREE.MeshStandardMaterial({ color: 0xffcf40, roughness: 0.55 });
+  // Materiales compartidos con texturas PBR artesanales (tejas de barro, estuco suave, follaje natural)
+  const pastelRoofMat = new THREE.MeshStandardMaterial({
+    color: 0xf4a07c,
+    map: clayRoofTex,
+    normalMap: clayRoofNormalTex,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.72,
+    metalness: 0.03,
+  });
+  const pastelSlateRoofMat = new THREE.MeshStandardMaterial({
+    color: 0x6f94ae,
+    map: clayRoofTex,
+    normalMap: clayRoofNormalTex,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughness: 0.68,
+    metalness: 0.06,
+  });
+  const creamTrimMat = new THREE.MeshStandardMaterial({ color: 0xf9f0df, roughness: 0.58 });
+  const cityShutterMat = new THREE.MeshStandardMaterial({ color: 0x3b6d7c, roughness: 0.65 });
+  const cityTrimMat = new THREE.MeshStandardMaterial({ color: 0xf6ebd8, roughness: 0.62 });
+  const chimneyBrickMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: brickTex,
+    normalMap: brickNormalTex,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughness: 0.82,
+  });
+  const flowerBlossomMatA = new THREE.MeshStandardMaterial({ color: 0xf06b5c, roughness: 0.55 });
+  const flowerBlossomMatB = new THREE.MeshStandardMaterial({ color: 0xf5c443, roughness: 0.55 });
   const warmWindowMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: warmInteriorWinTex,
     emissiveMap: warmInteriorWinTex,
-    emissive: 0xffbc42,
-    emissiveIntensity: 0.85,
+    emissive: 0xffb342,
+    emissiveIntensity: 0.95,
     roughness: 0.2,
   });
   const lampGlowMat = new THREE.MeshStandardMaterial({
-    color: 0xfff7dc,
-    emissive: 0xffcc52,
+    color: 0xfff5d4,
+    emissive: 0xffc448,
     emissiveIntensity: 2.2,
   });
   const lampPoolTex = createRadialLightPoolTexture();
@@ -3172,8 +3431,8 @@ export function buildBakeryWorld(
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7d512d, roughness: 0.86 });
-  const treeCrownMat = new THREE.MeshStandardMaterial({ color: 0x56bd50, roughness: 0.74 });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6f4728, roughness: 0.86 });
+  const treeCrownMat = new THREE.MeshStandardMaterial({ color: 0x5d9d54, roughness: 0.78 });
 
   const neighborWallMats: THREE.MeshStandardMaterial[] = [];
 
@@ -3294,7 +3553,13 @@ export function buildBakeryWorld(
     plinth.receiveShadow = true;
     shop.add(plinth);
 
-    const wallMat = new THREE.MeshStandardMaterial({ color: opts.wallColor, roughness: 0.8 });
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: opts.wallColor,
+      map: stuccoTex,
+      normalMap: stuccoNormalTex,
+      normalScale: new THREE.Vector2(0.32, 0.32),
+      roughness: 0.82,
+    });
     neighborWallMats.push(wallMat);
     const body = new THREE.Mesh(
       new THREE.BoxGeometry(opts.width, opts.height, opts.depth),
@@ -3451,7 +3716,13 @@ export function buildBakeryWorld(
     plinth.receiveShadow = true;
     house.add(plinth);
 
-    const wallMat = new THREE.MeshStandardMaterial({ color: opts.wallColor, roughness: 0.82 });
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: opts.wallColor,
+      map: stuccoTex,
+      normalMap: stuccoNormalTex,
+      normalScale: new THREE.Vector2(0.32, 0.32),
+      roughness: 0.84,
+    });
     neighborWallMats.push(wallMat);
     const body = new THREE.Mesh(
       new THREE.BoxGeometry(opts.width, opts.height, opts.depth),
@@ -4435,24 +4706,129 @@ export function buildBakeryWorld(
   postbox.add(pbBase, pbCap, pbBand);
   scene.add(postbox);
 
+  // Bicicleta vintage artesanal de reparto (modelo compuesto con radios, guardabarros, cesta de mimbre y baguettes)
   const bike = new THREE.Group();
-  bike.position.set(-3.4, 0.1, 5.55);
-  bike.rotation.y = 0.22;
-  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x262321, roughness: 0.7 });
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x16bfa8, roughness: 0.32, metalness: 0.42 });
-  const w1 = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 8, 16), wheelMat);
-  w1.position.set(-0.42, 0.26, 0);
-  const w2 = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 8, 16), wheelMat);
-  w2.position.set(0.42, 0.26, 0);
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.05, 0.05), frameMat);
-  bar.position.set(0, 0.52, 0);
-  const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.42, 8), ironMat);
+  bike.position.set(-3.55, 0.1, 5.55);
+  bike.rotation.y = 0.24;
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x26211e, roughness: 0.78 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x248f7d, roughness: 0.32, metalness: 0.45 });
+  const leatherMat = new THREE.MeshStandardMaterial({ color: 0x783e1c, roughness: 0.62, metalness: 0.04 });
+  const wickerMat = new THREE.MeshStandardMaterial({ color: 0xc99252, map: woodTex, roughness: 0.84 });
+  for (const wx of [-0.46, 0.46]) {
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.036, 8, 18), wheelMat);
+    tire.position.set(wx, 0.28, 0);
+    tire.castShadow = true;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.012, 6, 16), brassMat);
+    rim.position.set(wx, 0.28, 0);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.08, 8), ironMat);
+    hub.rotation.x = Math.PI / 2;
+    hub.position.set(wx, 0.28, 0);
+    const spokeA = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.01, 0.01), brassMat);
+    spokeA.position.set(wx, 0.28, 0);
+    const spokeB = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.42, 0.01), brassMat);
+    spokeB.position.set(wx, 0.28, 0);
+    const fender = new THREE.Mesh(
+      new THREE.TorusGeometry(0.295, 0.022, 6, 12, Math.PI * 0.78),
+      frameMat,
+    );
+    fender.position.set(wx, 0.28, 0);
+    fender.rotation.z = Math.PI * 0.11;
+    bike.add(tire, rim, hub, spokeA, spokeB, fender);
+  }
+  const topTube = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.66, 8), frameMat);
+  topTube.rotation.z = Math.PI / 2 - 0.08;
+  topTube.position.set(0.02, 0.56, 0);
+  const downTube = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.72, 8), frameMat);
+  downTube.rotation.z = 0.72;
+  downTube.position.set(0.14, 0.41, 0);
+  const seatTube = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.56, 8), frameMat);
+  seatTube.rotation.z = 0.2;
+  seatTube.position.set(-0.22, 0.48, 0);
+  const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.58, 8), frameMat);
+  fork.rotation.z = -0.22;
+  fork.position.set(0.39, 0.5, 0);
+  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.055, 0.14), leatherMat);
+  saddle.position.set(-0.26, 0.76, 0);
+  const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.48, 8), brassMat);
   handlebar.rotation.x = Math.PI / 2;
-  handlebar.position.set(0.32, 0.72, 0);
-  const basket = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.2, 0.3), oakMat);
-  basket.position.set(0.42, 0.62, 0);
-  bike.add(w1, w2, bar, handlebar, basket);
+  handlebar.position.set(0.33, 0.77, 0);
+  const gripL = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.1, 8), leatherMat);
+  gripL.rotation.x = Math.PI / 2;
+  gripL.position.set(0.33, 0.77, 0.21);
+  const gripR = gripL.clone();
+  gripR.position.z = -0.21;
+  const basket = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.34), wickerMat);
+  basket.position.set(0.49, 0.65, 0);
+  basket.castShadow = true;
+  const bikeBaguetteA = createBreadPiece('baguette');
+  bikeBaguetteA.position.set(0.5, 0.82, 0.06);
+  bikeBaguetteA.rotation.set(0.2, 0.15, -0.58);
+  bikeBaguetteA.scale.setScalar(0.95);
+  const bikeBaguetteB = createBreadPiece('baguette');
+  bikeBaguetteB.position.set(0.48, 0.8, -0.07);
+  bikeBaguetteB.rotation.set(-0.18, 0.2, -0.45);
+  bikeBaguetteB.scale.setScalar(0.88);
+  const rearCrate = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.26), oakMat);
+  rearCrate.position.set(-0.46, 0.62, 0);
+  rearCrate.castShadow = true;
+  addFurnitureShadow(bike, 1.35, 0.58, 0.014);
+  bike.add(
+    topTube,
+    downTube,
+    seatTube,
+    fork,
+    saddle,
+    handlebar,
+    gripL,
+    gripR,
+    basket,
+    bikeBaguetteA,
+    bikeBaguetteB,
+    rearCrate,
+  );
   scene.add(bike);
+
+  // Mesita bistró artesanal exterior en el borde derecho de la fachada (sin estorbar el paso de clientes)
+  const bistroSet = new THREE.Group();
+  bistroSet.position.set(3.85, 0.1, 5.48);
+  const bTableBase = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.32, 0.05, 12), ironMat);
+  bTableBase.position.y = 0.025;
+  const bTableStem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.68, 10), ironMat);
+  bTableStem.position.y = 0.37;
+  const bTableTop = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.05, 18), marbleMat);
+  bTableTop.position.y = 0.72;
+  bTableTop.castShadow = true;
+  bTableTop.receiveShadow = true;
+  const bTableRim = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.018, 8, 22), brassMat);
+  bTableRim.rotation.x = Math.PI / 2;
+  bTableRim.position.y = 0.72;
+  const bPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.02, 12), porcelainMat);
+  bPlate.position.set(-0.1, 0.76, 0.05);
+  const bCroissant = createBreadPiece('croissant');
+  bCroissant.position.set(-0.1, 0.785, 0.05);
+  bCroissant.scale.setScalar(0.82);
+  const bCup = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.08, 10), porcelainMat);
+  bCup.position.set(0.14, 0.785, -0.06);
+  bistroSet.add(bTableBase, bTableStem, bTableTop, bTableRim, bPlate, bCroissant, bCup);
+  for (const side of [-1, 1] as const) {
+    const chair = new THREE.Group();
+    chair.position.set(side * 0.64, 0, 0.06);
+    chair.rotation.y = side * -Math.PI * 0.46;
+    const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.2, 0.04, 12), oakMat);
+    seat.position.y = 0.44;
+    seat.castShadow = true;
+    const backLoop = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.018, 6, 14, Math.PI), ironMat);
+    backLoop.position.set(0, 0.68, -0.17);
+    for (const [lx, lz] of [[-0.14, -0.14], [0.14, -0.14], [-0.14, 0.14], [0.14, 0.14]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.44, 6), ironMat);
+      leg.position.set(lx, 0.22, lz);
+      chair.add(leg);
+    }
+    chair.add(seat, backLoop);
+    bistroSet.add(chair);
+  }
+  addFurnitureShadow(bistroSet, 1.72, 1.05, 0.015);
+  scene.add(bistroSet);
 
   // 9h. Tráfico urbano muy ligero y sereno: 2 autos + 1 motocarro compacto con colores locales por ciudad
   const trafficWheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.16, 8);
@@ -5893,6 +6269,8 @@ export function buildBakeryWorld(
         facadeSignTex.needsUpdate = true;
       }
     },
+    setFrontWallCutaway,
+    setPerimeterWallFinish,
     floorGrimeSpots,
     updateBakerySignName: (bakeryName: string, lang: 'es' | 'en' = 'es') => {
       const displayTitle = (bakeryName.trim() || 'Miga Mía').toUpperCase();

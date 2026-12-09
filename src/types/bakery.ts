@@ -593,7 +593,7 @@ export interface GoldenRewardConfig {
   durationSeconds?: number;
 }
 
-export type ShopItemCategory = 'tool' | 'ornament' | 'machine';
+export type ShopItemCategory = 'tool' | 'ornament' | 'machine' | 'wall';
 
 export type ShopItemId =
   | 'toolPrecisionScale'
@@ -668,7 +668,12 @@ export type ShopItemId =
   | 'machCupcakeDepositor'
   | 'machSteamRotaryOven'
   | 'machColdBlastChiller'
-  | 'machVendingSnacks';
+  | 'machVendingSnacks'
+  | 'wallRusticBlock'
+  | 'wallArtisanBrick'
+  | 'wallWarmStucco'
+  | 'wallBakeryTile'
+  | 'wallWindowCounter';
 
 export type PlacementKind = 'floor' | 'tabletop';
 
@@ -1431,6 +1436,9 @@ export function getShopItemMaxQuantity(id: ShopItemId): number {
   ) {
     return 4;
   }
+  if (baseId.startsWith('wall')) {
+    return 12;
+  }
   if (baseId.startsWith('mach') || baseId.startsWith('machine')) {
     return 2;
   }
@@ -1710,6 +1718,11 @@ export const DEFAULT_SHOP_ITEM_PLACEMENTS: Record<ShopItemId, PlacedItemTransfor
   machSteamRotaryOven: { gx: -1, gz: -4, rotSteps: 0 },
   machColdBlastChiller: { gx: 3, gz: -4, rotSteps: 0 },
   machVendingSnacks: { gx: -2, gz: -3, rotSteps: 0 },
+  wallRusticBlock: { gx: -1, gz: -1, rotSteps: 0 },
+  wallArtisanBrick: { gx: 0, gz: -1, rotSteps: 0 },
+  wallWarmStucco: { gx: 1, gz: -1, rotSteps: 0 },
+  wallBakeryTile: { gx: 2, gz: -1, rotSteps: 0 },
+  wallWindowCounter: { gx: 0, gz: 0, rotSteps: 0 },
 };
 
 export const BASE_SHOP_ITEM_IDS: ShopItemId[] = Object.keys(
@@ -1816,6 +1829,7 @@ export function getMovableRelocationCost(id: MovableObjectId): number {
   ) {
     return 15;
   }
+  if (baseId.startsWith('wall')) return 10;
   if (baseId.startsWith('tool')) return 12;
   return footprintSize >= 2 ? 20 : 12;
 }
@@ -1998,6 +2012,7 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
     id === 'ornMenuChalkboard' ||
     id === 'ornParisianStreetLamp' ||
     id === 'ornMasterTrophyCase' ||
+    id === 'wallArtisanBrick' ||
     id === 'machCocoaRoaster'
   ) {
     return {
@@ -2008,6 +2023,39 @@ export function getMovableItemUpgradeStatInfo(rawId: MovableObjectId): {
       perLevelEn: '+4 Comfort/Popularity pts per level (up to Lv 25 · +100 pts)',
       shortStatEs: 'pts Confort/Popularidad',
       shortStatEn: 'Comfort/Popularity pts',
+    };
+  }
+  if (id === 'wallRusticBlock') {
+    return {
+      statKind: 'capacity',
+      unitKind: 'point',
+      ptsPerLevel: 2,
+      perLevelEs: '+2 pts Estructura/Capacidad por nivel (hasta Niv. 25 · +50 pts)',
+      perLevelEn: '+2 Structure/Capacity pts per level (up to Lv 25 · +50 pts)',
+      shortStatEs: 'pts Capacidad',
+      shortStatEn: 'Capacity pts',
+    };
+  }
+  if (id === 'wallWarmStucco') {
+    return {
+      statKind: 'patience',
+      unitKind: 'point',
+      ptsPerLevel: 3,
+      perLevelEs: '+3 pts Paciencia/Confort por nivel (hasta Niv. 25 · +75 pts)',
+      perLevelEn: '+3 Patience/Comfort pts per level (up to Lv 25 · +75 pts)',
+      shortStatEs: 'pts Paciencia',
+      shortStatEn: 'Patience pts',
+    };
+  }
+  if (id === 'wallBakeryTile') {
+    return {
+      statKind: 'tips',
+      unitKind: 'point',
+      ptsPerLevel: 4,
+      perLevelEs: '+4 pts Propinas/Higiene por nivel (hasta Niv. 25 · +100 pts)',
+      perLevelEn: '+4 Tips/Hygiene pts per level (up to Lv 25 · +100 pts)',
+      shortStatEs: 'pts Propinas/Carisma',
+      shortStatEn: 'Tips/Charisma pts',
     };
   }
   return {
@@ -4544,6 +4592,73 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
     has3DModel: true,
     bonusBadgeEs: '+1 Cap. Vitrina · +5% Valor',
     bonusBadgeEn: '+1 Display Cap. · +5% Value',
+  },
+
+  // Paredes y Muros Arquitectónicos 3D (construcción, división de zonas y acabados de panadería)
+  {
+    id: 'wallRusticBlock',
+    category: 'wall',
+    name: 'Pared de Block Rústico',
+    description:
+      'Muro estructural 3D en block de piedra porosa y mortero artesanal con coronamiento de roble: delimita el obrador y otorga +2 pts de Capacidad/Estructura (hasta 12 tramos).',
+    costMoney: 95,
+    requiredLevel: 1,
+    has3DModel: true,
+    maxQuantity: 12,
+    bonusBadgeEs: '🧱 Block Rústico PBR · +2 pts Estructura',
+    bonusBadgeEn: '🧱 Rustic Block PBR · +2 Structure pts',
+  },
+  {
+    id: 'wallArtisanBrick',
+    category: 'wall',
+    name: 'Ladrillo Artesanal',
+    description:
+      'Pared 3D de ladrillo cocido a fuego lento con zócalo crema y remate de terracota: realza el carácter tradicional del horno y suma +4 pts de Popularidad (hasta 12 tramos).',
+    costMoney: 140,
+    requiredLevel: 1,
+    has3DModel: true,
+    maxQuantity: 12,
+    bonusBadgeEs: '🧱 Ladrillo Cocido PBR · +4 pts Popularidad',
+    bonusBadgeEn: '🧱 Kiln Brick PBR · +4 Popularity pts',
+  },
+  {
+    id: 'wallWarmStucco',
+    category: 'wall',
+    name: 'Estuco Cálido',
+    description:
+      'Muro 3D con revoque artesanal a la llana en tono vainilla-arena y lambrín inferior de nogal: ambiente acogedor que aporta +3 pts de Paciencia/Confort (hasta 12 tramos).',
+    costMoney: 185,
+    requiredLevel: 1,
+    has3DModel: true,
+    maxQuantity: 12,
+    bonusBadgeEs: '🏛️ Estuco Artesanal · +3 pts Paciencia',
+    bonusBadgeEn: '🏛️ Warm Stucco · +3 Patience pts',
+  },
+  {
+    id: 'wallBakeryTile',
+    category: 'wall',
+    name: 'Azulejo / Cerámica de Panadería',
+    description:
+      'Pared 3D revestida en azulejo biselado esmaltado crema con cenefa terracota-turquesa y filete de latón: máxima higiene y brillo que suma +4 pts en Propinas (hasta 12 tramos).',
+    costMoney: 240,
+    requiredLevel: 1,
+    has3DModel: true,
+    maxQuantity: 12,
+    bonusBadgeEs: '✨ Cerámica Esmaltada · +4 pts Propinas',
+    bonusBadgeEn: '✨ Glazed Bakery Tile · +4 Tips pts',
+  },
+  {
+    id: 'wallWindowCounter',
+    category: 'wall',
+    name: 'Pared con Ventanal / Mostrador',
+    description:
+      'Muro 3D con barra pasaplatos de mármol y roble, ventanal acristalado de ebanistería e iluminación cálida: conecta cocina y salón aportando +3 pts de Valor de Venta (hasta 12 tramos).',
+    costMoney: 320,
+    requiredLevel: 1,
+    has3DModel: true,
+    maxQuantity: 12,
+    bonusBadgeEs: '🪟 Ventanal + Mostrador · +3 pts Valor Venta',
+    bonusBadgeEn: '🪟 Window + Counter · +3 Sale Value pts',
   },
 ];
 

@@ -32,6 +32,306 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isValidRankTier(tier) {
+      return tier == 'masa_madre'
+        || tier == 'hornero'
+        || tier == 'panadero_artesanal'
+        || tier == 'maestro_pastelero'
+        || tier == 'gran_maestro';
+    }
+
+    function isValidRankDivision(div) {
+      return div == 'IV' || div == 'III' || div == 'II' || div == 'I' || div == 'APEX';
+    }
+
+    function isValidPresenceStatus(status) {
+      return status == 'online' || status == 'in_lobby' || status == 'in_duel' || status == 'offline';
+    }
+
+    function isValidDuelMode(mode) {
+      return mode == 'precision_rush' || mode == 'artisan_combo' || mode == 'grand_bakeoff';
+    }
+
+    function isValidDuelRoomStatus(status) {
+      return status == 'invited'
+        || status == 'lobby'
+        || status == 'countdown'
+        || status == 'active'
+        || status == 'finished'
+        || status == 'cancelled';
+    }
+
+    function isValidAvatarPreset(preset) {
+      return preset == 'chef_hat'
+        || preset == 'croissant'
+        || preset == 'sourdough'
+        || preset == 'coffee'
+        || preset == 'cupcake'
+        || preset == 'crown';
+    }
+
+    function isValidAvatarUrl(url) {
+      return url is string
+        && url.size() <= 16000
+        && (url.size() == 0 || url.matches('^(https://|data:image/(jpeg|png|webp);base64,).*'));
+    }
+
+    function isValidEquippedTitle(title) {
+      return title == 'aprendiz_masa'
+        || title == 'panadero_madrugador'
+        || title == 'hornero_implacable'
+        || title == 'mano_de_oro'
+        || title == 'maestro_pastelero'
+        || title == 'leyenda_horno';
+    }
+
+    function isValidAvatarFrame(frame) {
+      return frame == 'classic'
+        || frame == 's1_masa_madre'
+        || frame == 's1_hornero'
+        || frame == 's1_artesanal'
+        || frame == 's1_pastelero'
+        || frame == 's1_gran_maestro';
+    }
+
+    function isValidSeasonId(seasonId) {
+      return seasonId == 's1_horno_dorado';
+    }
+
+    function isValidClaimedSeasonTiers(tiers) {
+      return tiers is list
+        && tiers.size() <= 5
+        && (tiers.size() == 0 || isValidRankTier(tiers[0]))
+        && (tiers.size() <= 1 || isValidRankTier(tiers[1]))
+        && (tiers.size() <= 2 || isValidRankTier(tiers[2]))
+        && (tiers.size() <= 3 || isValidRankTier(tiers[3]))
+        && (tiers.size() <= 4 || isValidRankTier(tiers[4]));
+    }
+
+    function isValidDuelEmoteId(emoteId) {
+      return emoteId == 'good_bread'
+        || emoteId == 'burning'
+        || emoteId == 'hurry'
+        || emoteId == 'golden_point'
+        || emoteId == 'fire_icon'
+        || emoteId == 'croissant_icon';
+    }
+
+    function isValidDateKey(dateKey) {
+      return dateKey is string
+        && dateKey.size() == 10
+        && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidDailyMissionId(id) {
+      return id == 'complete_1_duel'
+        || id == 'win_2_duels'
+        || id == 'high_accuracy_duel';
+    }
+
+    function isValidClaimedMissionIds(ids) {
+      return ids is list
+        && ids.size() <= 3
+        && (ids.size() == 0 || isValidDailyMissionId(ids[0]))
+        && (ids.size() <= 1 || isValidDailyMissionId(ids[1]))
+        && (ids.size() <= 2 || isValidDailyMissionId(ids[2]));
+    }
+
+    function isValidMatchmakingStatus(status) {
+      return status == 'searching' || status == 'matched';
+    }
+
+    // Validation blueprint: SeasonProgressState (matches firebase-blueprint.json)
+    function isValidSeasonProgress(data, userId, seasonId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'seasonId',
+          'peakRankTier',
+          'peakRankDivision',
+          'claimedTiers',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'seasonId',
+          'peakRankTier',
+          'peakRankDivision',
+          'claimedTiers',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidSeasonId(data.seasonId)
+        && data.seasonId == seasonId
+        && isValidRankTier(data.peakRankTier)
+        && isValidRankDivision(data.peakRankDivision)
+        && isValidClaimedSeasonTiers(data.claimedTiers)
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: DuelHistoryEntry (matches firebase-blueprint.json)
+    function isValidDuelHistoryEntry(data, userId, matchId) {
+      return data.keys().hasAll([
+          'matchId',
+          'ownerUid',
+          'rivalUid',
+          'rivalBakeryName',
+          'rivalTagCode',
+          'rivalFullTag',
+          'rivalAvatarUrl',
+          'rivalAvatarPreset',
+          'rivalIsRealPlayer',
+          'outcome',
+          'playerScore',
+          'rivalScore',
+          'minigamesWon',
+          'minigamesTotal',
+          'accuracyPct',
+          'lpDelta',
+          'cityCode',
+          'playedAtMs',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'matchId',
+          'ownerUid',
+          'rivalUid',
+          'rivalBakeryName',
+          'rivalTagCode',
+          'rivalFullTag',
+          'rivalAvatarUrl',
+          'rivalAvatarPreset',
+          'rivalIsRealPlayer',
+          'outcome',
+          'playerScore',
+          'rivalScore',
+          'minigamesWon',
+          'minigamesTotal',
+          'accuracyPct',
+          'lpDelta',
+          'cityCode',
+          'playedAtMs',
+          'createdAt'
+        ])
+        && isValidId(data.matchId)
+        && data.matchId == matchId
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.ownerUid == userId
+        && isValidId(data.rivalUid)
+        && data.rivalBakeryName is string
+        && data.rivalBakeryName.size() >= 1 && data.rivalBakeryName.size() <= 64
+        && data.rivalTagCode is string
+        && data.rivalTagCode.size() == 4
+        && data.rivalTagCode.matches('^[0-9]{4}$')
+        && data.rivalFullTag is string
+        && data.rivalFullTag.size() >= 6 && data.rivalFullTag.size() <= 70
+        && isValidAvatarUrl(data.rivalAvatarUrl)
+        && isValidAvatarPreset(data.rivalAvatarPreset)
+        && data.rivalIsRealPlayer is bool
+        && (data.outcome == 'win' || data.outcome == 'loss')
+        && data.playerScore is int
+        && data.playerScore >= 0 && data.playerScore <= 1000000
+        && data.rivalScore is int
+        && data.rivalScore >= 0 && data.rivalScore <= 1000000
+        && data.minigamesTotal is int
+        && data.minigamesTotal >= 1 && data.minigamesTotal <= 20
+        && data.minigamesWon is int
+        && data.minigamesWon >= 0 && data.minigamesWon <= data.minigamesTotal
+        && data.accuracyPct is int
+        && data.accuracyPct >= 0 && data.accuracyPct <= 100
+        && data.lpDelta is int
+        && data.lpDelta >= -100 && data.lpDelta <= 100
+        && data.cityCode is string
+        && data.cityCode.size() >= 2 && data.cityCode.size() <= 16
+        && data.cityCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.playedAtMs is int
+        && data.playedAtMs >= 0
+        && data.createdAt is timestamp;
+    }
+
+    // Validation blueprint: MatchmakingQueueTicket (matches firebase-blueprint.json)
+    function isValidMatchmakingTicket(data, ticketUid) {
+      return data.keys().hasAll([
+          'uid',
+          'bakeryName',
+          'tagCode',
+          'fullTag',
+          'cityCode',
+          'level',
+          'rankTier',
+          'rankDivision',
+          'lp',
+          'eloRating',
+          'wins',
+          'losses',
+          'status',
+          'matchedRoomId',
+          'matchedWithUid',
+          'joinedAt',
+          'lastHeartbeatAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'bakeryName',
+          'tagCode',
+          'fullTag',
+          'cityCode',
+          'level',
+          'rankTier',
+          'rankDivision',
+          'lp',
+          'eloRating',
+          'wins',
+          'losses',
+          'status',
+          'matchedRoomId',
+          'matchedWithUid',
+          'joinedAt',
+          'lastHeartbeatAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == ticketUid
+        && data.bakeryName is string
+        && data.bakeryName.size() >= 1 && data.bakeryName.size() <= 64
+        && data.tagCode is string
+        && data.tagCode.size() == 4
+        && data.tagCode.matches('^[0-9]{4}$')
+        && data.fullTag is string
+        && data.fullTag.size() >= 6 && data.fullTag.size() <= 70
+        && data.cityCode is string
+        && data.cityCode.size() >= 2 && data.cityCode.size() <= 16
+        && data.cityCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.level is int
+        && data.level >= 1 && data.level <= 10000
+        && isValidRankTier(data.rankTier)
+        && isValidRankDivision(data.rankDivision)
+        && data.lp is int
+        && data.lp >= 0 && data.lp <= 99999
+        && data.eloRating is int
+        && data.eloRating >= 100 && data.eloRating <= 5000
+        && data.wins is int
+        && data.wins >= 0 && data.wins <= 999999
+        && data.losses is int
+        && data.losses >= 0 && data.losses <= 999999
+        && isValidMatchmakingStatus(data.status)
+        && data.matchedRoomId is string
+        && data.matchedRoomId.size() <= 128
+        && data.matchedWithUid is string
+        && data.matchedWithUid.size() <= 128
+        && (
+          (data.status == 'searching' && data.matchedRoomId == '' && data.matchedWithUid == '')
+          || (data.status == 'matched' && isValidId(data.matchedRoomId) && isValidId(data.matchedWithUid))
+        )
+        && data.joinedAt is timestamp
+        && data.lastHeartbeatAt is int
+        && data.lastHeartbeatAt >= 0
+        && data.updatedAt is timestamp;
+    }
+
     // Validation blueprint: UserProfile (matches firebase-blueprint.json)
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
@@ -136,6 +436,18 @@ service cloud.firestore {
           'cityCode',
           'level',
           'visibility',
+          'rankTier',
+          'rankDivision',
+          'lp',
+          'eloRating',
+          'wins',
+          'losses',
+          'presenceStatus',
+          'lastActiveAt',
+          'avatarUrl',
+          'avatarPreset',
+          'equippedTitle',
+          'equippedFrame',
           'createdAt',
           'updatedAt'
         ])
@@ -165,6 +477,18 @@ service cloud.firestore {
         && data.level is int
         && data.level >= 1 && data.level <= 10000
         && data.visibility == 'public'
+        && (!('rankTier' in data) || isValidRankTier(data.rankTier))
+        && (!('rankDivision' in data) || isValidRankDivision(data.rankDivision))
+        && (!('lp' in data) || (data.lp is int && data.lp >= 0 && data.lp <= 9999))
+        && (!('eloRating' in data) || (data.eloRating is int && data.eloRating >= 400 && data.eloRating <= 4000))
+        && (!('wins' in data) || (data.wins is int && data.wins >= 0 && data.wins <= 100000))
+        && (!('losses' in data) || (data.losses is int && data.losses >= 0 && data.losses <= 100000))
+        && (!('presenceStatus' in data) || isValidPresenceStatus(data.presenceStatus))
+        && (!('lastActiveAt' in data) || (data.lastActiveAt is int && data.lastActiveAt >= 0))
+        && (!('avatarUrl' in data) || isValidAvatarUrl(data.avatarUrl))
+        && (!('avatarPreset' in data) || isValidAvatarPreset(data.avatarPreset))
+        && (!('equippedTitle' in data) || isValidEquippedTitle(data.equippedTitle))
+        && (!('equippedFrame' in data) || isValidAvatarFrame(data.equippedFrame))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -214,6 +538,216 @@ service cloud.firestore {
         && data.level is int
         && data.level >= 1 && data.level <= 10000
         && data.addedAt is timestamp;
+    }
+
+    // Validation blueprint: BidirectionalFriendship (matches firebase-blueprint.json)
+    function isValidBidirectionalFriendship(data, friendshipId) {
+      return data.keys().hasAll([
+          'friendshipId',
+          'userA',
+          'userB',
+          'createdBy',
+          'userABakeryName',
+          'userATagCode',
+          'userAFullTag',
+          'userACityCode',
+          'userALevel',
+          'userBBakeryName',
+          'userBTagCode',
+          'userBFullTag',
+          'userBCityCode',
+          'userBLevel',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'friendshipId',
+          'userA',
+          'userB',
+          'createdBy',
+          'userABakeryName',
+          'userATagCode',
+          'userAFullTag',
+          'userACityCode',
+          'userALevel',
+          'userBBakeryName',
+          'userBTagCode',
+          'userBFullTag',
+          'userBCityCode',
+          'userBLevel',
+          'createdAt'
+        ])
+        && data.friendshipId == friendshipId
+        && isValidId(data.userA)
+        && isValidId(data.userB)
+        && data.userA != data.userB
+        && (data.userA == request.auth.uid || data.userB == request.auth.uid)
+        && data.createdBy == request.auth.uid
+        && data.userABakeryName is string
+        && data.userABakeryName.size() >= 1 && data.userABakeryName.size() <= 64
+        && data.userATagCode is string
+        && data.userATagCode.size() == 4 && data.userATagCode.matches('^[0-9]{4}$')
+        && data.userAFullTag is string
+        && data.userAFullTag.size() >= 6 && data.userAFullTag.size() <= 70
+        && data.userACityCode is string
+        && data.userACityCode.size() >= 2 && data.userACityCode.size() <= 16
+        && data.userACityCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.userALevel is int
+        && data.userALevel >= 1 && data.userALevel <= 10000
+        && data.userBBakeryName is string
+        && data.userBBakeryName.size() >= 1 && data.userBBakeryName.size() <= 64
+        && data.userBTagCode is string
+        && data.userBTagCode.size() == 4 && data.userBTagCode.matches('^[0-9]{4}$')
+        && data.userBFullTag is string
+        && data.userBFullTag.size() >= 6 && data.userBFullTag.size() <= 70
+        && data.userBCityCode is string
+        && data.userBCityCode.size() >= 2 && data.userBCityCode.size() <= 16
+        && data.userBCityCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.userBLevel is int
+        && data.userBLevel >= 1 && data.userBLevel <= 10000
+        && data.createdAt is timestamp;
+    }
+
+    // Validation blueprint: DuelRoom (matches firebase-blueprint.json)
+    function isValidDuelRoom(data, roomId) {
+      return data.keys().hasAll([
+          'roomId',
+          'hostUid',
+          'hostBakeryName',
+          'hostTagCode',
+          'hostFullTag',
+          'hostCityCode',
+          'hostLevel',
+          'hostRankTier',
+          'hostRankDivision',
+          'hostLp',
+          'hostElo',
+          'hostWins',
+          'hostLosses',
+          'hostReady',
+          'guestUid',
+          'guestBakeryName',
+          'guestTagCode',
+          'guestFullTag',
+          'guestCityCode',
+          'guestLevel',
+          'guestRankTier',
+          'guestRankDivision',
+          'guestLp',
+          'guestElo',
+          'guestWins',
+          'guestLosses',
+          'guestReady',
+          'modeId',
+          'durationSec',
+          'lpStake',
+          'cityCode',
+          'status',
+          'countdownStartedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId',
+          'hostUid',
+          'hostBakeryName',
+          'hostTagCode',
+          'hostFullTag',
+          'hostCityCode',
+          'hostLevel',
+          'hostRankTier',
+          'hostRankDivision',
+          'hostLp',
+          'hostElo',
+          'hostWins',
+          'hostLosses',
+          'hostReady',
+          'guestUid',
+          'guestBakeryName',
+          'guestTagCode',
+          'guestFullTag',
+          'guestCityCode',
+          'guestLevel',
+          'guestRankTier',
+          'guestRankDivision',
+          'guestLp',
+          'guestElo',
+          'guestWins',
+          'guestLosses',
+          'guestReady',
+          'modeId',
+          'durationSec',
+          'lpStake',
+          'cityCode',
+          'status',
+          'countdownStartedAt',
+          'hostLastSeenAt',
+          'guestLastSeenAt',
+          'hostDisconnectedAt',
+          'guestDisconnectedAt',
+          'forfeitWinnerUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.roomId == roomId
+        && isValidId(data.hostUid)
+        && isValidId(data.guestUid)
+        && data.hostUid != data.guestUid
+        && data.hostBakeryName is string
+        && data.hostBakeryName.size() >= 1 && data.hostBakeryName.size() <= 64
+        && data.hostTagCode is string
+        && data.hostTagCode.size() == 4 && data.hostTagCode.matches('^[0-9]{4}$')
+        && data.hostFullTag is string
+        && data.hostFullTag.size() >= 6 && data.hostFullTag.size() <= 70
+        && data.hostCityCode is string
+        && data.hostCityCode.size() >= 2 && data.hostCityCode.size() <= 16
+        && data.hostCityCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.hostLevel is int && data.hostLevel >= 1 && data.hostLevel <= 10000
+        && isValidRankTier(data.hostRankTier)
+        && isValidRankDivision(data.hostRankDivision)
+        && data.hostLp is int && data.hostLp >= 0 && data.hostLp <= 9999
+        && data.hostElo is int && data.hostElo >= 400 && data.hostElo <= 4000
+        && data.hostWins is int && data.hostWins >= 0 && data.hostWins <= 100000
+        && data.hostLosses is int && data.hostLosses >= 0 && data.hostLosses <= 100000
+        && data.hostReady is bool
+        && data.guestBakeryName is string
+        && data.guestBakeryName.size() >= 1 && data.guestBakeryName.size() <= 64
+        && data.guestTagCode is string
+        && data.guestTagCode.size() == 4 && data.guestTagCode.matches('^[0-9]{4}$')
+        && data.guestFullTag is string
+        && data.guestFullTag.size() >= 6 && data.guestFullTag.size() <= 70
+        && data.guestCityCode is string
+        && data.guestCityCode.size() >= 2 && data.guestCityCode.size() <= 16
+        && data.guestCityCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.guestLevel is int && data.guestLevel >= 1 && data.guestLevel <= 10000
+        && isValidRankTier(data.guestRankTier)
+        && isValidRankDivision(data.guestRankDivision)
+        && data.guestLp is int && data.guestLp >= 0 && data.guestLp <= 9999
+        && data.guestElo is int && data.guestElo >= 400 && data.guestElo <= 4000
+        && data.guestWins is int && data.guestWins >= 0 && data.guestWins <= 100000
+        && data.guestLosses is int && data.guestLosses >= 0 && data.guestLosses <= 100000
+        && data.guestReady is bool
+        && isValidDuelMode(data.modeId)
+        && data.durationSec is int && data.durationSec >= 25 && data.durationSec <= 300
+        && data.lpStake is int && data.lpStake >= 8 && data.lpStake <= 35
+        && data.cityCode is string
+        && data.cityCode.size() >= 2 && data.cityCode.size() <= 16
+        && data.cityCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidDuelRoomStatus(data.status)
+        && data.countdownStartedAt is int && data.countdownStartedAt >= 0
+        && (!('hostLastSeenAt' in data) || (data.hostLastSeenAt is int && data.hostLastSeenAt >= 0))
+        && (!('guestLastSeenAt' in data) || (data.guestLastSeenAt is int && data.guestLastSeenAt >= 0))
+        && (!('hostDisconnectedAt' in data) || (data.hostDisconnectedAt is int && data.hostDisconnectedAt >= 0))
+        && (!('guestDisconnectedAt' in data) || (data.guestDisconnectedAt is int && data.guestDisconnectedAt >= 0))
+        && (
+          !('forfeitWinnerUid' in data)
+          || (
+            data.forfeitWinnerUid is string
+            && data.forfeitWinnerUid.size() <= 128
+            && (data.forfeitWinnerUid == '' || isValidId(data.forfeitWinnerUid))
+          )
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // Validation blueprint: ChefDuelResult (matches firebase-blueprint.json)
@@ -324,6 +858,71 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    // Validation blueprint: DuelEmote (matches firebase-blueprint.json)
+    function isValidDuelEmote(data, roomId, emoteId) {
+      return data.keys().hasAll([
+          'emoteEventId',
+          'roomId',
+          'senderUid',
+          'emoteId',
+          'sentAtMs',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'emoteEventId',
+          'roomId',
+          'senderUid',
+          'emoteId',
+          'sentAtMs',
+          'createdAt'
+        ])
+        && isValidId(data.emoteEventId)
+        && data.emoteEventId == emoteId
+        && isValidId(data.roomId)
+        && data.roomId == roomId
+        && isValidId(data.senderUid)
+        && data.senderUid == request.auth.uid
+        && isValidDuelEmoteId(data.emoteId)
+        && data.sentAtMs is int
+        && data.sentAtMs >= 0
+        && data.createdAt is timestamp;
+    }
+
+    // Validation blueprint: DailyDuelMissionsState (matches firebase-blueprint.json)
+    function isValidDailyDuelMissions(data, userId, dateKey) {
+      return data.keys().hasAll([
+          'ownerId',
+          'dateKey',
+          'duelsCompleted',
+          'duelsWon',
+          'highAccuracyDuels',
+          'claimedIds',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'dateKey',
+          'duelsCompleted',
+          'duelsWon',
+          'highAccuracyDuels',
+          'claimedIds',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidDateKey(data.dateKey)
+        && data.dateKey == dateKey
+        && data.duelsCompleted is int
+        && data.duelsCompleted >= 0 && data.duelsCompleted <= 999
+        && data.duelsWon is int
+        && data.duelsWon >= 0 && data.duelsWon <= 999
+        && data.highAccuracyDuels is int
+        && data.highAccuracyDuels >= 0 && data.highAccuracyDuels <= 999
+        && isValidClaimedMissionIds(data.claimedIds)
+        && data.updatedAt is timestamp;
+    }
+
     // Private per-user profile (contains PII: email -> strictly owner-only, no list)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
@@ -384,6 +983,61 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if false;
       }
+
+      // Private per-user daily competitive duel missions progress (keyed by YYYY-MM-DD)
+      match /dailyDuelMissions/{dateKey} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidDateKey(dateKey) && isOwner(userId);
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && isOwner(userId)
+          && isValidDailyDuelMissions(incoming(), userId, dateKey)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && isOwner(userId)
+          && isValidDailyDuelMissions(incoming(), userId, dateKey)
+          && incoming().ownerId == existing().ownerId
+          && incoming().dateKey == existing().dateKey
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'duelsCompleted',
+            'duelsWon',
+            'highAccuracyDuels',
+            'claimedIds',
+            'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      // Private per-user Season 1 (Horno Dorado) peak rank and claimed league rewards
+      match /seasonProgress/{seasonId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidSeasonId(seasonId) && isOwner(userId);
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidSeasonId(seasonId)
+          && isOwner(userId)
+          && isValidSeasonProgress(incoming(), userId, seasonId)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidSeasonId(seasonId)
+          && isOwner(userId)
+          && isValidSeasonProgress(incoming(), userId, seasonId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().seasonId == existing().seasonId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'peakRankTier',
+            'peakRankDivision',
+            'claimedTiers',
+            'updatedAt'
+          ]);
+        allow delete: if false;
+      }
     }
 
     // Private per-user cloud bakery save (strictly owner-only, no list)
@@ -420,7 +1074,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Public zero-PII bakery identity directory (NombrePanadería#1234)
+    // Public zero-PII bakery identity directory (NombrePanadería#1234), live presence & competitive rank
     match /bakeryProfiles/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
       allow list: if isSignedIn()
@@ -440,6 +1094,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
+          // Action 1: Full identity + profile refresh
           incoming().diff(existing()).affectedKeys().hasOnly([
             'bakeryName',
             'tagCode',
@@ -451,10 +1106,293 @@ service cloud.firestore {
             'cityCode',
             'level',
             'visibility',
+            'rankTier',
+            'rankDivision',
+            'lp',
+            'eloRating',
+            'wins',
+            'losses',
+            'presenceStatus',
+            'lastActiveAt',
+            'avatarUrl',
+            'avatarPreset',
+            'equippedTitle',
+            'equippedFrame',
+            'updatedAt'
+          ])
+          // Action 2: Competitive rank / LP update after duel
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'rankTier',
+            'rankDivision',
+            'lp',
+            'eloRating',
+            'wins',
+            'losses',
+            'updatedAt'
+          ])
+          // Action 3: Presence transition (online / in_lobby / in_duel / offline)
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'presenceStatus',
+            'lastActiveAt',
+            'updatedAt'
+          ])
+          // Action 4: Profile photo / artisan avatar preset update
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'avatarUrl',
+            'avatarPreset',
+            'updatedAt'
+          ])
+          // Action 5: Equippable competitive bakery title update
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'equippedTitle',
+            'updatedAt'
+          ])
+          // Action 6: Equippable Season 1 profile photo frame update
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'equippedFrame',
             'updatedAt'
           ])
         );
       allow delete: if false;
+
+      // Public zero-PII Match History of recent 10-minigame duels viewable from any player's profile
+      match /duelHistory/{matchId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(matchId);
+        allow list: if isSignedIn()
+          && isValidId(userId)
+          && request.query.limit <= 15;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(matchId)
+          && isOwner(userId)
+          && isValidDuelHistoryEntry(incoming(), userId, matchId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    // Shared bidirectional friendships (readable & removable by either participant)
+    match /friendships/{friendshipId} {
+      allow get: if isSignedIn()
+        && isValidId(friendshipId)
+        && (existing().userA == request.auth.uid || existing().userB == request.auth.uid);
+      allow list: if isSignedIn()
+        && (existing().userA == request.auth.uid || existing().userB == request.auth.uid)
+        && request.query.limit <= 50;
+      allow create: if isVerifiedUser()
+        && isValidId(friendshipId)
+        && isValidBidirectionalFriendship(incoming(), friendshipId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidId(friendshipId)
+        && (existing().userA == request.auth.uid || existing().userB == request.auth.uid);
+    }
+
+    // Synchronized real-time duel invitations & competitive lobbies
+    match /duelRooms/{roomId} {
+      allow get: if isSignedIn()
+        && isValidId(roomId)
+        && (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid)
+        && request.query.limit <= 10;
+      allow create: if isVerifiedUser()
+        && isValidId(roomId)
+        && incoming().hostUid == request.auth.uid
+        && (incoming().status == 'invited' || incoming().status == 'lobby')
+        && incoming().hostReady == false
+        && incoming().guestReady == false
+        && (!('forfeitWinnerUid' in incoming()) || incoming().forfeitWinnerUid == '')
+        && isValidDuelRoom(incoming(), roomId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(roomId)
+        && (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid)
+        && existing().status != 'finished'
+        && existing().status != 'cancelled'
+        && isValidDuelRoom(incoming(), roomId)
+        && incoming().roomId == existing().roomId
+        && incoming().hostUid == existing().hostUid
+        && incoming().guestUid == existing().guestUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Guest accepts duel invite (invited -> lobby) and attaches live rank stats
+          (
+            existing().guestUid == request.auth.uid
+            && existing().status == 'invited'
+            && incoming().status == 'lobby'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'guestRankTier',
+              'guestRankDivision',
+              'guestLp',
+              'guestElo',
+              'guestWins',
+              'guestLosses',
+              'updatedAt'
+            ])
+          )
+          // Action 2: Host changes duel mode & duration before countdown
+          || (
+            existing().hostUid == request.auth.uid
+            && (existing().status == 'invited' || existing().status == 'lobby')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'modeId',
+              'durationSec',
+              'hostReady',
+              'guestReady',
+              'status',
+              'countdownStartedAt',
+              'updatedAt'
+            ])
+          )
+          // Action 3: Host toggles ready confirmation / triggers countdown
+          || (
+            existing().hostUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'hostReady',
+              'status',
+              'countdownStartedAt',
+              'updatedAt'
+            ])
+          )
+          // Action 4: Guest toggles ready confirmation / triggers countdown
+          || (
+            existing().guestUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'guestReady',
+              'status',
+              'countdownStartedAt',
+              'updatedAt'
+            ])
+          )
+          // Action 5: Participant transitions room to active, finished, or cancelled
+          || (
+            (incoming().status == 'active' || incoming().status == 'finished' || incoming().status == 'cancelled')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'updatedAt'
+            ])
+          )
+          // Action 6: Host updates own heartbeat or disconnect timestamp
+          || (
+            existing().hostUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'hostLastSeenAt',
+              'hostDisconnectedAt',
+              'updatedAt'
+            ])
+          )
+          // Action 7: Guest updates own heartbeat or disconnect timestamp
+          || (
+            existing().guestUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'guestLastSeenAt',
+              'guestDisconnectedAt',
+              'updatedAt'
+            ])
+          )
+          // Action 8: Participant closes room awarding victory by opponent disconnect (>20s) or forfeit
+          || (
+            incoming().status == 'finished'
+            && (
+              incoming().forfeitWinnerUid == existing().hostUid
+              || incoming().forfeitWinnerUid == existing().guestUid
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'forfeitWinnerUid',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+
+      // Real-time quick bakery reactions/emotes exchanged between duel room participants
+      match /emotes/{emoteId} {
+        allow get: if isSignedIn()
+          && isValidId(roomId)
+          && isValidId(emoteId)
+          && (
+            get(/databases/$(database)/documents/duelRooms/$(roomId)).data.hostUid == request.auth.uid
+            || get(/databases/$(database)/documents/duelRooms/$(roomId)).data.guestUid == request.auth.uid
+          );
+        allow list: if isSignedIn()
+          && isValidId(roomId)
+          && existing().roomId == roomId
+          && request.query.limit <= 15
+          && (
+            get(/databases/$(database)/documents/duelRooms/$(roomId)).data.hostUid == request.auth.uid
+            || get(/databases/$(database)/documents/duelRooms/$(roomId)).data.guestUid == request.auth.uid
+          );
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(emoteId)
+          && (
+            get(/databases/$(database)/documents/duelRooms/$(roomId)).data.hostUid == request.auth.uid
+            || get(/databases/$(database)/documents/duelRooms/$(roomId)).data.guestUid == request.auth.uid
+          )
+          && isValidDuelEmote(incoming(), roomId, emoteId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    // Real-time Quick Ranked Matchmaking queue (1 active ticket per authenticated player)
+    match /matchmakingQueue/{ticketUid} {
+      allow get: if isSignedIn() && isValidId(ticketUid);
+      allow list: if isSignedIn()
+        && existing().status == 'searching'
+        && request.query.limit <= 25;
+      allow create: if isVerifiedUser()
+        && isValidId(ticketUid)
+        && isOwner(ticketUid)
+        && incoming().status == 'searching'
+        && isValidMatchmakingTicket(incoming(), ticketUid)
+        && incoming().joinedAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(ticketUid)
+        && existing().status == 'searching'
+        && isValidMatchmakingTicket(incoming(), ticketUid)
+        && incoming().uid == existing().uid
+        && incoming().joinedAt == existing().joinedAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Queue owner heartbeat refresh while still searching
+          (
+            isOwner(ticketUid)
+            && incoming().status == 'searching'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastHeartbeatAt',
+              'updatedAt'
+            ])
+          )
+          // Action 2: Opponent atomically claims this ticket and creates a valid duelRoom in the same transaction
+          || (
+            !isOwner(ticketUid)
+            && incoming().status == 'matched'
+            && incoming().matchedWithUid == request.auth.uid
+            && isValidId(incoming().matchedRoomId)
+            && existsAfter(/databases/$(database)/documents/duelRooms/$(incoming().matchedRoomId))
+            && getAfter(/databases/$(database)/documents/duelRooms/$(incoming().matchedRoomId)).data.hostUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/duelRooms/$(incoming().matchedRoomId)).data.guestUid == ticketUid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'matchedRoomId',
+              'matchedWithUid',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(ticketUid)
+        && isOwner(ticketUid);
     }
   }
 }

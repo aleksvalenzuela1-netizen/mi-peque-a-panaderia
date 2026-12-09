@@ -5400,6 +5400,86 @@ export class BakerySimulation {
     return { outcome: 'stored', instanceId: nextInstanceId };
   }
 
+  /**
+   * Reemplaza una pared ya colocada en el escenario por otro tipo/acabado de pared
+   * en la misma celda y rotación exacta ({ gx, gz, rotSteps }), enviando la pared
+   * anterior al almacén (conservando su nivel) y descontando el costo en dinero ($).
+   */
+  replacePlacedWallItem(
+    existingWallId: MovableObjectId,
+    newWallBaseId: ShopItemId,
+  ): { ok: boolean; newInstanceId?: ShopItemId } {
+    const existingTf = this.placedObjects.get(existingWallId);
+    if (!existingTf) return { ok: false };
+
+    const targetBase = getBaseMovableId(newWallBaseId) as ShopItemId;
+    const cfg = SHOP_ITEMS_CATALOG.find((it) => it.id === targetBase);
+    if (!cfg || cfg.category !== 'wall') return { ok: false };
+
+    if (this.level < cfg.requiredLevel) {
+      this.setNotice(`Requiere Nivel ${cfg.requiredLevel} para instalar ${cfg.name}`);
+      return { ok: false };
+    }
+
+    const allInstances = getShopItemAllInstanceIds(targetBase);
+    // 1) Si ya hay una unidad guardada en almacén de este tipo de pared, usarla sin costo adicional
+    const storedCandidate = this.storedShopItems.find(
+      (cand) => getBaseMovableId(cand) === targetBase && !this.placedObjects.has(cand),
+    );
+
+    let chosenInstanceId: ShopItemId | undefined = storedCandidate;
+    if (!chosenInstanceId) {
+      const unownedCandidate = allInstances.find(
+        (cand) =>
+          !this.ownedShopItems.has(cand) &&
+          !this.placedObjects.has(cand) &&
+          !this.storedShopItems.includes(cand),
+      );
+      if (!unownedCandidate) {
+        this.setNotice(`Límite máximo alcanzado para ${cfg.name}`);
+        return { ok: false };
+      }
+      if (this.money < cfg.costMoney) {
+        this.setNotice(`Dinero insuficiente: requiere $${cfg.costMoney}`);
+        return { ok: false };
+      }
+      this.money -= cfg.costMoney;
+      this.ownedShopItems.add(unownedCandidate);
+      chosenInstanceId = unownedCandidate;
+    } else {
+      this.storedShopItems = this.storedShopItems.filter((id) => id !== chosenInstanceId);
+    }
+
+    const targetTransform: PlacedItemTransform = {
+      gx: existingTf.gx,
+      gz: existingTf.gz,
+      rotSteps: existingTf.rotSteps,
+    };
+
+    // Guardar la pared anterior en el almacén sin cobrar comisión de almacenaje
+    this.placedObjects.delete(existingWallId);
+    if (isShopItemId(existingWallId)) {
+      this.ownedShopItems.add(existingWallId);
+      if (!this.storedShopItems.includes(existingWallId)) {
+        this.storedShopItems.push(existingWallId);
+      }
+    }
+
+    this.placedObjects.set(chosenInstanceId, {
+      ...targetTransform,
+      itemId: chosenInstanceId,
+      instanceId: chosenInstanceId,
+      parentTableId: null,
+      surfaceY: 0,
+    });
+
+    this.recalculateActiveNavigationPaths();
+    this.placementVersion++;
+    this.sanitizeStorageConsistency();
+    this.setNotice(`¡Pared reemplazada por ${cfg.name}!`);
+    return { ok: true, newInstanceId: chosenInstanceId };
+  }
+
   storeMovableObject(objectId: MovableObjectId): boolean {
     if (!this.placedObjects.has(objectId)) return false;
 

@@ -2,15 +2,20 @@
   "id": "/",
   "name": "Miga Mía",
   "short_name": "Miga Mía",
-  "description": "Simulador 3D de panadería artesanal con hornos, vitrinas, recetas, personal y expansión por ciudades.",
+  "description": "Simulador 3D de panadería artesanal con hornos, vitrinas, recetas, duelos clasificatorios en tiempo real y expansión por ciudades.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["standalone", "minimal-ui"],
+  "display_override": ["standalone", "fullscreen", "minimal-ui"],
   "orientation": "landscape",
   "theme_color": "#4a2c18",
   "background_color": "#4a2c18",
   "lang": "es",
+  "dir": "ltr",
+  "prefer_related_applications": false,
+  "launch_handler": {
+    "client_mode": "focus-existing"
+  },
   "categories": ["games", "simulation"],
   "icons": [
     {
@@ -30,6 +35,21 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Duelo de Hornos",
+      "short_name": "Duelo",
+      "description": "Entra directamente a tu panadería y reta a otros chefs en la liga clasificatoria.",
+      "url": "/?mode=duel",
+      "icons": [
+        {
+          "src": "/pwa-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

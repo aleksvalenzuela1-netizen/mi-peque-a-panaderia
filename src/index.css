@@ -22,6 +22,8 @@
     overflow: hidden;
     font-family: var(--font-sans);
     overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -421,3 +423,24 @@
     will-change: auto;
   }
 }
+
+/* Estética Next-Gen Campeonato Artesanal (Obsidiana, Cobre y Oro Cepillado) */
+.championship-shell {
+  background: linear-gradient(180deg, #211009 0%, #150904 100%);
+  border: 2px solid rgba(242, 184, 87, 0.85);
+  box-shadow:
+    0 28px 68px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 226, 148, 0.35);
+}
+
+.championship-header {
+  background: linear-gradient(90deg, #2b1207 0%, #4d210d 50%, #2b1207 100%);
+  border-bottom: 1px solid rgba(244, 186, 84, 0.48);
+}
+
+.championship-hud-strip {
+  background: linear-gradient(180deg, rgba(44, 20, 10, 0.94) 0%, rgba(28, 12, 6, 0.96) 100%);
+  border: 1px solid rgba(244, 186, 84, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 224, 138, 0.18);
+}
+

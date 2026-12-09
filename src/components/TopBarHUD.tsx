@@ -33,7 +33,9 @@ import {
   Sunset,
   Swords,
   Target,
-  UserPlus,
+  Trophy,
+  Volume2,
+  VolumeX,
   Wrench,
   Zap,
 } from 'lucide-react';
@@ -97,6 +99,8 @@ interface TopBarHUDProps {
   onInspectHygiene?: () => void;
   onPullOvenBatch?: (target?: number | string) => void;
   onOpenDockTab?: (tab: DockTab) => void;
+  muted?: boolean;
+  onToggleMute?: () => void;
 }
 
 export const TopBarHUD: React.FC<TopBarHUDProps> = ({
@@ -119,6 +123,8 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   onInspectHygiene,
   onPullOvenBatch,
   onOpenDockTab,
+  muted = false,
+  onToggleMute,
 }) => {
   const { lang, text } = useLanguage();
   const t = text.topBar;
@@ -242,27 +248,27 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   return (
     <header
       style={scaleStyle}
-      className="pointer-events-none fixed right-0 left-0 z-10 flex flex-col items-center gap-1"
+      className="pointer-events-none fixed right-0 left-0 z-10 flex flex-col items-center gap-1.5"
     >
-      {/* FILA 1 (CORE): Nivel/XP, Dinero ($), Boletos/Migas de Oro, Reputación (⭐), Reloj 24h y Clima */}
+      {/* FILA 1 (CORE): Nivel/XP, Dinero ($), Boletos/Migas de Oro, Reputación (⭐), Reloj 24h, Clima y Audio/Silencio */}
       <div
         onPointerDown={stopBleed}
         onTouchStart={stopBleed}
         onWheel={stopBleed}
-        className="bakery-scroll pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-[#d9953e]/75 bg-[#fffcf5]/96 px-1.5 py-[2px] text-[10px] text-[#2e160b] shadow-[0_3px_10px_rgba(45,18,6,0.16)] sm:gap-1.5 sm:px-2.5 sm:text-[10.5px]"
+        className="bakery-scroll pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-xl border border-[#d9953e]/80 bg-[#fffcf5]/96 px-2.5 py-1 text-[11px] text-[#2e160b] shadow-[0_4px_14px_rgba(45,18,6,0.18)] sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-xs"
       >
         {/* Nivel + Barra XP compacta (+ Duelo / Nueva Ciudad) */}
         <div
-          className="flex min-h-[28px] shrink-0 items-center gap-1 whitespace-nowrap sm:min-h-[26px]"
+          className="flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap"
           title={`${c.level} ${snapshot.level} · ${snapshot.xp}/${snapshot.xpToNext} XP`}
         >
-          <span className="inline-flex items-center gap-0.5 rounded-md border border-[#c4b5fd]/70 bg-[#f3e8ff] px-1.5 py-0.5 font-mono-tabular text-[10px] font-black text-[#5b21b6]">
-            <Award strokeWidth={2.2} className="h-3 w-3 shrink-0 text-[#6d28d9]" />
+          <span className="inline-flex items-center gap-1 rounded-lg border border-[#c4b5fd]/75 bg-[#f3e8ff] px-2 py-0.5 font-mono-tabular text-[11px] font-black text-[#5b21b6] sm:text-xs">
+            <Award strokeWidth={2.2} className="h-3.5 w-3.5 shrink-0 text-[#6d28d9]" />
             {t.lvShort}
             {snapshot.level}
           </span>
-          <div className="flex flex-col gap-[1px]">
-            <div className="h-1.5 w-10 overflow-hidden rounded-full bg-[#ede0fa] ring-1 ring-inset ring-[#c4b5fd]/55 sm:w-12">
+          <div className="flex flex-col gap-[2px]">
+            <div className="h-1.5 w-12 overflow-hidden rounded-full bg-[#ede0fa] ring-1 ring-inset ring-[#c4b5fd]/55 sm:w-14">
               <div
                 className={`h-full rounded-full transition-all duration-200 ${
                   snapshot.duelReady
@@ -272,7 +278,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                 style={{ width: `${xpPct}%` }}
               />
             </div>
-            <span className="font-mono-tabular text-[8px] leading-none font-bold text-[#6b3fa0]">
+            <span className="font-mono-tabular text-[9.5px] leading-none font-bold text-[#6b3fa0]">
               {formatCompactNumber(Math.min(snapshot.xp, snapshot.xpToNext))}/
               {formatCompactNumber(snapshot.xpToNext)} XP
             </span>
@@ -324,34 +330,34 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         {/* Dinero en Caja ($) — jerarquía principal */}
         <div
           ref={cashCounterRef}
-          className={`flex min-h-[28px] shrink-0 items-center gap-1 rounded-md border px-2 transition-transform duration-150 whitespace-nowrap sm:min-h-[26px] ${
+          className={`flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 transition-transform duration-150 whitespace-nowrap ${
             cashHighlight
               ? 'scale-105 border-[#10b981] bg-[#bbf7d0]'
-              : 'border-[#34d399]/60 bg-[#e6fbf2]'
+              : 'border-[#34d399]/65 bg-[#e6fbf2]'
           }`}
           title={t.cashTitle}
         >
-          <BakeryCoinIcon className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
-          <span className="hidden text-[9.5px] font-extrabold text-[#065f46] sm:inline">
+          <BakeryCoinIcon className="h-4 w-4 shrink-0 text-[#047857]" />
+          <span className="hidden text-[11px] font-extrabold text-[#065f46] sm:inline">
             {t.cash}
           </span>
-          <span className="font-mono-tabular text-[11.5px] font-black text-[#065f46] sm:text-[12.5px]">
+          <span className="font-mono-tabular text-xs font-black text-[#065f46] sm:text-[13px]">
             {formatCompactCurrency(snapshot.money)}
           </span>
         </div>
 
-        <div className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
+        <div className="h-4 w-px shrink-0 bg-[#e4b674]/45" />
 
         {/* Boletos y Migas de Oro */}
         <button
           type="button"
           onClick={() => runWithTapGuard('top_open_shop', onOpenShop, 280)}
-          className="flex min-h-[26px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#f59e0b]/55 bg-gradient-to-b from-[#fff3b0] to-[#ffd24c] px-1.5 text-[9.5px] font-extrabold text-[#6e3500] shadow-2xs transition-colors hover:from-[#fff7c7] hover:to-[#ffdc69] whitespace-nowrap"
+          className="flex min-h-[32px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#f59e0b]/60 bg-gradient-to-b from-[#fff3b0] to-[#ffd24c] px-2.5 text-[11px] font-extrabold text-[#6e3500] shadow-2xs transition-colors hover:from-[#fff7c7] hover:to-[#ffdc69] whitespace-nowrap sm:text-xs"
           title={t.ticketsTitle}
           aria-label={`${c.goldenTickets}: ${snapshot.goldenTickets}`}
         >
-          <span className="inline-flex items-center gap-0.5">
-            <GoldenTicketIcon className="h-3 w-3 shrink-0 text-[#b45309]" />
+          <span className="inline-flex items-center gap-1">
+            <GoldenTicketIcon className="h-3.5 w-3.5 shrink-0 text-[#b45309]" />
             <span className="font-mono-tabular">{formatCompactNumber(snapshot.goldenTickets)}</span>
           </span>
           {snapshot.goldenCrumbs > 0 && (
@@ -380,52 +386,52 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             setReputationOpen((prev) => !prev);
           }}
           aria-expanded={reputationOpen}
-          className={`flex min-h-[26px] shrink-0 cursor-pointer items-center gap-1 rounded-md border px-1 py-0.5 text-[9.5px] font-extrabold transition-colors whitespace-nowrap ${
+          className={`flex min-h-[32px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11px] font-extrabold transition-colors whitespace-nowrap sm:text-xs ${
             reputationOpen
               ? 'border-[#d97706] bg-[#fef3c7] text-[#78350f]'
-              : 'border-[#f59e0b]/50 bg-[#fff8dc] text-[#92400e] hover:bg-[#fef3c7]'
+              : 'border-[#f59e0b]/55 bg-[#fff8dc] text-[#92400e] hover:bg-[#fef3c7]'
           }`}
           title={`${t.ratingTitle.replace('{rating}', ratingStr)} · ${
             lang === 'en' ? repSummary.tierLabelEn : repSummary.tierLabelEs
           } (+${repSummary.tipBonusPct}% tips)`}
         >
-          <ArtisanStarIcon filled className="h-3 w-3 shrink-0 text-[#d97706]" />
+          <ArtisanStarIcon filled className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
           <span className="font-mono-tabular">{ratingStr}</span>
           {repSummary.tipBonusPct > 0 ? (
-            <span className="font-mono-tabular rounded bg-[#fef08a] px-0.5 text-[8px] font-extrabold text-[#78350f]">
+            <span className="font-mono-tabular rounded bg-[#fef08a] px-1 text-[9.5px] font-extrabold text-[#78350f]">
               +{repSummary.tipBonusPct}%
             </span>
           ) : trafficBonusPct > 0 ? (
-            <span className="font-mono-tabular rounded bg-[#fef08a] px-0.5 text-[8px] font-extrabold text-[#78350f]">
+            <span className="font-mono-tabular rounded bg-[#fef08a] px-1 text-[9.5px] font-extrabold text-[#78350f]">
               {t.ratingBonusShort.replace('{pct}', String(trafficBonusPct))}
             </span>
           ) : null}
-          <span className="font-mono-tabular hidden text-[8.5px] font-bold text-[#7c3512] md:inline">
+          <span className="font-mono-tabular hidden text-[10px] font-bold text-[#7c3512] md:inline">
             {Math.round(snapshot.popularity)}%
           </span>
         </button>
 
-        <div className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
+        <div className="h-4 w-px shrink-0 bg-[#e4b674]/45" />
 
         {/* Hora (24h), Clima Dinámico y Temporada rotativa */}
-        <div className="flex min-h-[26px] shrink-0 items-center gap-1 whitespace-nowrap">
+        <div className="flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap">
           <div
-            className="flex items-center gap-0.5 rounded-md border border-[#e4b674]/50 bg-[#fffbeb] px-1 py-0.5 text-[9.5px] font-bold text-[#78350f]"
+            className="flex min-h-[30px] items-center gap-1 rounded-lg border border-[#e4b674]/55 bg-[#fffbeb] px-2 py-0.5 text-[11px] font-bold text-[#78350f]"
             title={`${lang === 'en' ? 'Day' : 'Día'} ${dayNum} · ${timeStr}`}
           >
             {isNight ? (
-              <Moon strokeWidth={2} className="h-3 w-3 shrink-0 text-[#6366f1]" />
+              <Moon strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#6366f1]" />
             ) : isSunset ? (
-              <Sunset strokeWidth={2} className="h-3 w-3 shrink-0 text-[#f59e0b]" />
+              <Sunset strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#f59e0b]" />
             ) : (
-              <Sunrise strokeWidth={2} className="h-3 w-3 shrink-0 text-[#d97706]" />
+              <Sunrise strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
             )}
             <span className="font-mono-tabular font-extrabold">{timeStr}</span>
-            <span className="font-mono-tabular text-[8.5px] text-[#b45309]">D{dayNum}</span>
+            <span className="font-mono-tabular text-[10px] text-[#b45309]">D{dayNum}</span>
           </div>
 
           <div
-            className={`flex items-center gap-0.5 rounded-md px-1 py-0.5 text-[9px] font-extrabold ${
+            className={`flex min-h-[30px] items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-extrabold ${
               snapshot.weatherId === 'rain'
                 ? 'bg-[#dbeafe] text-[#1d4ed8]'
                 : snapshot.weatherId === 'festival'
@@ -439,11 +445,11 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             }
           >
             {snapshot.weatherId === 'rain' ? (
-              <CloudRain strokeWidth={2} className="h-3 w-3 shrink-0" />
+              <CloudRain strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
             ) : snapshot.weatherId === 'festival' ? (
-              <FestivalBuntingIcon className="h-3 w-3 shrink-0" />
+              <FestivalBuntingIcon className="h-3.5 w-3.5 shrink-0" />
             ) : (
-              <Sun strokeWidth={2} className="h-3 w-3 shrink-0" />
+              <Sun strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
             )}
             <span>
               {snapshot.weatherId === 'rain'
@@ -459,14 +465,14 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           <button
             type="button"
             onClick={() => onOpenDockTab?.('bake')}
-            className="flex cursor-pointer items-center gap-0.5 rounded-md border border-[#d97706]/45 bg-[#fef9ee] px-1 py-0.5 text-[9px] font-extrabold text-[#78350f] transition-colors hover:bg-[#fef3c7]"
+            className="flex min-h-[30px] cursor-pointer items-center gap-1 rounded-lg border border-[#d97706]/50 bg-[#fef9ee] px-2 py-0.5 text-[11px] font-extrabold text-[#78350f] transition-colors hover:bg-[#fef3c7]"
             title={
               lang === 'en'
                 ? `${seasonCfg.nameEn}: ${seasonCfg.descriptionEn} (${seasonalSnap.daysRemainingInSeason}d left)`
                 : `${seasonCfg.nameEs}: ${seasonCfg.descriptionEs} (${seasonalSnap.daysRemainingInSeason}d rest.)`
             }
           >
-            <span aria-hidden="true" className="text-[10px] leading-none">
+            <span aria-hidden="true" className="text-xs leading-none">
               {seasonCfg.icon}
             </span>
             <span className="hidden sm:inline">
@@ -493,14 +499,64 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             </div>
           </>
         )}
+
+        {/* Botón rápido de silencio / volumen (🔊 / 🔇) persistente y cómodo */}
+        {onToggleMute && (
+          <>
+            <div className="h-4 w-px shrink-0 bg-[#e4b674]/45" />
+            <button
+              type="button"
+              onClick={() => runWithTapGuard('top_toggle_mute', onToggleMute, 180)}
+              aria-pressed={muted}
+              aria-label={
+                muted
+                  ? lang === 'en'
+                    ? 'Unmute sound effects and music'
+                    : 'Activar sonido y efectos'
+                  : lang === 'en'
+                    ? 'Mute sound effects and music'
+                    : 'Silenciar sonido y efectos'
+              }
+              title={
+                muted
+                  ? lang === 'en'
+                    ? 'Sound muted — tap to enable'
+                    : 'Sonido silenciado — toca para activar'
+                  : lang === 'en'
+                    ? 'Sound active — tap to mute'
+                    : 'Sonido activo — toca para silenciar'
+              }
+              className={`flex min-h-[32px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-extrabold transition-colors whitespace-nowrap sm:text-xs ${
+                muted
+                  ? 'border-[#dc2626]/55 bg-[#fee2e2] text-[#991b1b] hover:bg-[#fecaca]'
+                  : 'border-[#d99d4e]/65 bg-[#fff5e2] text-[#5c2c10] hover:bg-[#ffe8bf]'
+              }`}
+            >
+              {muted ? (
+                <VolumeX strokeWidth={2.2} className="h-4 w-4 shrink-0 text-[#dc2626]" />
+              ) : (
+                <Volume2 strokeWidth={2.2} className="h-4 w-4 shrink-0 text-[#0f766e]" />
+              )}
+              <span>
+                {muted
+                  ? lang === 'en'
+                    ? 'Muted'
+                    : 'Silencio'
+                  : lang === 'en'
+                    ? 'Audio'
+                    : 'Audio'}
+              </span>
+            </button>
+          </>
+        )}
       </div>
 
-      {/* FILA 2 (OPERACIÓN Y ACCESOS): Hornos, Harina, Vitrina, Racha, Ciudad/Sucursal, Nombre, Regalo, Crónicas, Guía */}
+      {/* FILA 2 (OPERACIÓN Y ACCESOS): Hornos, Harina, Vitrina, Racha, Ciudad/Sucursal, Nombre, Liga, Regalo, Crónicas y Guía */}
       <div
         onPointerDown={stopBleed}
         onTouchStart={stopBleed}
         onWheel={stopBleed}
-        className="bakery-scroll pointer-events-auto flex w-full max-w-fit items-center gap-1 overflow-x-auto rounded-lg border border-[#e0a85b]/60 bg-[#fff9ec]/95 px-1.5 py-[2px] text-[9.5px] font-semibold text-[#4a2010] shadow-[0_2px_6px_rgba(45,18,6,0.1)] sm:gap-1.5 sm:px-2 sm:text-[10px]"
+        className="bakery-scroll pointer-events-auto flex w-full max-w-fit items-center gap-1.5 overflow-x-auto rounded-xl border border-[#e0a85b]/70 bg-[#fff9ec]/96 px-2.5 py-1 text-[11px] font-semibold text-[#4a2010] shadow-[0_3px_10px_rgba(45,18,6,0.14)] sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-xs"
       >
         {/* Hornos + indicador rápido de Punto Dorado */}
         {(() => {
@@ -527,7 +583,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                   240,
                 )
               }
-              className={`flex min-h-[26px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md px-1 whitespace-nowrap transition-colors sm:min-h-[24px] ${
+              className={`flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 whitespace-nowrap transition-colors ${
                 anyOverbaking
                   ? 'animate-pulse bg-[#fee2e2] text-[#991b1b] ring-1 ring-[#ef4444]/60'
                   : anyGolden
@@ -547,7 +603,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               }
             >
               <ArtisanOvenIcon
-                className={`h-3 w-3 shrink-0 ${
+                className={`h-3.5 w-3.5 shrink-0 ${
                   anyOverbaking
                     ? 'text-[#dc2626]'
                     : anyGolden
@@ -561,7 +617,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                 {snapshot.activeBatches.length}/{snapshot.maxOvenSlots}
               </span>
               {readyToPull && (
-                <span className="rounded bg-white/85 px-1 text-[8px] font-black">
+                <span className="rounded bg-white/85 px-1.5 py-0.5 text-[10px] font-black">
                   {anyOverbaking
                     ? lang === 'en'
                       ? 'Pull!'
@@ -575,15 +631,15 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           );
         })()}
 
-        <span className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
+        <span className="h-4 w-px shrink-0 bg-[#e4b674]/50" />
 
         {/* Harina (kg) */}
         <div
-          className="flex min-h-[24px] shrink-0 items-center gap-0.5 whitespace-nowrap"
+          className="flex min-h-[30px] shrink-0 items-center gap-1 px-1 whitespace-nowrap"
           title={`${t.flourTitle}: ${snapshot.flourKg}/${snapshot.maxFlourKg} kg`}
         >
           <FlourSackIcon
-            className={`h-3 w-3 shrink-0 ${
+            className={`h-3.5 w-3.5 shrink-0 ${
               snapshot.flourKg < 6 ? 'text-[#dc2626]' : 'text-[#b45309]'
             }`}
           />
@@ -596,11 +652,11 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           </span>
         </div>
 
-        <span className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
+        <span className="h-4 w-px shrink-0 bg-[#e4b674]/50" />
 
         {/* Capacidad de Vitrina */}
         <div
-          className={`flex min-h-[24px] shrink-0 items-center gap-0.5 rounded-md px-1.5 font-extrabold whitespace-nowrap ${
+          className={`flex min-h-[30px] shrink-0 items-center gap-1 rounded-lg px-2 font-extrabold whitespace-nowrap ${
             showcaseSummary.isEmpty
               ? 'bg-[#fee2e2] text-[#b91c1c]'
               : showcaseSummary.isFull
@@ -619,7 +675,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                 : `${lang === 'en' ? 'Display' : 'Vitrina'}: ${showcaseSummary.totalStock}/${showcaseSummary.totalCapacity}`
           }
         >
-          <DisplayVitrineIcon className="h-3 w-3 shrink-0" />
+          <DisplayVitrineIcon className="h-3.5 w-3.5 shrink-0" />
           <span className="font-mono-tabular">
             {showcaseSummary.isEmpty
               ? lang === 'en'
@@ -640,7 +696,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           const inspectionWarn = snapshot.hygieneState?.inspectionStatus === 'warning';
           return (
             <>
-              <span className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
+              <span className="h-4 w-px shrink-0 bg-[#e4b674]/50" />
               <button
                 type="button"
                 onClick={() =>
@@ -654,7 +710,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                   )
                 }
                 disabled={!onInspectHygiene && effClean >= 99 && dirtyTables === 0}
-                className={`flex min-h-[24px] shrink-0 items-center gap-0.5 rounded-md px-1.5 font-bold transition-colors whitespace-nowrap ${
+                className={`flex min-h-[30px] shrink-0 items-center gap-1 rounded-lg px-2 font-bold transition-colors whitespace-nowrap ${
                   inspectionWarn || effClean < 50
                     ? 'cursor-pointer border border-[#ef4444]/70 bg-[#fee2e2] text-[#991b1b] hover:bg-[#fecaca]'
                     : effClean < 85 || dirtyTables > 0
@@ -669,7 +725,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               >
                 <Droplets
                   strokeWidth={2}
-                  className={`h-3 w-3 shrink-0 ${
+                  className={`h-3.5 w-3.5 shrink-0 ${
                     inspectionWarn || effClean < 50
                       ? 'text-[#dc2626]'
                       : effClean < 85 || dirtyTables > 0
@@ -679,7 +735,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
                 />
                 <span className="font-mono-tabular">{effClean}%</span>
                 {(effClean < 90 || dirtyTables > 0) && (
-                  <span className="rounded bg-white/80 px-1 text-[8px] font-extrabold">
+                  <span className="rounded bg-white/80 px-1.5 py-0.5 text-[10px] font-extrabold">
                     {lang === 'en' ? 'Clean' : 'Limpiar'}
                   </span>
                 )}
@@ -693,18 +749,18 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           snapshot.festiveStreakRemaining > 0 ||
           snapshot.perfectFreshCharges > 0) && (
           <>
-            <span className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
-            <div className="flex min-h-[24px] shrink-0 items-center gap-1 whitespace-nowrap">
+            <span className="h-4 w-px shrink-0 bg-[#e4b674]/50" />
+            <div className="flex min-h-[30px] shrink-0 items-center gap-1.5 whitespace-nowrap">
               {snapshot.festiveStreakRemaining > 0 ? (
                 <span
-                  className="inline-flex items-center gap-0.5 rounded-md border border-[#f472b6]/80 bg-gradient-to-r from-[#ec4899] via-[#f59e0b] to-[#d97706] px-1.5 py-[1px] font-mono-tabular text-[9px] font-black text-white shadow-2xs"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#f472b6]/80 bg-gradient-to-r from-[#ec4899] via-[#f59e0b] to-[#d97706] px-2 py-1 font-mono-tabular text-[10px] font-black text-white shadow-2xs"
                   title={
                     lang === 'en'
                       ? `Happy Rhythm (${snapshot.serviceStreak} streak): +25% tips & faster ovens for ${snapshot.festiveStreakRemaining}s`
                       : `¡Buen ritmo! (racha ${snapshot.serviceStreak}): +25% propinas y hornos ágiles por ${snapshot.festiveStreakRemaining}s`
                   }
                 >
-                  <ServiceStreakIcon className="h-3 w-3 shrink-0 text-[#fef08a]" />
+                  <ServiceStreakIcon className="h-3.5 w-3.5 shrink-0 text-[#fef08a]" />
                   <span>
                     {lang === 'en' ? 'Rhythm' : 'Ritmo'} +25% · {snapshot.festiveStreakRemaining}s
                   </span>
@@ -712,14 +768,14 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               ) : (
                 snapshot.serviceStreak >= 2 && (
                   <span
-                    className="inline-flex items-center gap-0.5 rounded-md border border-[#f59e0b]/60 bg-gradient-to-r from-[#fef3c7] to-[#fde68a] px-1 py-[1px] font-mono-tabular text-[9px] font-black text-[#92400e]"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#f59e0b]/60 bg-gradient-to-r from-[#fef3c7] to-[#fde68a] px-2 py-1 font-mono-tabular text-[10px] font-black text-[#92400e]"
                     title={
                       lang === 'en'
                         ? `Service Streak: ${snapshot.serviceStreak} happy customers (×${snapshot.serviceStreakTipMult.toFixed(1)} tips — reach 5 for Happy Rhythm!)`
                         : `Racha de atención: ${snapshot.serviceStreak} clientes felices (×${snapshot.serviceStreakTipMult.toFixed(1)} propinas — ¡llega a 5 para activar Buen Ritmo!)`
                     }
                   >
-                    <ServiceStreakIcon className="h-3 w-3 shrink-0 text-[#ea580c]" />
+                    <ServiceStreakIcon className="h-3.5 w-3.5 shrink-0 text-[#ea580c]" />
                     <span>
                       {snapshot.serviceStreak} · ×{snapshot.serviceStreakTipMult.toFixed(1)}
                     </span>
@@ -728,14 +784,14 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
               )}
               {snapshot.perfectFreshCharges > 0 && (
                 <span
-                  className="inline-flex items-center gap-0.5 rounded-md bg-gradient-to-r from-[#d97706] to-[#f59e0b] px-1 py-[1px] font-mono-tabular text-[9px] font-black text-white shadow-2xs"
+                  className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-[#d97706] to-[#f59e0b] px-2 py-1 font-mono-tabular text-[10px] font-black text-white shadow-2xs"
                   title={
                     lang === 'en'
                       ? `Perfect Fresh Bake: next ${snapshot.perfectFreshCharges} sales worth x3!`
                       : `Recién Horneada Perfecta: ¡próximas ${snapshot.perfectFreshCharges} ventas valen x3!`
                   }
                 >
-                  <Flame strokeWidth={2} className="h-3 w-3 shrink-0" />
+                  <Flame strokeWidth={2} className="h-3.5 w-3.5 shrink-0" />
                   <span>x3 ({snapshot.perfectFreshCharges})</span>
                 </span>
               )}
@@ -743,7 +799,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           </>
         )}
 
-        <span className="h-3 w-px shrink-0 bg-[#e4b674]/45" />
+        <span className="h-4 w-px shrink-0 bg-[#e4b674]/50" />
 
         {/* Indicador claro de ciudad actual + acceso directo a viaje rápido */}
         <button
@@ -757,7 +813,7 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
             }
           }}
           aria-expanded={quickTravelOpen}
-          className={`flex min-h-[28px] shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 font-extrabold transition-colors focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[24px] sm:px-1.5 ${
+          className={`flex min-h-[32px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-extrabold transition-colors focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:px-3 sm:text-xs ${
             hasNewCity
               ? 'bg-gradient-to-b from-[#1fc4b0] to-[#0f766e] text-white shadow-2xs hover:from-[#26d6bf] hover:to-[#0f766e]'
               : quickTravelOpen
@@ -769,39 +825,39 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         >
           <span
             aria-hidden="true"
-            className="h-2 w-2 shrink-0 rounded-full border border-black/20"
+            className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/20"
             style={{ backgroundColor: hexToCss(worldCity.theme3D.roofMainHex) }}
           />
           <MapPin
             strokeWidth={2.2}
-            className={`h-3 w-3 shrink-0 ${hasNewCity ? 'text-[#ffe8a3]' : 'text-[#dc2626]'}`}
+            className={`h-3.5 w-3.5 shrink-0 ${hasNewCity ? 'text-[#ffe8a3]' : 'text-[#dc2626]'}`}
           />
-          <span className="max-w-[126px] truncate sm:max-w-[175px]">{cityLabel}</span>
-          <span className="font-mono-tabular text-[9px] opacity-90">
+          <span className="max-w-[132px] truncate sm:max-w-[180px]">{cityLabel}</span>
+          <span className="font-mono-tabular text-[10px] opacity-90">
             {unlockedCount}/{TOTAL_WORLD_COUNTRIES}
           </span>
           {hasNewCity ? (
-            <span className="rounded bg-[#ffd24c] px-1 text-[8px] leading-tight font-extrabold text-[#361c10]">
+            <span className="rounded bg-[#ffd24c] px-1 text-[9px] leading-tight font-extrabold text-[#361c10]">
               {t.mapNewBadge}
             </span>
           ) : (
             <ChevronDown
               strokeWidth={2.2}
-              className={`h-3 w-3 shrink-0 transition-transform ${quickTravelOpen ? 'rotate-180' : ''}`}
+              className={`h-3.5 w-3.5 shrink-0 transition-transform ${quickTravelOpen ? 'rotate-180' : ''}`}
             />
           )}
         </button>
 
         {nextLocked && (
           <span
-            className="font-mono-tabular hidden items-center gap-0.5 rounded border border-[#f59e0b]/40 bg-[#fef3c7] px-1.5 py-0.5 text-[8.5px] font-extrabold text-[#92400e] xl:inline-flex"
+            className="font-mono-tabular hidden items-center gap-1 rounded-lg border border-[#f59e0b]/45 bg-[#fef3c7] px-2 py-1 text-[10px] font-extrabold text-[#92400e] xl:inline-flex"
             title={
               lang === 'en'
                 ? `City Conquest Target: ${nextLocked.city.cityEn} at Level ${nextLocked.city.requiredLevel}`
                 : `Meta de Conquista: ${nextLocked.city.cityEs} al Nivel ${nextLocked.city.requiredLevel}`
             }
           >
-            <Target strokeWidth={2} className="h-2.5 w-2.5 shrink-0 text-[#b45309]" />
+            <Target strokeWidth={2} className="h-3 w-3 shrink-0 text-[#b45309]" />
             <span>
               {lang === 'en' ? 'Target' : 'Meta'}: {lang === 'en' ? nextLocked.city.cityEn : nextLocked.city.cityEs} (Lv.{nextLocked.city.requiredLevel})
             </span>
@@ -812,34 +868,36 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         <button
           type="button"
           onClick={onOpenRenameBakery}
-          className="hidden min-h-[24px] max-w-[145px] shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 font-bold text-[#7c3512] transition-colors hover:bg-[#ffefd4] hover:text-[#4a2010] sm:flex"
+          className="hidden min-h-[32px] max-w-[175px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-bold text-[#7c3512] transition-colors hover:bg-[#ffefd4] hover:text-[#4a2010] sm:flex sm:text-xs"
           title={t.renameBakeryTitle}
           aria-label={text.bakeryNaming.editBadgeAria}
         >
-          <StorefrontAwningIcon className="h-3 w-3 shrink-0 text-[#b45309]" />
+          <StorefrontAwningIcon className="h-3.5 w-3.5 shrink-0 text-[#b45309]" />
           <span className="truncate">{snapshot.bakeryName.trim() || text.title.gameName}</span>
           {snapshot.bakeryTagCode && (
-            <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1 text-[9px] font-black text-[#b45309]">
+            <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1.5 py-0.5 text-[10px] font-black text-[#b45309]">
               #{snapshot.bakeryTagCode}
             </span>
           )}
-          <Pencil strokeWidth={2} className="h-2.5 w-2.5 shrink-0 text-[#b45309]/80" />
+          <Pencil strokeWidth={2} className="h-3 w-3 shrink-0 text-[#b45309]/80" />
         </button>
 
-        {/* Agregar / Buscar Panadería (Directorio & Amigos en Firestore) */}
+        <span className="h-4 w-px shrink-0 bg-[#e4b674]/45" />
+
+        {/* Liga / Clasificatoria y Amigos en tiempo real */}
         {onOpenBakeryFriends && (
           <button
             type="button"
             onClick={() => runWithTapGuard('top_open_friends', onOpenBakeryFriends, 260)}
-            className="flex min-h-[28px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#d99d4e]/60 bg-[#fff5e2] px-2 font-extrabold text-[#5c2c10] transition-colors hover:bg-[#ffe8bf] hover:text-[#36180a] focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[24px] sm:px-1.5"
+            className="flex min-h-[32px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#d99d4e]/75 bg-gradient-to-b from-[#fff8e6] to-[#ffebc2] px-3 text-[11px] font-extrabold text-[#4a2010] shadow-2xs transition-colors hover:from-[#fffbeb] hover:to-[#ffe0a3] focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:text-xs"
             title={
               lang === 'en'
-                ? 'Add / Search Bakery (Name#1234)'
-                : 'Agregar / Buscar Panadería (Nombre#1234)'
+                ? 'Ranked League Ladder & Friends'
+                : 'Liga / Clasificatoria y Amigos'
             }
           >
-            <UserPlus strokeWidth={2.2} className="h-3 w-3 shrink-0 text-[#b45309]" />
-            <span>{lang === 'en' ? 'Bakeries' : 'Buscar #Tag'}</span>
+            <Trophy strokeWidth={2.2} className="h-3.5 w-3.5 shrink-0 text-[#b45309]" />
+            <span>{lang === 'en' ? 'Ranked League' : 'Liga / Clasificatoria'}</span>
           </button>
         )}
 
@@ -847,14 +905,14 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         <button
           type="button"
           onClick={() => runWithTapGuard('top_open_streak', onOpenDailyStreak, 280)}
-          className={`flex min-h-[28px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md px-2 font-extrabold transition-colors focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[24px] sm:px-1.5 ${
+          className={`flex min-h-[32px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-[11px] font-extrabold transition-colors focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:text-xs ${
             dailyStreakCanClaim
               ? 'bg-gradient-to-b from-[#ff7a64] to-[#dc2626] text-white shadow-2xs hover:from-[#ff8b78] hover:to-[#ef4444]'
-              : 'border border-[#d99d4e]/55 bg-[#fff6e3] text-[#5c2c10] hover:bg-[#ffebd0] hover:text-[#36180a]'
+              : 'border border-[#d99d4e]/65 bg-[#fff6e3] text-[#4a2010] hover:bg-[#ffebd0] hover:text-[#36180a]'
           }`}
           title={t.dailyGiftTitle}
         >
-          <Gift strokeWidth={2} className="h-3 w-3 shrink-0" />
+          <Gift strokeWidth={2.1} className="h-3.5 w-3.5 shrink-0" />
           <span>{t.dailyGiftBtn}</span>
         </button>
 
@@ -863,10 +921,10 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           <button
             type="button"
             onClick={onOpenStoryLog}
-            className="flex min-h-[28px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md border border-[#d99d4e]/55 bg-[#fff4d6] px-2 font-extrabold text-[#5c2c10] transition-colors hover:bg-[#ffe9b8] focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[24px] sm:px-1.5"
+            className="flex min-h-[32px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#d99d4e]/65 bg-[#fff4d6] px-3 text-[11px] font-extrabold text-[#4a2010] transition-colors hover:bg-[#ffe9b8] focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:text-xs"
             title={lang === 'en' ? 'Bakery Chronicles & Story Log' : 'Crónicas e Historias del Obrador'}
           >
-            <BookOpen strokeWidth={2} className="h-3 w-3 shrink-0 text-[#b45309]" />
+            <BookOpen strokeWidth={2.1} className="h-3.5 w-3.5 shrink-0 text-[#b45309]" />
             <span>{lang === 'en' ? 'Stories' : 'Crónicas'}</span>
           </button>
         )}
@@ -876,14 +934,14 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           <button
             type="button"
             onClick={() => onOpenDockTab('contracts')}
-            className="font-mono-tabular flex min-h-[28px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#0284c7]/55 bg-[#e0f2fe] px-2 font-extrabold text-[#0c4a6e] transition-colors hover:bg-[#bae6fd] whitespace-nowrap sm:min-h-[24px] sm:px-1.5"
+            className="font-mono-tabular flex min-h-[32px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#0284c7]/55 bg-[#e0f2fe] px-2.5 text-[11px] font-extrabold text-[#0c4a6e] transition-colors hover:bg-[#bae6fd] whitespace-nowrap sm:text-xs"
             title={
               lang === 'en'
                 ? `${snapshot.localContracts.activeContract.clientNameEn} · Deliver before ${snapshot.localContracts.activeContract.deadlineHour}:00`
                 : `${snapshot.localContracts.activeContract.clientNameEs} · Entregar antes de las ${snapshot.localContracts.activeContract.deadlineHour}:00`
             }
           >
-            <Handshake strokeWidth={2} className="h-3 w-3 shrink-0 text-[#0284c7]" />
+            <Handshake strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#0284c7]" />
             <span>
               {snapshot.localContracts.activeContract.deliveredQty}/
               {snapshot.localContracts.activeContract.requiredQty}
@@ -895,14 +953,14 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           <button
             type="button"
             onClick={() => onOpenDockTab('upgrades')}
-            className="font-mono-tabular flex min-h-[28px] shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#d97706]/65 bg-[#fef3c7] px-2 font-extrabold text-[#92400e] transition-colors hover:bg-[#fde68a] whitespace-nowrap sm:min-h-[24px] sm:px-1.5"
+            className="font-mono-tabular flex min-h-[32px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#d97706]/65 bg-[#fef3c7] px-2.5 text-[11px] font-extrabold text-[#92400e] transition-colors hover:bg-[#fde68a] whitespace-nowrap sm:text-xs"
             title={
               lang === 'en'
                 ? 'Equipment worn — open Upgrades to run preventive/corrective maintenance'
                 : 'Equipo con desgaste alto — abre Mejoras para darle mantenimiento'
             }
           >
-            <Wrench strokeWidth={2} className="h-3 w-3 shrink-0 text-[#b45309]" />
+            <Wrench strokeWidth={2} className="h-3.5 w-3.5 shrink-0 text-[#b45309]" />
             <span>{Math.max(0, 100 - snapshot.equipmentWearSummary.worstWear)}%</span>
           </button>
         )}
@@ -911,11 +969,11 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
         <button
           type="button"
           onClick={onOpenGuide}
-          className="flex min-h-[28px] shrink-0 cursor-pointer items-center gap-0.5 rounded-md border border-[#d9953e]/60 bg-[#fffcf5] px-2 font-extrabold text-[#36180a] shadow-2xs transition-colors hover:bg-[#fff2dc] focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:min-h-[24px] sm:px-1.5"
+          className="flex min-h-[32px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#d9953e]/70 bg-[#fffcf5] px-3 text-[11px] font-extrabold text-[#36180a] shadow-2xs transition-colors hover:bg-[#fff2dc] focus-visible:outline-2 focus-visible:outline-[#0d9488] whitespace-nowrap sm:text-xs"
           title={lang === 'en' ? 'Guide' : 'Guía'}
           aria-label={lang === 'en' ? 'Guide' : 'Guía'}
         >
-          <HelpCircle strokeWidth={2} className="h-3 w-3 shrink-0 text-[#0d9488]" />
+          <HelpCircle strokeWidth={2.1} className="h-3.5 w-3.5 shrink-0 text-[#0d9488]" />
           <span>{lang === 'en' ? 'Guide' : 'Guía'}</span>
         </button>
       </div>

@@ -9,6 +9,13 @@ import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import {
+  createNextGenPostPipeline,
+  createVolumetricFireMaterial,
+  createVolumetricGodRayMaterial,
+  NextGenPostPipeline,
+} from './nextGenPbrEngine';
 import { BakerySimulation } from '../game/BakerySimulation';
 import { platformBridge } from '../services/platformBridge';
 import {
@@ -123,6 +130,7 @@ interface BakeryViewportProps {
   firstPersonPerspective?: FirstPersonPerspective;
   placementDraft: PlacementDraft | null;
   placementView?: PlacementCameraView;
+  wallCutaway?: boolean;
   hasModalOpen?: boolean;
   guidedTarget?: 'oven' | 'display' | 'counter' | 'clean' | null;
   onSyncHud: () => void;
@@ -204,9 +212,9 @@ interface TitlePedestrian {
   windowX: number;
 }
 
-const DEFAULT_ISO_POS = new THREE.Vector3(12.6, 12.2, 12.8);
-const DEFAULT_TARGET = new THREE.Vector3(0, 0.72, -0.15);
-const TITLE_TARGET = new THREE.Vector3(0, 1.3, 1.35);
+const DEFAULT_ISO_POS = new THREE.Vector3(10.6, 13.4, 11.0);
+const DEFAULT_TARGET = new THREE.Vector3(0, 0.52, -0.25);
+const TITLE_TARGET = new THREE.Vector3(0, 1.4, 1.5);
 const ALL_MOVABLE_IDS: MovableObjectId[] = Object.keys(
   DEFAULT_MOVABLE_PLACEMENTS,
 ) as MovableObjectId[];
@@ -229,11 +237,13 @@ const _skyTargetColor = new THREE.Color();
 const _sunTargetColor = new THREE.Color();
 const _hemiSkyTargetColor = new THREE.Color();
 const _hemiGroundTargetColor = new THREE.Color();
+const _goldenSunTint = new THREE.Color(0xffd79b);
+const _goldenHorizonTint = new THREE.Color(0xf0cba0);
 const _nightSkyColor = new THREE.Color(0x0c1324);
-const _sunsetSkyColor = new THREE.Color(0x6e3d30);
-const _dawnSkyColor = new THREE.Color(0x8a5450);
+const _sunsetSkyColor = new THREE.Color(0x7c4330);
+const _dawnSkyColor = new THREE.Color(0x945b52);
 const _nightMoonColor = new THREE.Color(0x5c7cb8);
-const _sunsetSunColor = new THREE.Color(0xff9944);
+const _sunsetSunColor = new THREE.Color(0xff963d);
 const _dawnSunColor = new THREE.Color(0xffb885);
 const _nightHemiSkyColor = new THREE.Color(0x182442);
 const _nightHemiGroundColor = new THREE.Color(0x090e18);
@@ -520,6 +530,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   firstPersonPerspective = 'eye',
   placementDraft,
   placementView = 'top',
+  wallCutaway = true,
   hasModalOpen = false,
   guidedTarget = null,
   onSyncHud,
@@ -550,6 +561,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   const reducedCameraMotionRef = useRef<boolean>(reducedCameraMotion);
   const floatingLabelScaleRef = useRef<FloatingLabelScale>(floatingLabelScale);
   const editModeRef = useRef<boolean>(editMode);
+  const wallCutawayRef = useRef<boolean>(wallCutaway);
   const firstPersonModeRef = useRef<boolean>(firstPersonMode);
   const firstPersonPerspectiveRef = useRef<FirstPersonPerspective>(firstPersonPerspective);
   const placementDraftRef = useRef<PlacementDraft | null>(placementDraft);
@@ -590,6 +602,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
   reducedCameraMotionRef.current = reducedCameraMotion;
   floatingLabelScaleRef.current = floatingLabelScale;
   editModeRef.current = editMode;
+  wallCutawayRef.current = wallCutaway;
   firstPersonModeRef.current = firstPersonMode;
   firstPersonPerspectiveRef.current = firstPersonPerspective;
   placementDraftRef.current = placementDraft;
@@ -684,7 +697,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
+    renderer.toneMappingExposure = 0.87;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -705,17 +718,18 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
-    // 3. Escena cálida + niebla de horizonte + RoomEnvironment PBR
+    // 3. Escena cálida de atardecer artesanal + niebla atmosférica controlada + RoomEnvironment PBR
     const scene = new THREE.Scene();
-    const bgHex = 0xe8d9c5;
+    const bgHex = 0xe8cfb1;
     scene.background = new THREE.Color(bgHex);
-    const baseFog = new THREE.FogExp2(bgHex, 0.017);
+    const baseFog = new THREE.FogExp2(bgHex, 0.0068);
     scene.fog = baseFog;
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envScene = new RoomEnvironment();
     const envRT = pmremGenerator.fromScene(envScene, 0.04);
     scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.52;
     envScene.dispose();
     pmremGenerator.dispose();
 
@@ -1062,44 +1076,151 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       }
     });
 
-    // 5. Iluminación isométrica limpia y equilibrada con sombras suaves para resaltar mobiliario, pan y personajes
-    const hemiLight = new THREE.HemisphereLight(0xf0f8ff, 0xc9a07a, 1.04);
+    // 5. Iluminación cálida de atardecer/horno artesanal calibrada sin sobreexposición ni velos blancos
+    const hemiLight = new THREE.HemisphereLight(0xdce8fa, 0xb87e52, 0.50);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff9ee, 2.05);
-    keyLight.position.set(11.5, 16.5, 9.5);
+    const keyLight = new THREE.DirectionalLight(0xffe4b5, 1.42);
+    keyLight.position.set(13.5, 12.2, 8.8);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.width = 2048;
     keyLight.shadow.mapSize.height = 2048;
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 48;
-    const d = 11.5;
+    const d = 12.0;
     keyLight.shadow.camera.left = -d;
     keyLight.shadow.camera.right = d;
     keyLight.shadow.camera.top = d;
     keyLight.shadow.camera.bottom = -d;
-    keyLight.shadow.radius = 2.8;
+    keyLight.shadow.radius = 2.4;
     keyLight.shadow.bias = -0.00035;
     keyLight.shadow.normalBias = 0.022;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xdcf2ff, 0.92);
+    const rimLight = new THREE.DirectionalLight(0xc8dffa, 0.42);
     rimLight.position.set(-10, 9.5, -10);
     scene.add(rimLight);
 
-    // Luz interior limpia para que cada mueble, vitrina y personaje mantenga colores vivos y saturados
-    const interiorWarmLight = new THREE.PointLight(0xfff2dc, 2.65, 17, 1.32);
+    // Luz interior dorada cálida para envolver muebles, vitrinas y personajes sin quemar superficies claras
+    const interiorWarmLight = new THREE.PointLight(0xffdfa8, 1.35, 16, 1.45);
     interiorWarmLight.position.set(0, 3.25, -0.25);
     scene.add(interiorWarmLight);
 
-    // Luz focal cálida sobre las vitrinas iluminadas de pan
-    const vitrineGlowLight = new THREE.PointLight(0xfff4d4, 1.95, 8.8, 1.75);
+    // Luz focal ámbar sobre las vitrinas iluminadas de pan
+    const vitrineGlowLight = new THREE.PointLight(0xffcf78, 1.05, 8.5, 1.75);
     vitrineGlowLight.position.set(-0.6, 2.05, 0.9);
     scene.add(vitrineGlowLight);
 
-    const ovenGlowLight = new THREE.PointLight(0xff8a30, 2.0, 8.5, 2);
+    const ovenGlowLight = new THREE.PointLight(0xff7d28, 1.55, 9.2, 1.85);
     ovenGlowLight.position.set(-2.0, 1.65, -2.2);
     scene.add(ovenGlowLight);
+
+    // Luz cálida de escaparate y faroles de fachada que baña la entrada, toldo, bicicleta y jardineras
+    const facadeLanternLight = new THREE.PointLight(0xffb85c, 1.05, 9.5, 1.75);
+    facadeLanternLight.position.set(0, 2.35, 5.25);
+    scene.add(facadeLanternLight);
+
+    // 5b. Iluminación Next-Gen: Softboxes RectAreaLight (reflejos especulares realistas en acero y mármol)
+    const softboxLights: THREE.RectAreaLight[] = [];
+    if (!isSoftwareGl) {
+      RectAreaLightUniformsLib.init();
+      const skySoftbox = new THREE.RectAreaLight(0xfff4df, 0.30, 7.5, 4.2);
+      skySoftbox.position.set(0.4, 5.4, 0.8);
+      skySoftbox.lookAt(0, 0.6, 0.2);
+      scene.add(skySoftbox);
+      softboxLights.push(skySoftbox);
+
+      const hearthSoftbox = new THREE.RectAreaLight(0xff9b42, 0.90, 3.2, 1.5);
+      hearthSoftbox.position.set(-2.4, 1.9, -2.1);
+      hearthSoftbox.lookAt(0, 1.0, 0.5);
+      scene.add(hearthSoftbox);
+      softboxLights.push(hearthSoftbox);
+    }
+
+    // 5c. Rayos de luz volumétricos (God Rays) y resplandor vivo de fuego del horno
+    const godRayMaterials: THREE.ShaderMaterial[] = [];
+    const godRayGroup = new THREE.Group();
+    const godRayGeo = new THREE.CylinderGeometry(0.45, 2.15, 7.2, 16, 1, true);
+    const godRaySpecs: Array<{ pos: [number, number, number]; rot: [number, number, number]; color: number; opacity: number }> = [
+      { pos: [1.8, 3.4, 2.2], rot: [0.34, 0.15, 0.42], color: 0xffe4a3, opacity: 0.045 },
+      { pos: [-1.4, 3.5, 1.5], rot: [0.3, 0.08, 0.38], color: 0xffd786, opacity: 0.038 },
+      { pos: [-2.1, 2.8, -1.9], rot: [0.22, -0.1, 0.28], color: 0xff9f45, opacity: 0.065 },
+    ];
+    for (let i = 0; i < godRaySpecs.length; i++) {
+      const spec = godRaySpecs[i];
+      const mat = createVolumetricGodRayMaterial(spec.color, spec.opacity);
+      godRayMaterials.push(mat);
+      const cone = new THREE.Mesh(godRayGeo, mat);
+      cone.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
+      cone.rotation.set(spec.rot[0], spec.rot[1], spec.rot[2]);
+      cone.renderOrder = 6;
+      godRayGroup.add(cone);
+    }
+    scene.add(godRayGroup);
+
+    // Fuego volumétrico animado sobre el horno artesanal
+    const ovenVolFireMat = createVolumetricFireMaterial(false);
+    const ovenVolFireGeo = new THREE.PlaneGeometry(0.95, 0.65, 6, 8);
+    const ovenVolFireMesh = new THREE.Mesh(ovenVolFireGeo, ovenVolFireMat);
+    ovenVolFireMesh.position.set(-2.3, 1.25, -2.05);
+    ovenVolFireMesh.rotation.y = Math.PI * 0.18;
+    ovenVolFireMesh.renderOrder = 7;
+    scene.add(ovenVolFireMesh);
+
+    // 5d. Partículas 3D instanciadas Next-Gen: polvo de harina flotando en 3D + chispas de horno
+    const NEXTGEN_MOTE_COUNT = 72;
+    const moteGeo = new THREE.IcosahedronGeometry(0.036, 0);
+    const moteMat = new THREE.MeshStandardMaterial({
+      color: 0xfff5db,
+      emissive: 0xffb347,
+      emissiveIntensity: 0.65,
+      roughness: 0.35,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.86,
+    });
+    const nextGenMotesMesh = new THREE.InstancedMesh(moteGeo, moteMat, NEXTGEN_MOTE_COUNT);
+    nextGenMotesMesh.frustumCulled = false;
+    const moteSeeds = new Float32Array(NEXTGEN_MOTE_COUNT * 5);
+    const _moteDummy = new THREE.Object3D();
+    const _moteColor = new THREE.Color();
+    for (let i = 0; i < NEXTGEN_MOTE_COUNT; i++) {
+      const isEmber = i < 22;
+      moteSeeds[i * 5 + 0] = isEmber ? -2.2 + (Math.random() - 0.5) * 1.9 : (Math.random() - 0.5) * 9.5;
+      moteSeeds[i * 5 + 1] = isEmber ? 0.9 + Math.random() * 2.2 : 0.6 + Math.random() * 4.0;
+      moteSeeds[i * 5 + 2] = isEmber ? -2.1 + (Math.random() - 0.5) * 1.8 : (Math.random() - 0.5) * 8.2;
+      moteSeeds[i * 5 + 3] = 0.4 + Math.random() * 1.1; // velocidad
+      moteSeeds[i * 5 + 4] = Math.random() * Math.PI * 2; // fase
+      _moteColor.setHex(isEmber ? (i % 2 === 0 ? 0xff7b29 : 0xffd257) : 0xfff7e6);
+      nextGenMotesMesh.setColorAt(i, _moteColor);
+    }
+    if (nextGenMotesMesh.instanceColor) {
+      nextGenMotesMesh.instanceColor.needsUpdate = true;
+    }
+    scene.add(nextGenMotesMesh);
+
+    // 5e. Pipeline de post-procesamiento cinematográfico Next-Gen (SSAO + Bloom + DOF en duelos + Lens Flare + ACES)
+    const postPipeline: NextGenPostPipeline | null = isSoftwareGl
+      ? null
+      : createNextGenPostPipeline(
+          renderer,
+          scene,
+          camera,
+          Math.max(1, container.clientWidth),
+          Math.max(1, container.clientHeight),
+          {
+            enableSsao: false,
+            enableDof: true,
+            bloomStrength: 0.06,
+            bloomRadius: 0.22,
+            bloomThreshold: 1.52,
+            flareStrength: 0.03,
+            vignetteDarkness: 0.14,
+            contrast: 1.04,
+            saturation: 1.08,
+          },
+        );
+    const _prevCamPosForMotion = new THREE.Vector3().copy(camera.position);
 
     // 6. Precalentar caché de texturas estáticas y construir mundo 3D de la panadería
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -2002,10 +2123,19 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       const baseDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDprCap);
       const scaledDpr = Math.max(0.5, Math.min(maxDprCap, baseDpr * settings.resolutionScale));
       renderer.setPixelRatio(scaledDpr);
-      renderer.setSize(
-        Math.max(1, container.clientWidth),
-        Math.max(1, container.clientHeight),
-      );
+      const safeW = Math.max(1, container.clientWidth);
+      const safeH = Math.max(1, container.clientHeight);
+      renderer.setSize(safeW, safeH);
+      if (postPipeline) {
+        postPipeline.setSize(safeW, safeH);
+        postPipeline.setQualityLevel(settings.quality);
+      }
+      godRayGroup.visible = settings.quality !== 'low';
+      nextGenMotesMesh.visible = settings.particlesEnabled;
+      ovenVolFireMesh.visible = settings.particlesEnabled;
+      for (let i = 0; i < softboxLights.length; i++) {
+        softboxLights[i].visible = settings.quality !== 'low';
+      }
 
       const wantShadows = !isSoftwareGl && settings.shadowsEnabled;
       const targetShadowSize =
@@ -2062,9 +2192,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         rimLight.visible = false;
         vitrineGlowLight.visible = false;
         ovenGlowLight.visible = false;
-        hemiLight.intensity = 1.2;
+        hemiLight.intensity = 0.62;
         scene.fog = null;
-        renderer.toneMappingExposure = 1.15;
+        renderer.toneMappingExposure = 0.89;
         activeWeatherCount = 32;
         maxTitlePedestrians = 2;
         maxFloatingSprites = 6;
@@ -2072,9 +2202,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         rimLight.visible = true;
         vitrineGlowLight.visible = false;
         ovenGlowLight.visible = true;
-        hemiLight.intensity = 1.05;
+        hemiLight.intensity = 0.54;
         scene.fog = baseFog;
-        renderer.toneMappingExposure = 1.18;
+        renderer.toneMappingExposure = 0.87;
         activeWeatherCount = 64;
         maxTitlePedestrians = 4;
         maxFloatingSprites = 10;
@@ -2082,9 +2212,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         rimLight.visible = true;
         vitrineGlowLight.visible = true;
         ovenGlowLight.visible = true;
-        hemiLight.intensity = 1.04;
+        hemiLight.intensity = 0.50;
         scene.fog = baseFog;
-        renderer.toneMappingExposure = 1.19;
+        renderer.toneMappingExposure = 0.87;
         activeWeatherCount = WEATHER_COUNT;
         maxTitlePedestrians = titlePedestrians.length;
         maxFloatingSprites = 14;
@@ -4285,22 +4415,27 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         world.lampPoolMat.opacity = THREE.MathUtils.lerp(0.0, 0.85, lampPower);
       }
       if (world.warmWindowMat) {
-        world.warmWindowMat.emissiveIntensity = THREE.MathUtils.lerp(0.14, 1.95, windowWarmPower);
+        world.warmWindowMat.emissiveIntensity = THREE.MathUtils.lerp(0.45, 2.05, windowWarmPower);
       }
       if (world.bakeryWarmGlowMat) {
         world.bakeryWarmGlowMat.emissiveIntensity = THREE.MathUtils.lerp(
-          sim.isOpen ? 0.22 : 0.08,
-          sim.isOpen ? 1.55 : 0.72,
+          sim.isOpen ? 0.48 : 0.16,
+          sim.isOpen ? 1.65 : 0.78,
           windowWarmPower,
         );
       }
       if (world.warmLedMat) {
         world.warmLedMat.emissiveIntensity = THREE.MathUtils.lerp(
-          1.65,
-          2.65,
+          1.75,
+          2.75,
           windowWarmPower,
         );
       }
+      facadeLanternLight.intensity = THREE.MathUtils.lerp(
+        sim.isOpen ? 1.85 : 0.8,
+        sim.isOpen ? 3.2 : 1.5,
+        windowWarmPower,
+      );
       if (world.vehicleHeadlightMat) {
         world.vehicleHeadlightMat.emissiveIntensity = THREE.MathUtils.lerp(0.08, 3.4, lampPower);
       }
@@ -4324,8 +4459,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         );
       }
 
-      // Color de cielo y niebla modulados por la hora
-      setLivelyColor(_skyDayColor, cityTheme.skyHex, 0.14, 0.02);
+      // Color de cielo y niebla cálidos de atardecer artesanal con profundidad controlada
+      setLivelyColor(_skyDayColor, cityTheme.skyHex, 0.14, 0.0);
+      _skyDayColor.lerp(_goldenHorizonTint, 0.24);
       _skyTargetColor.copy(_skyDayColor);
       if (sunsetMix > 0.001) {
         _skyTargetColor.lerp(_sunsetSkyColor, sunsetMix * 0.85);
@@ -4347,8 +4483,8 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       }
       if (scene.fog instanceof THREE.FogExp2) {
         scene.fog.color.lerp(_skyTargetColor, blend);
-        const rainFogBoost = sim.weatherId === 'rain' ? 1.18 : 1.0;
-        const targetFogDensity = cityTheme.fogDensity * (0.9 + nightMix * 0.35) * rainFogBoost;
+        const rainFogBoost = sim.weatherId === 'rain' ? 1.15 : 1.0;
+        const targetFogDensity = cityTheme.fogDensity * (0.42 + nightMix * 0.2) * rainFogBoost;
         scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, targetFogDensity, blend);
       }
 
@@ -4368,6 +4504,14 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         }
         world.setFloorStyleMap(floorTex);
       }
+
+      // Modo corte de pared (cutaway) para ver con total nitidez muebles, mostrador, vitrinas, mesas y hornos
+      const shouldCutawayFrontWall =
+        curPhase !== 'title' &&
+        curPhase !== 'intro' &&
+        !firstPersonModeRef.current &&
+        (wallCutawayRef.current || editModeRef.current || Boolean(placementDraftRef.current));
+      world.setFrontWallCutaway(shouldCutawayFrontWall);
 
       const awningKey = `${sim.awningStyleId}:${sim.bakeryName}:${langRef.current}`;
       if (awningKey !== lastAppliedAwningKey) {
@@ -4447,9 +4591,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           world.marqueeBulbMat.color.setHex(0xffe9a3);
           world.marqueeBulbMat.emissive.setHex(0xffb84d);
         }
-        // Mantener la textura de ladrillo artesanal viva y luminosa mezclando suavemente el tinte regional
-        setLivelyColor(_targetColor, cityTheme.brickHex, 0.18, 0.08);
-        _targetColor.lerp(_whiteColor, 0.52);
+        // Mantener la textura de ladrillo artesanal viva y rica en terracota sin blanquearla
+        setLivelyColor(_targetColor, cityTheme.brickHex, 0.18, 0.04);
+        _targetColor.lerp(_whiteColor, 0.22);
         world.brickMat.color.lerp(_targetColor, blend);
         setLivelyColor(_targetColor, cityTheme.roofMainHex, 0.22, 0.03);
         world.pastelRoofMat.color.lerp(_targetColor, blend);
@@ -4470,7 +4614,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         );
       }
 
-      setLivelyColor(_targetColor, cityTheme.foliageHex, 0.24, 0.04);
+      setLivelyColor(_targetColor, cityTheme.foliageHex, 0.14, -0.02);
       world.treeCrownMat.color.lerp(_targetColor, blend);
       _targetColor.setHex(cityEnv.treeAccentHex);
       world.treeAccentMat.color.lerp(_targetColor, blend);
@@ -4496,49 +4640,51 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         world.neighborWallMats[mIdx].color.lerp(_targetColor, blend);
       }
 
-      // Luz solar / lunar (Key Light) con ángulo ambiental propio por ciudad
+      // Luz solar dorada lateral (Key Light) con elevación de hora dorada para sombras arquitectónicas definidas
       const sunRad = (cityEnv.sunAzimuthDeg * Math.PI) / 180;
-      const sunRadius = 15.0;
+      const sunRadius = 15.8;
       const targetSunX = Math.cos(sunRad) * sunRadius;
       const targetSunZ = Math.sin(sunRad) * sunRadius;
+      const goldenElevation = Math.max(9.5, Math.min(13.2, cityEnv.sunElevation * 0.78));
       keyLight.position.x = THREE.MathUtils.lerp(keyLight.position.x, targetSunX, blend);
-      keyLight.position.y = THREE.MathUtils.lerp(keyLight.position.y, cityEnv.sunElevation, blend);
+      keyLight.position.y = THREE.MathUtils.lerp(keyLight.position.y, goldenElevation, blend);
       keyLight.position.z = THREE.MathUtils.lerp(keyLight.position.z, targetSunZ, blend);
 
-      setLivelyColor(_sunTargetColor, cityTheme.sunHex, 0.1, 0.01);
+      setLivelyColor(_sunTargetColor, cityTheme.sunHex, 0.12, 0.0);
+      _sunTargetColor.lerp(_goldenSunTint, 0.38);
       if (sunsetMix > 0.001) {
-        _sunTargetColor.lerp(_sunsetSunColor, sunsetMix * 0.8);
+        _sunTargetColor.lerp(_sunsetSunColor, sunsetMix * 0.85);
       }
       if (dawnMix > 0.001) {
-        _sunTargetColor.lerp(_dawnSunColor, dawnMix * 0.7);
+        _sunTargetColor.lerp(_dawnSunColor, dawnMix * 0.75);
       }
       if (nightMix > 0.001) {
         _sunTargetColor.lerp(_nightMoonColor, nightMix);
       }
       keyLight.color.lerp(_sunTargetColor, blend);
       const rainSunDim = sim.weatherId === 'rain' ? 0.82 : 1.0;
-      const daySunIntensity = Math.min(2.25, cityTheme.sunIntensity * 1.12) * rainSunDim;
-      const nightMoonIntensity = 0.32;
+      const daySunIntensity = Math.min(1.45, cityTheme.sunIntensity * 0.78) * rainSunDim;
+      const nightMoonIntensity = 0.28;
       const targetSunIntensity = THREE.MathUtils.lerp(daySunIntensity, nightMoonIntensity, nightMix);
       keyLight.intensity = THREE.MathUtils.lerp(keyLight.intensity, targetSunIntensity, blend);
 
-      // Luz ambiental hemisférica (cielo y suelo)
-      setLivelyColor(_hemiSkyTargetColor, cityTheme.hemiSkyHex, 0.14, 0.02);
-      setLivelyColor(_hemiGroundTargetColor, cityTheme.hemiGroundHex, 0.16, 0.04);
+      // Luz ambiental hemisférica equilibrada (cielo fresco suave vs. rebote terracota cálido)
+      setLivelyColor(_hemiSkyTargetColor, cityTheme.hemiSkyHex, 0.12, 0.0);
+      setLivelyColor(_hemiGroundTargetColor, cityTheme.hemiGroundHex, 0.18, 0.02);
       if (nightMix > 0.001) {
         _hemiSkyTargetColor.lerp(_nightHemiSkyColor, nightMix);
         _hemiGroundTargetColor.lerp(_nightHemiGroundColor, nightMix);
       }
       hemiLight.color.lerp(_hemiSkyTargetColor, blend);
       hemiLight.groundColor.lerp(_hemiGroundTargetColor, blend);
-      const baseHemi = graphicsSettingsRef.current.quality === 'low' ? 1.18 : 0.98;
-      const targetHemiIntensity = THREE.MathUtils.lerp(baseHemi, 0.30, nightMix);
+      const baseHemi = graphicsSettingsRef.current.quality === 'low' ? 0.62 : 0.50;
+      const targetHemiIntensity = THREE.MathUtils.lerp(baseHemi, 0.22, nightMix);
       hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, targetHemiIntensity, blend);
 
       if (rimLight) {
         _targetColor.setHex(cityEnv.rimLightHex);
         rimLight.color.lerp(_targetColor, blend);
-        const targetRimIntensity = THREE.MathUtils.lerp(0.85, 0.22, nightMix);
+        const targetRimIntensity = THREE.MathUtils.lerp(0.42, 0.18, nightMix);
         rimLight.intensity = THREE.MathUtils.lerp(rimLight.intensity, targetRimIntensity, blend);
       }
 
@@ -5282,9 +5428,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       world.openSignMat.color.setHex(openHex);
       const marqueeNightBoost = THREE.MathUtils.lerp(1.0, 1.35, Math.max(lampPower, rainWarmBoost * 0.65));
       world.marqueeBulbMat.emissiveIntensity = (1.48 + Math.sin(nowSec * 3.4) * 0.22) * marqueeNightBoost;
-      const interiorNightBoost = THREE.MathUtils.lerp(1.0, 1.42, Math.max(nightMix, rainWarmBoost * 0.8));
-      interiorWarmLight.intensity = (sim.isOpen ? 2.55 : 1.45) * interiorNightBoost;
-      vitrineGlowLight.intensity = (sim.isOpen ? 1.85 : 0.95) * interiorNightBoost;
+      const interiorNightBoost = THREE.MathUtils.lerp(1.0, 1.32, Math.max(nightMix, rainWarmBoost * 0.75));
+      interiorWarmLight.intensity = (sim.isOpen ? 1.35 : 0.85) * interiorNightBoost;
+      vitrineGlowLight.intensity = (sim.isOpen ? 1.05 : 0.60) * interiorNightBoost;
       interiorWarmLight.color.setHex(
         nightMix > 0.35 || sim.weatherId === 'rain' ? 0xffdb9c : 0xffe9c8,
       );
@@ -6698,6 +6844,43 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         fb.mesh.scale.setScalar(sc);
       }
 
+      // Actualizar shaders volumétricos Next-Gen (God Rays, Fuego del horno y partículas 3D instanciadas)
+      const fxTime = now * 0.001;
+      for (let i = 0; i < godRayMaterials.length; i++) {
+        godRayMaterials[i].uniforms.uTime.value = fxTime;
+      }
+      ovenVolFireMat.uniforms.uTime.value = fxTime;
+      ovenVolFireMat.uniforms.uIntensity.value =
+        _ovenBusyFlags[0] || _ovenBusyFlags[1] || _ovenBusyFlags[2] || _ovenBusyFlags[3]
+          ? 1.15 + Math.sin(fxTime * 7.5) * 0.16
+          : 0.45 + Math.sin(fxTime * 4.2) * 0.08;
+      ovenGlowLight.intensity =
+        2.1 + Math.sin(fxTime * 9.5) * 0.35 + Math.cos(fxTime * 15.2) * 0.18;
+
+      if (nextGenMotesMesh.visible) {
+        for (let i = 0; i < NEXTGEN_MOTE_COUNT; i++) {
+          const isEmber = i < 22;
+          const bx = moteSeeds[i * 5 + 0];
+          const by = moteSeeds[i * 5 + 1];
+          const bz = moteSeeds[i * 5 + 2];
+          const spd = moteSeeds[i * 5 + 3];
+          const ph = moteSeeds[i * 5 + 4];
+          const cyc = (fxTime * spd * (isEmber ? 0.55 : 0.16) + ph) % 1;
+          const mx = bx + Math.sin(fxTime * (isEmber ? 2.8 : 0.85) + ph) * (isEmber ? 0.28 : 0.55);
+          const my = isEmber ? 0.95 + cyc * 2.85 : 0.65 + ((by + fxTime * 0.14 * spd) % 3.8);
+          const mz = bz + Math.cos(fxTime * (isEmber ? 2.4 : 0.72) + ph) * (isEmber ? 0.24 : 0.48);
+          const sc = isEmber
+            ? Math.sin(cyc * Math.PI) * 1.15
+            : 0.55 + 0.45 * Math.sin(fxTime * 1.6 + ph);
+          _moteDummy.position.set(mx, my, mz);
+          _moteDummy.rotation.set(fxTime * spd, fxTime * 0.7 + ph, ph);
+          _moteDummy.scale.setScalar(Math.max(0.01, sc));
+          _moteDummy.updateMatrix();
+          nextGenMotesMesh.setMatrixAt(i, _moteDummy.matrix);
+        }
+        nextGenMotesMesh.instanceMatrix.needsUpdate = true;
+      }
+
       // Sincronizar HUD de React a ~10Hz para mantener UI fresca sin re-renderizar a 60fps
       hudSyncAccum += rawDt;
       if (hudSyncAccum >= 0.1) {
@@ -6705,7 +6888,16 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         onSyncHudRef.current();
       }
 
-      renderer.render(scene, activeCamera);
+      if (postPipeline && graphicsSettingsRef.current.quality !== 'low') {
+        const camMotion = Math.min(1, _prevCamPosForMotion.distanceTo(activeCamera.position) * 2.2);
+        _prevCamPosForMotion.copy(activeCamera.position);
+        postPipeline.setActiveCamera(activeCamera);
+        postPipeline.setDofActive(hasModalOpenRef.current, activeCamera === fpCamera ? 4.5 : 15.5);
+        postPipeline.updateUniforms(fxTime, camMotion);
+        postPipeline.render();
+      } else {
+        renderer.render(scene, activeCamera);
+      }
       if (!didNotifyReady) {
         didNotifyReady = true;
         onReadyRef.current?.();
@@ -6817,6 +7009,13 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       floorTexCache.forEach((tex) => tex.dispose());
       floorTexCache.clear();
       clonedDisplayMeshes.clear();
+      godRayGeo.dispose();
+      godRayMaterials.forEach((mat) => mat.dispose());
+      ovenVolFireGeo.dispose();
+      ovenVolFireMat.dispose();
+      moteGeo.dispose();
+      moteMat.dispose();
+      postPipeline?.dispose();
       // Liberar todas las mallas, geometrías, materiales y texturas del mundo 3D (incluidos clones movibles)
       disposeObject3DTree(scene);
       world.movableClickTargets.length = 0;

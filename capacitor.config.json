@@ -2,6 +2,14 @@
   "appId": "com.mipequenapanaderia.app",
   "appName": "Miga Mía",
   "webDir": "dist",
+  "backgroundColor": "#4a2c18",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#4a2c18",
+    "allowMixedContent": false
+  },
   "plugins": {
     "AdMob": {
       "androidAppId": "ca-app-pub-6355988050308103~1498970725",

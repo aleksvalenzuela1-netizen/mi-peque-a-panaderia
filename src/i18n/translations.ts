@@ -472,6 +472,26 @@ export const SHOP_ITEMS_TRANSLATIONS: Record<
       name: 'Pizarra de Especialidades',
       description: 'Cartelera gourmet ilustrada 3D: +6% flujo de clientes y +3% valor de venta.',
     },
+    wallRusticBlock: {
+      name: 'Pared de Block Rústico',
+      description: 'Muro estructural 3D en block de piedra porosa y mortero con remate de roble: +2 pts Capacidad/Estructura.',
+    },
+    wallArtisanBrick: {
+      name: 'Ladrillo Artesanal',
+      description: 'Pared 3D de ladrillo cocido al horno con zócalo crema y corona terracota: +4 pts Popularidad.',
+    },
+    wallWarmStucco: {
+      name: 'Estuco Cálido',
+      description: 'Muro 3D de estuco artesanal a la llana con lambrín de nogal tostado: +3 pts Paciencia/Confort.',
+    },
+    wallBakeryTile: {
+      name: 'Azulejo / Cerámica de Panadería',
+      description: 'Pared 3D de cerámica biselada esmaltada con cenefa terracota-turquesa: +4 pts Propinas/Higiene.',
+    },
+    wallWindowCounter: {
+      name: 'Pared con Ventanal / Mostrador',
+      description: 'Muro 3D con barra pasaplatos de mármol y ventanal acristalado de madera: +3 pts Valor de Venta.',
+    },
   },
   en: {
     toolPrecisionScale: {
@@ -765,6 +785,26 @@ export const SHOP_ITEMS_TRANSLATIONS: Record<
     ornMenuChalkboard: {
       name: 'Specialty Menu Chalkboard',
       description: '3D illustrated gourmet menu board: +6% foot traffic and +3% sale value.',
+    },
+    wallRusticBlock: {
+      name: 'Rustic Block Wall',
+      description: '3D structural porous stone block wall with mortar joints and oak cap: +2 Structure/Capacity pts.',
+    },
+    wallArtisanBrick: {
+      name: 'Artisan Brick Wall',
+      description: '3D kiln-fired terracotta brick wall with cream baseboard and crown: +4 Popularity pts.',
+    },
+    wallWarmStucco: {
+      name: 'Warm Stucco Wall',
+      description: '3D hand-troweled warm stucco wall with walnut wainscot paneling: +3 Patience/Comfort pts.',
+    },
+    wallBakeryTile: {
+      name: 'Bakery Ceramic Tile Wall',
+      description: '3D glazed beveled ceramic tile wall with terracotta-teal border: +4 Tips/Hygiene pts.',
+    },
+    wallWindowCounter: {
+      name: 'Window & Counter Wall',
+      description: '3D partition wall with marble pass-through counter and mullioned glass window: +3 Sale Value pts.',
     },
   },
 };

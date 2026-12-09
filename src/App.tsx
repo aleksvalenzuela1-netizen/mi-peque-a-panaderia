@@ -37,10 +37,13 @@ import {
   SlidersHorizontal,
   Star,
   Store,
+  Swords,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
   Wallet,
+  Wifi,
   X,
   Zap,
   ShieldAlert,
@@ -54,6 +57,7 @@ import { soundEngine } from './audio/soundEngine';
 import { voiceEngine } from './audio/voiceEngine';
 import { AdRewardModal } from './components/AdRewardModal';
 import { ArtisanStarIcon, CashierBellIcon } from './components/BakeryIcons';
+import { BakeryAvatar } from './components/BakeryAvatar';
 import { BakeryDesignModal } from './components/BakeryDesignModal';
 import { BakeryFriendsModal } from './components/BakeryFriendsModal';
 import { BakeryNamingModal } from './components/BakeryNamingModal';
@@ -62,6 +66,10 @@ import { CityRelocationModal } from './components/CityRelocationModal';
 import { CulinaryDuelModal, CustomDuelRivalProfile } from './components/CulinaryDuelModal';
 import { DailySpecialBoardModal } from './components/DailySpecialBoardModal';
 import { DailyStreakModal } from './components/DailyStreakModal';
+import { DuelLobbyModal } from './components/DuelLobbyModal';
+import { PlayerProfileModal } from './components/PlayerProfileModal';
+import { RankProgressStrip } from './components/RankBadge';
+import { FloatingMatchmakingBar, MatchmakingUiState } from './components/RankedMatchmakingCard';
 import {
   EditModePanel,
   EditPanelPosition,
@@ -127,8 +135,54 @@ import { AdManager } from './services/AdManager';
 import { AdService, AdServiceStateSnapshot } from './services/AdService';
 import { platformBridge } from './services/platformBridge';
 import { AuthUser, authService, getAccountProfileId } from './services/authService';
-import { loadLocalIdentityProfile } from './services/bakeryDirectoryService';
+import {
+  bakeryDirectoryService,
+  BakeryIdentityProfile,
+  loadLocalIdentityProfile,
+} from './services/bakeryDirectoryService';
+import {
+  loadLocalDuelReputation,
+  saveLocalDuelReputation,
+} from './services/chefDuelScoringService';
 import { cloudSyncService } from './services/cloudSyncService';
+import { DuelHistoryEntry } from './services/duelHistoryService';
+import {
+  BakeryTitleId,
+  DEFAULT_EQUIPPED_TITLE,
+  isValidBakeryTitleId,
+  loadLocalEquippedTitle,
+  saveLocalEquippedTitle,
+} from './services/duelMissionsAndTitlesService';
+import {
+  clearActiveDuelRoomPointer,
+  DUEL_MODES_CATALOG,
+  DUEL_RECONNECT_GRACE_MS,
+  DuelRoomState,
+  multiplayerDuelService,
+} from './services/multiplayerDuelService';
+import {
+  matchmakingService,
+  MatchmakingSearchHandle,
+} from './services/matchmakingService';
+import {
+  deriveDefaultAvatarPreset,
+  loadLocalPlayerAvatar,
+  PlayerAvatarConfig,
+} from './services/playerProfileService';
+import {
+  deriveRivalRankedStats,
+  loadLocalRankedStats,
+  PlayerRankedStats,
+  rankedEloService,
+} from './services/rankedEloService';
+import {
+  BakeryAvatarFrameId,
+  DEFAULT_EQUIPPED_FRAME,
+  isValidAvatarFrameId,
+  loadLocalEquippedFrame,
+  loadLocalSeasonProgress,
+  saveLocalEquippedFrame,
+} from './services/seasonRewardsService';
 import { storyService } from './services/storyService';
 import { getStorySceneById, StorySceneChoice, StorySceneConfig, StorySceneId } from './types/story';
 import {
@@ -524,6 +578,7 @@ function AppContent() {
   const [fpPanelMinimized, setFpPanelMinimized] = useState(false);
   const [fpPerspective, setFpPerspective] = useState<FirstPersonPerspective>('eye');
   const [cleanView, setCleanView] = useState(false);
+  const [wallCutaway, setWallCutaway] = useState(true);
   const [placementDraft, setPlacementDraft] = useState<PlacementDraft | null>(null);
   const [placementView, setPlacementView] = useState<PlacementCameraView>('top');
   const [selectedPlacedItemId, setSelectedPlacedItemId] = useState<MovableObjectId | null>(null);
@@ -534,6 +589,579 @@ function AppContent() {
   const [renameOpen, setRenameOpen] = useState(false);
   const [friendsModalOpen, setFriendsModalOpen] = useState(false);
   const [customDuelRival, setCustomDuelRival] = useState<CustomDuelRivalProfile | null>(null);
+  const [duelAutoStartFromLobby, setDuelAutoStartFromLobby] = useState(false);
+  const [activeDuelRoom, setActiveDuelRoom] = useState<DuelRoomState | null>(null);
+  const [incomingDuelInvites, setIncomingDuelInvites] = useState<DuelRoomState[]>([]);
+  const [recoverableDuelRoom, setRecoverableDuelRoom] = useState<{
+    room: DuelRoomState;
+    role: 'host' | 'guest';
+    expiresAtMs: number;
+    graceRemainingSec: number;
+  } | null>(null);
+  const [playerRankedStats, setPlayerRankedStats] = useState<PlayerRankedStats>(() =>
+    loadLocalRankedStats(null),
+  );
+  const [knownFriendUids, setKnownFriendUids] = useState<Set<string>>(() => new Set());
+  const [ownAvatar, setOwnAvatar] = useState<PlayerAvatarConfig>(() =>
+    loadLocalPlayerAvatar(null),
+  );
+  const [ownEquippedTitle, setOwnEquippedTitle] = useState<BakeryTitleId>(() =>
+    loadLocalEquippedTitle(null),
+  );
+  const [ownEquippedFrame, setOwnEquippedFrame] = useState<BakeryAvatarFrameId>(() =>
+    loadLocalEquippedFrame(null),
+  );
+  const [selfProfileModalOpen, setSelfProfileModalOpen] = useState(false);
+  const [matchmakingState, setMatchmakingState] = useState<MatchmakingUiState>({
+    status: 'idle',
+    elapsedSec: 0,
+    activeQueueCount: 0,
+    errorMessage: null,
+  });
+  const matchmakingHandleRef = useRef<MatchmakingSearchHandle | null>(null);
+  const matchmakingTimerRef = useRef<number | null>(null);
+  const matchmakingStartMsRef = useRef<number>(0);
+  const matchmakingResetTimerRef = useRef<number | null>(null);
+  const matchmakingSessionSeqRef = useRef<number>(0);
+  const matchmakingActiveRef = useRef<boolean>(false);
+
+  const stopMatchmakingTimer = useCallback(() => {
+    if (matchmakingTimerRef.current !== null) {
+      window.clearInterval(matchmakingTimerRef.current);
+      matchmakingTimerRef.current = null;
+    }
+    if (matchmakingResetTimerRef.current !== null) {
+      window.clearTimeout(matchmakingResetTimerRef.current);
+      matchmakingResetTimerRef.current = null;
+    }
+  }, []);
+
+  const handleCancelRankedMatchmaking = useCallback(() => {
+    matchmakingSessionSeqRef.current += 1;
+    matchmakingActiveRef.current = false;
+    stopMatchmakingTimer();
+    const activeHandle = matchmakingHandleRef.current;
+    matchmakingHandleRef.current = null;
+    if (activeHandle) {
+      void activeHandle.cancel();
+    } else {
+      void matchmakingService.leaveQueue();
+    }
+    setMatchmakingState({
+      status: 'idle',
+      elapsedSec: 0,
+      activeQueueCount: 0,
+      errorMessage: null,
+    });
+  }, [stopMatchmakingTimer]);
+
+  const handleStartRankedMatchmaking = useCallback(() => {
+    if (
+      matchmakingActiveRef.current ||
+      matchmakingHandleRef.current ||
+      activeDuelRoom ||
+      duelStage !== 'none'
+    ) {
+      return;
+    }
+    stopMatchmakingTimer();
+    const sessionSeq = ++matchmakingSessionSeqRef.current;
+    matchmakingActiveRef.current = true;
+    const selfTag = snapshot.bakeryTagCode || '0000';
+    const selfName = snapshot.bakeryName.trim() || 'Miga Mía';
+    matchmakingStartMsRef.current = Date.now();
+    setMatchmakingState({
+      status: 'searching',
+      elapsedSec: 0,
+      activeQueueCount: 1,
+      errorMessage: null,
+    });
+
+    matchmakingTimerRef.current = window.setInterval(() => {
+      const elapsedSec = Math.max(0, Math.floor((Date.now() - matchmakingStartMsRef.current) / 1000));
+      setMatchmakingState((prev) =>
+        prev.status === 'searching' ? { ...prev, elapsedSec } : prev,
+      );
+    }, 1000);
+
+    void matchmakingService
+      .startRankedSearch(
+        {
+          bakeryName: selfName,
+          tagCode: selfTag,
+          fullTag: snapshot.bakeryFullTag || `${selfName}#${selfTag}`,
+          cityCode: snapshot.currentCountryCode,
+          level: snapshot.level,
+          rankedStats: playerRankedStats,
+        },
+        {
+          onQueueCountChange: (activeCount) => {
+            if (matchmakingSessionSeqRef.current !== sessionSeq) return;
+            setMatchmakingState((prev) =>
+              prev.status === 'searching' ? { ...prev, activeQueueCount: activeCount } : prev,
+            );
+          },
+          onMatchFound: (room) => {
+            if (matchmakingSessionSeqRef.current !== sessionSeq) return;
+            matchmakingActiveRef.current = false;
+            stopMatchmakingTimer();
+            matchmakingHandleRef.current = null;
+            soundEngine.playLevelUp();
+            setMatchmakingState({
+              status: 'matched',
+              elapsedSec: 0,
+              activeQueueCount: 0,
+              errorMessage: null,
+            });
+            setFriendsModalOpen(false);
+            setActiveDuelRoom(room);
+            matchmakingResetTimerRef.current = window.setTimeout(() => {
+              matchmakingResetTimerRef.current = null;
+              setMatchmakingState({
+                status: 'idle',
+                elapsedSec: 0,
+                activeQueueCount: 0,
+                errorMessage: null,
+              });
+            }, 350);
+          },
+          onError: (code) => {
+            if (matchmakingSessionSeqRef.current !== sessionSeq) return;
+            matchmakingActiveRef.current = false;
+            stopMatchmakingTimer();
+            matchmakingHandleRef.current = null;
+            const message =
+              code === 'auth_required'
+                ? lang === 'en'
+                  ? 'Sign in with a verified account to use live Ranked Matchmaking.'
+                  : 'Inicia sesión con tu cuenta verificada para usar el Matchmaking Clasificatorio en vivo.'
+                : code === 'offline'
+                  ? lang === 'en'
+                    ? 'You need an internet connection to search for live rivals.'
+                    : 'Necesitas conexión a internet para buscar rivales en vivo.'
+                  : lang === 'en'
+                    ? 'Could not connect to the matchmaking queue. Please try again.'
+                    : 'No se pudo conectar con la cola de emparejamiento. Inténtalo de nuevo.';
+            setMatchmakingState({
+              status: 'idle',
+              elapsedSec: 0,
+              activeQueueCount: 0,
+              errorMessage: message,
+            });
+          },
+        },
+      )
+      .then((handle) => {
+        if (!handle) {
+          if (matchmakingSessionSeqRef.current === sessionSeq) {
+            matchmakingActiveRef.current = false;
+          }
+          return;
+        }
+        if (matchmakingSessionSeqRef.current !== sessionSeq || !matchmakingActiveRef.current) {
+          void handle.cancel();
+          return;
+        }
+        matchmakingHandleRef.current = handle;
+      });
+  }, [
+    activeDuelRoom,
+    duelStage,
+    lang,
+    playerRankedStats,
+    snapshot.bakeryFullTag,
+    snapshot.bakeryName,
+    snapshot.bakeryTagCode,
+    snapshot.currentCountryCode,
+    snapshot.level,
+    stopMatchmakingTimer,
+  ]);
+
+  const handleSaveOwnAvatar = useCallback(
+    async (next: PlayerAvatarConfig): Promise<boolean> => {
+      const accountId = getAccountProfileId(user);
+      setOwnAvatar(next);
+      const res = await bakeryDirectoryService.updatePlayerAvatar(accountId, next);
+      return res.ok;
+    },
+    [user],
+  );
+
+  const handleSaveOwnTitle = useCallback(
+    async (titleId: BakeryTitleId): Promise<boolean> => {
+      const accountId = getAccountProfileId(user);
+      setOwnEquippedTitle(titleId);
+      saveLocalEquippedTitle(accountId, titleId);
+      const res = await bakeryDirectoryService.updateEquippedTitle(accountId, titleId);
+      return res.ok;
+    },
+    [user],
+  );
+
+  const handleSaveOwnFrame = useCallback(
+    async (frameId: BakeryAvatarFrameId): Promise<boolean> => {
+      const accountId = getAccountProfileId(user);
+      setOwnEquippedFrame(frameId);
+      saveLocalEquippedFrame(accountId, frameId);
+      const res = await bakeryDirectoryService.updateEquippedFrame(accountId, frameId);
+      return res.ok;
+    },
+    [user],
+  );
+
+  // Sincronización en tiempo real de rango/LP, avatar, título, marco, lista de amigos (bidireccional) e invitaciones de duelo
+  useEffect(() => {
+    const accountId = getAccountProfileId(user);
+    setPlayerRankedStats(loadLocalRankedStats(accountId));
+    const localAvatar = loadLocalPlayerAvatar(accountId);
+    const localIdentity = loadLocalIdentityProfile(accountId);
+    setOwnAvatar({
+      avatarUrl: localAvatar.avatarUrl || localIdentity?.avatarUrl || '',
+      avatarPreset:
+        localAvatar.avatarPreset ||
+        localIdentity?.avatarPreset ||
+        deriveDefaultAvatarPreset(localIdentity?.fullTag || accountId || 'miga'),
+    });
+    const resolvedTitle = isValidBakeryTitleId(localIdentity?.equippedTitle)
+      ? localIdentity.equippedTitle
+      : loadLocalEquippedTitle(accountId);
+    setOwnEquippedTitle(resolvedTitle || DEFAULT_EQUIPPED_TITLE);
+    const resolvedFrame = isValidAvatarFrameId(localIdentity?.equippedFrame)
+      ? localIdentity.equippedFrame
+      : loadLocalEquippedFrame(accountId);
+    setOwnEquippedFrame(resolvedFrame || DEFAULT_EQUIPPED_FRAME);
+    void rankedEloService.loadPlayerRankedStats(accountId).then((stats) => {
+      setPlayerRankedStats(stats);
+    });
+
+    const unsubFriends = bakeryDirectoryService.subscribeToFriendsRealtime(accountId, (list) => {
+      const nextSet = new Set<string>();
+      for (const f of list) {
+        nextSet.add(f.friendUid);
+        nextSet.add(f.fullTag.toLowerCase());
+      }
+      setKnownFriendUids(nextSet);
+    });
+
+    const unsubInvites = multiplayerDuelService.subscribeToIncomingInvites((invites) => {
+      setIncomingDuelInvites(invites);
+    });
+
+    return () => {
+      unsubFriends();
+      unsubInvites();
+      handleCancelRankedMatchmaking();
+    };
+  }, [user, handleCancelRankedMatchmaking]);
+
+  // Actualización de presencia en Firestore únicamente al cambiar de estado (`online`, `in_lobby`, `in_duel`)
+  useEffect(() => {
+    if (!user || user.isGuest) return;
+    const nextPresence =
+      duelStage === 'duel'
+        ? 'in_duel'
+        : activeDuelRoom
+          ? 'in_lobby'
+          : 'online';
+    void multiplayerDuelService.setPresenceStatus(nextPresence);
+  }, [user, duelStage, activeDuelRoom]);
+
+  // Limpieza de presencia al cerrar pestaña/app para evitar jugadores atrapados en `in_duel` o `in_lobby`
+  useEffect(() => {
+    if (!user || user.isGuest) return;
+    const handleUnload = () => {
+      void multiplayerDuelService.setPresenceStatus('offline');
+    };
+    window.addEventListener('pagehide', handleUnload);
+    window.addEventListener('beforeunload', handleUnload);
+    return () => {
+      window.removeEventListener('pagehide', handleUnload);
+      window.removeEventListener('beforeunload', handleUnload);
+    };
+  }, [user]);
+
+  // Detección automática de sala de duelo activa recuperable dentro del margen de reconexión de 20s
+  useEffect(() => {
+    if (!user || user.isGuest || !cloudAuthReadyUid) {
+      setRecoverableDuelRoom(null);
+      return;
+    }
+    if (activeDuelRoom || duelStage !== 'none') {
+      setRecoverableDuelRoom(null);
+      return;
+    }
+
+    const accountId = getAccountProfileId(user);
+    let cancelled = false;
+
+    const checkRecoverable = async () => {
+      const found = await multiplayerDuelService.findRecoverableActiveRoom(accountId);
+      if (cancelled || !found) return;
+      const now = Date.now();
+      const selfDisconnectedAt =
+        found.role === 'host'
+          ? found.room.hostDisconnectedAt ?? 0
+          : found.room.guestDisconnectedAt ?? 0;
+      const expiresAtMs =
+        selfDisconnectedAt > 0
+          ? selfDisconnectedAt + DUEL_RECONNECT_GRACE_MS
+          : now + DUEL_RECONNECT_GRACE_MS;
+      const remainingSec = Math.max(0, Math.ceil((expiresAtMs - now) / 1000));
+      if (remainingSec <= 0) {
+        clearActiveDuelRoomPointer(accountId);
+        return;
+      }
+      setRecoverableDuelRoom({
+        room: found.room,
+        role: found.role,
+        expiresAtMs,
+        graceRemainingSec: remainingSec,
+      });
+    };
+
+    void checkRecoverable();
+    const handleOnline = () => {
+      void checkRecoverable();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [user, cloudAuthReadyUid, activeDuelRoom, duelStage]);
+
+  // Cuenta regresiva del banner flotante de reconexión a sala activa (20s)
+  useEffect(() => {
+    if (!recoverableDuelRoom) return;
+    const accountId = getAccountProfileId(user);
+    const timer = window.setInterval(() => {
+      const remaining = Math.max(
+        0,
+        Math.ceil((recoverableDuelRoom.expiresAtMs - Date.now()) / 1000),
+      );
+      if (remaining <= 0) {
+        clearActiveDuelRoomPointer(accountId);
+        setRecoverableDuelRoom(null);
+      } else {
+        setRecoverableDuelRoom((prev) =>
+          prev ? { ...prev, graceRemainingSec: remaining } : null,
+        );
+      }
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [recoverableDuelRoom?.room.roomId, recoverableDuelRoom?.expiresAtMs, user]);
+
+  const handleInviteProfileToDuel = useCallback(
+    async (target: BakeryIdentityProfile) => {
+      handleCancelRankedMatchmaking();
+      const accountId = getAccountProfileId(user) || 'guest';
+      const selfTag = snapshot.bakeryTagCode || '0000';
+      const selfName = snapshot.bakeryName.trim() || 'Miga Mía';
+      const room = await multiplayerDuelService.createDuelInviteRoom({
+        host: {
+          uid: accountId,
+          bakeryName: selfName,
+          tagCode: selfTag,
+          fullTag: snapshot.bakeryFullTag || `${selfName}#${selfTag}`,
+          cityCode: snapshot.currentCountryCode,
+          level: snapshot.level,
+          rankTier: playerRankedStats.rankTier,
+          rankDivision: playerRankedStats.rankDivision,
+          lp: playerRankedStats.lp,
+          eloRating: playerRankedStats.eloRating,
+          wins: playerRankedStats.wins,
+          losses: playerRankedStats.losses,
+          avatarUrl: ownAvatar.avatarUrl || undefined,
+          avatarPreset: ownAvatar.avatarPreset,
+          equippedTitle: ownEquippedTitle,
+        },
+        guest: {
+          uid: target.uid,
+          bakeryName: target.bakeryName,
+          tagCode: target.tagCode,
+          fullTag: target.fullTag,
+          cityCode: target.cityCode,
+          level: target.level,
+          rankTier: target.rankTier,
+          rankDivision: target.rankDivision,
+          lp: target.lp,
+          eloRating: target.eloRating,
+          wins: target.wins,
+          losses: target.losses,
+          avatarUrl: target.avatarUrl,
+          avatarPreset: target.avatarPreset,
+          equippedTitle: target.equippedTitle,
+        },
+      });
+      setFriendsModalOpen(false);
+      setActiveDuelRoom(room);
+    },
+    [
+      user,
+      snapshot.bakeryName,
+      snapshot.bakeryTagCode,
+      snapshot.bakeryFullTag,
+      snapshot.currentCountryCode,
+      snapshot.level,
+      playerRankedStats,
+      ownAvatar,
+      ownEquippedTitle,
+      handleCancelRankedMatchmaking,
+    ],
+  );
+
+  const handleAcceptIncomingInvite = useCallback(
+    async (inviteRoom: DuelRoomState) => {
+      handleCancelRankedMatchmaking();
+      soundEngine.playUiStart();
+      setIncomingDuelInvites((prev) => prev.filter((r) => r.roomId !== inviteRoom.roomId));
+      await multiplayerDuelService.acceptDuelInvite(inviteRoom.roomId, playerRankedStats);
+      setFriendsModalOpen(false);
+      setActiveDuelRoom({
+        ...inviteRoom,
+        status: 'lobby',
+        guestRankTier: playerRankedStats.rankTier,
+        guestRankDivision: playerRankedStats.rankDivision,
+        guestLp: playerRankedStats.lp,
+        guestElo: playerRankedStats.eloRating,
+        guestWins: playerRankedStats.wins,
+        guestLosses: playerRankedStats.losses,
+      });
+    },
+    [playerRankedStats, handleCancelRankedMatchmaking],
+  );
+
+  const handleDeclineIncomingInvite = useCallback((inviteRoom: DuelRoomState) => {
+    soundEngine.playUiTap();
+    setIncomingDuelInvites((prev) => prev.filter((r) => r.roomId !== inviteRoom.roomId));
+    void multiplayerDuelService.updateRoomStatus(inviteRoom.roomId, 'cancelled');
+  }, []);
+
+  const handleRematchFromHistory = useCallback(
+    (entry: DuelHistoryEntry) => {
+      const fallbackStats = deriveRivalRankedStats(
+        snapshot.level,
+        entry.rivalTagCode.charCodeAt(0) || 2,
+      );
+      const lowerName = entry.rivalBakeryName.toLowerCase();
+      const targetProfile: BakeryIdentityProfile = {
+        uid: entry.rivalUid,
+        bakeryName: entry.rivalBakeryName,
+        tagCode: entry.rivalTagCode,
+        fullTag: entry.rivalFullTag,
+        bakeryNameLower: lowerName,
+        fullTagLower: entry.rivalFullTag.toLowerCase(),
+        normalizedName: lowerName,
+        normalizedFullTag: entry.rivalFullTag.toLowerCase(),
+        cityCode: entry.cityCode || snapshot.currentCountryCode,
+        level: snapshot.level,
+        visibility: 'public',
+        rankTier: fallbackStats.rankTier,
+        rankDivision: fallbackStats.rankDivision,
+        lp: fallbackStats.lp,
+        eloRating: fallbackStats.eloRating,
+        wins: fallbackStats.wins,
+        losses: fallbackStats.losses,
+        presenceStatus: 'online',
+        lastActiveAt: Date.now(),
+        avatarUrl: entry.rivalAvatarUrl || undefined,
+        avatarPreset: entry.rivalAvatarPreset,
+        updatedAt: Date.now(),
+      };
+      setSelfProfileModalOpen(false);
+      void handleInviteProfileToDuel(targetProfile);
+    },
+    [snapshot.level, snapshot.currentCountryCode, handleInviteProfileToDuel],
+  );
+
+  const handleLaunchDuelFromLobby = useCallback(
+    (room: DuelRoomState) => {
+      const selfUid = getAccountProfileId(user) || 'guest';
+      const isHost = room.hostUid === selfUid || !room.isLiveCloud;
+      const modeCfg = DUEL_MODES_CATALOG[room.modeId] ?? DUEL_MODES_CATALOG.artisan_combo;
+      const rivalProfile: CustomDuelRivalProfile = isHost
+        ? {
+            uid: room.guestUid,
+            bakeryName: room.guestBakeryName,
+            tagCode: room.guestTagCode,
+            fullTag: room.guestFullTag,
+            cityCode: room.guestCityCode,
+            level: room.guestLevel,
+            rankTier: room.guestRankTier,
+            rankDivision: room.guestRankDivision,
+            lp: room.guestLp,
+            eloRating: room.guestElo,
+            wins: room.guestWins,
+            losses: room.guestLosses,
+            avatarUrl: room.guestAvatarUrl,
+            avatarPreset: room.guestAvatarPreset,
+            isGhostChef: room.guestUid.startsWith('ghost_'),
+            isLiveCloudRoom: room.isLiveCloud,
+            liveRoomRole: 'host',
+            durationSecOverride: room.durationSec,
+            modeTitle: lang === 'en' ? modeCfg.titleEn : modeCfg.titleEs,
+            roomId: room.isLiveCloud ? room.roomId : undefined,
+          }
+        : {
+            uid: room.hostUid,
+            bakeryName: room.hostBakeryName,
+            tagCode: room.hostTagCode,
+            fullTag: room.hostFullTag,
+            cityCode: room.hostCityCode,
+            level: room.hostLevel,
+            rankTier: room.hostRankTier,
+            rankDivision: room.hostRankDivision,
+            lp: room.hostLp,
+            eloRating: room.hostElo,
+            wins: room.hostWins,
+            losses: room.hostLosses,
+            avatarUrl: room.hostAvatarUrl,
+            avatarPreset: room.hostAvatarPreset,
+            isGhostChef: room.hostUid.startsWith('ghost_'),
+            isLiveCloudRoom: room.isLiveCloud,
+            liveRoomRole: 'guest',
+            durationSecOverride: room.durationSec,
+            modeTitle: lang === 'en' ? modeCfg.titleEn : modeCfg.titleEs,
+            roomId: room.isLiveCloud ? room.roomId : undefined,
+          };
+
+      setRecoverableDuelRoom(null);
+      setActiveDuelRoom(null);
+      setCustomDuelRival(rivalProfile);
+      setDuelAutoStartFromLobby(true);
+      setDuelStage('duel');
+    },
+    [user, lang],
+  );
+
+  const handleReconnectActiveDuelRoom = useCallback(async () => {
+    if (!recoverableDuelRoom) return;
+    const { room, role } = recoverableDuelRoom;
+    soundEngine.playUiStart();
+    await multiplayerDuelService.sendRoomHeartbeat(room.roomId, role);
+    setRecoverableDuelRoom(null);
+    if (room.status === 'active') {
+      handleLaunchDuelFromLobby(room);
+    } else {
+      setActiveDuelRoom(room);
+    }
+  }, [recoverableDuelRoom, handleLaunchDuelFromLobby]);
+
+  const handleAbandonRecoverableDuelRoom = useCallback(() => {
+    if (!recoverableDuelRoom) return;
+    soundEngine.playUiTap();
+    const accountId = getAccountProfileId(user);
+    const { room, role } = recoverableDuelRoom;
+    const rivalUid = role === 'host' ? room.guestUid : room.hostUid;
+    clearActiveDuelRoomPointer(accountId);
+    if (room.status === 'active' && rivalUid) {
+      void multiplayerDuelService.closeRoomWithForfeit(room.roomId, rivalUid);
+    } else {
+      void multiplayerDuelService.updateRoomStatus(room.roomId, 'cancelled');
+    }
+    void multiplayerDuelService.setPresenceStatus('online');
+    setRecoverableDuelRoom(null);
+  }, [recoverableDuelRoom, user]);
   const [activeLoader, setActiveLoader] = useState<{
     mode: LoadingScreenMode;
     key: number;
@@ -1971,6 +2599,29 @@ function AppContent() {
     [handleStartMoveObject, persistNow, syncHud],
   );
 
+  const handleReplaceWallItem = useCallback(
+    (existingWallId: MovableObjectId, newWallBaseId: ShopItemId) => {
+      runWithTapGuard(
+        `replace_wall_${existingWallId}_${newWallBaseId}`,
+        () => {
+          const res = simRef.current.replacePlacedWallItem(
+            existingWallId,
+            newWallBaseId,
+          );
+          if (res.ok) {
+            soundEngine.playUpgrade();
+            persistNow();
+            syncHud();
+          } else {
+            syncHud();
+          }
+        },
+        420,
+      );
+    },
+    [persistNow, syncHud],
+  );
+
   const handleStoreMovableObject = useCallback(
     (objectId: MovableObjectId) => {
       const currentSnap = simRef.current.getSnapshot();
@@ -3145,6 +3796,8 @@ function AppContent() {
       soundEngine.setMuted(next);
       if (next) {
         voiceEngine.stopSpeech();
+      } else {
+        soundEngine.playUiTap();
       }
       saveService.saveMuted(next);
       return next;
@@ -4056,6 +4709,7 @@ function AppContent() {
         reducedCameraMotion={accessibilitySettings.reducedCameraMotion}
         floatingLabelScale={accessibilitySettings.floatingLabelScale}
         editMode={editMode}
+        wallCutaway={wallCutaway}
         firstPersonMode={firstPersonMode}
         firstPersonPerspective={fpPerspective}
         placementDraft={placementDraft}
@@ -4214,6 +4868,8 @@ function AppContent() {
           <TopBarHUD
             hudScale={hudScale}
             snapshot={snapshot}
+            muted={muted}
+            onToggleMute={handleToggleMute}
             cashCounterRef={cashCounterRef}
             cashHighlight={cashHighlight}
             dailyStreakCanClaim={dailyStreakStatus.canClaimToday}
@@ -4265,6 +4921,7 @@ function AppContent() {
             musicMuted={musicMuted}
             dockCollapsed={dockCollapsed}
             editMode={editMode}
+            wallCutaway={wallCutaway}
             firstPersonMode={firstPersonMode}
             onToggleDock={() => {
               if (dockCollapsed) {
@@ -4275,6 +4932,10 @@ function AppContent() {
               }
             }}
             onToggleEditMode={handleToggleEditMode}
+            onToggleWallCutaway={() => {
+              soundEngine.playUiTap();
+              setWallCutaway((v) => !v);
+            }}
             onToggleFirstPerson={handleToggleFirstPerson}
             onToggleOpen={handleToggleOpen}
             onSetSpeed={handleSetSpeed}
@@ -4293,6 +4954,7 @@ function AppContent() {
               setStatsOpen(true);
             }}
             onOpenShop={() => openShopOnTab('seating')}
+            onOpenWallsShop={() => openShopOnTab('walls')}
             onOpenStorage={() => openShopOnTab('storage')}
             onOpenDesign={handleOpenDesign}
             onOpenStudio={handleOpenStudio}
@@ -5748,6 +6410,7 @@ function AppContent() {
               onClose={() => setShopOpen(false)}
               onRedeem={handleRedeemReward}
               onBuyShopItem={handleBuyShopItem}
+              onReplaceWallItem={handleReplaceWallItem}
               onStartMoveItem={handleStartMoveObject}
               onStoreItem={handleStoreMovableObject}
               onPlaceStoredItem={handlePlaceStoredMovableObject}
@@ -6363,13 +7026,31 @@ function AppContent() {
               playerBakeryName={snapshot.bakeryName}
               playerFullTag={snapshot.bakeryFullTag}
               customRival={customDuelRival}
-              onWin={handleStartPostWinDialogue}
+              playerRankedStats={playerRankedStats}
+              onRankedStatsUpdated={setPlayerRankedStats}
+              existingFriendUids={knownFriendUids}
+              onFriendAdded={(friendUid) =>
+                setKnownFriendUids((prev) => {
+                  const next = new Set(prev);
+                  next.add(friendUid);
+                  return next;
+                })
+              }
+              autoStartFromLobby={duelAutoStartFromLobby}
+              onWin={(score) => {
+                setDuelAutoStartFromLobby(false);
+                handleStartPostWinDialogue(score);
+              }}
               onLose={handleLoseLevelDuel}
-              onDefeatContinue={handleStartPostLoseDialogue}
+              onDefeatContinue={() => {
+                setDuelAutoStartFromLobby(false);
+                handleStartPostLoseDialogue();
+              }}
               onNewChallenge={() => {
                 if (!customDuelRival) {
                   simRef.current.completeLevelDuelLoss();
                 }
+                setDuelAutoStartFromLobby(false);
                 setCustomDuelRival(null);
                 setDuelStage('none');
                 setPostDuelContext(null);
@@ -6378,6 +7059,7 @@ function AppContent() {
                 syncHud();
               }}
               onReturnToLobby={() => {
+                setDuelAutoStartFromLobby(false);
                 if (customDuelRival) {
                   setCustomDuelRival(null);
                   setDuelStage('none');
@@ -6394,6 +7076,7 @@ function AppContent() {
                 if (!customDuelRival) {
                   simRef.current.completeLevelDuelLoss();
                 }
+                setDuelAutoStartFromLobby(false);
                 setCustomDuelRival(null);
                 setDuelStage('none');
                 setPostDuelContext(null);
@@ -6495,17 +7178,169 @@ function AppContent() {
               bakeryTagCode={snapshot.bakeryTagCode}
               cityCode={snapshot.currentCountryCode}
               level={snapshot.level}
+              playerRankedStats={playerRankedStats}
+              ownAvatar={ownAvatar}
+              ownEquippedTitle={ownEquippedTitle}
+              ownEquippedFrame={ownEquippedFrame}
+              onOwnAvatarUpdated={handleSaveOwnAvatar}
+              onOwnTitleUpdated={handleSaveOwnTitle}
+              onOwnFrameUpdated={handleSaveOwnFrame}
+              onClaimDailyDuelMissionReward={(rewardMoney, rewardReputation) => {
+                if (rewardMoney > 0) {
+                  simRef.current.claimEndOfDayAdBonus(rewardMoney);
+                }
+                if (rewardReputation > 0) {
+                  const accountId = getAccountProfileId(userRef.current);
+                  const currentRep = loadLocalDuelReputation(accountId);
+                  saveLocalDuelReputation(accountId, currentRep + rewardReputation);
+                }
+                persistNow();
+                syncHud();
+              }}
+              onClaimSeasonLeagueReward={(rewardCoins) => {
+                if (rewardCoins > 0) {
+                  simRef.current.claimEndOfDayAdBonus(rewardCoins);
+                  persistNow();
+                  syncHud();
+                }
+              }}
               onClose={() => setFriendsModalOpen(false)}
               onOpenEditIdentity={() => {
                 setFriendsModalOpen(false);
                 setRenameOpen(true);
               }}
+              onInviteToDuel={(targetProfile) => {
+                void handleInviteProfileToDuel(targetProfile);
+              }}
               onStartChefDuel={(rival) => {
+                handleCancelRankedMatchmaking();
                 setFriendsModalOpen(false);
+                setDuelAutoStartFromLobby(false);
                 setCustomDuelRival(rival);
                 setDuelStage('duel');
               }}
+              matchmakingState={matchmakingState}
+              onStartRankedMatchmaking={handleStartRankedMatchmaking}
+              onCancelRankedMatchmaking={handleCancelRankedMatchmaking}
             />
+          )}
+
+          {activeDuelRoom && (
+            <DuelLobbyModal
+              initialRoom={activeDuelRoom}
+              currentUid={getAccountProfileId(user) || 'guest'}
+              accountId={getAccountProfileId(user)}
+              existingFriendUids={knownFriendUids}
+              ownAvatar={ownAvatar}
+              ownEquippedTitle={ownEquippedTitle}
+              ownEquippedFrame={ownEquippedFrame}
+              onOwnAvatarUpdated={handleSaveOwnAvatar}
+              onOwnTitleUpdated={handleSaveOwnTitle}
+              onOwnFrameUpdated={handleSaveOwnFrame}
+              onFriendAdded={(friendUid) =>
+                setKnownFriendUids((prev) => {
+                  const next = new Set(prev);
+                  next.add(friendUid);
+                  return next;
+                })
+              }
+              onLaunchDuel={handleLaunchDuelFromLobby}
+              onCancel={() => setActiveDuelRoom(null)}
+            />
+          )}
+
+          {/* Barra compacta de Matchmaking Clasificatorio en vivo si el jugador cierra Liga mientras busca */}
+          {!friendsModalOpen && !activeDuelRoom && duelStage === 'none' && (
+            <FloatingMatchmakingBar
+              state={matchmakingState}
+              lang={lang}
+              onOpenLeague={() => {
+                soundEngine.playUiTap();
+                setFriendsModalOpen(true);
+              }}
+              onCancelSearch={() => {
+                soundEngine.playUiTap();
+                handleCancelRankedMatchmaking();
+              }}
+            />
+          )}
+
+          {/* Banner flotante de reconexión a duelo activo dentro del margen de 20s */}
+          {recoverableDuelRoom && !activeDuelRoom && duelStage === 'none' && (
+            <div className="pointer-events-auto fixed left-1/2 top-16 z-40 w-[calc(100vw-1.5rem)] max-w-[440px] -translate-x-1/2 rounded-2xl border-2 border-[#34d399] bg-gradient-to-r from-[#064e3b]/96 via-[#065f46]/96 to-[#064e3b]/96 px-3.5 py-2.5 text-[#ecfdf5] shadow-[0_14px_34px_rgba(0,0,0,0.55)] backdrop-blur-xs">
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#6ee7b7]/70 bg-[#10b981]/25 text-[#a7f3d0]">
+                    <Wifi className="h-4 w-4 animate-pulse" />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block text-[9.5px] font-black uppercase tracking-wider text-[#6ee7b7]">
+                      {lang === 'en'
+                        ? `Active Duel Reconnect (${recoverableDuelRoom.graceRemainingSec}s)`
+                        : `Duelo activo recuperable (${recoverableDuelRoom.graceRemainingSec}s)`}
+                    </span>
+                    <span className="block truncate text-xs font-extrabold text-white">
+                      {recoverableDuelRoom.role === 'host'
+                        ? recoverableDuelRoom.room.guestFullTag
+                        : recoverableDuelRoom.room.hostFullTag}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleAbandonRecoverableDuelRoom}
+                    className="cursor-pointer rounded-lg border border-[#a7f3d0]/40 bg-white/10 px-2 py-1 text-[11px] font-bold text-[#d1fae5] hover:bg-white/20"
+                  >
+                    {lang === 'en' ? 'Leave' : 'Abandonar'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleReconnectActiveDuelRoom()}
+                    className="cursor-pointer rounded-lg bg-gradient-to-b from-[#6ee7b7] via-[#34d399] to-[#10b981] px-2.5 py-1 text-[11px] font-black text-[#052e16] shadow-2xs hover:brightness-105"
+                  >
+                    {lang === 'en' ? 'Reconnect' : 'Reconectar'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Banner flotante no invasivo para invitaciones de duelo entrantes en tiempo real */}
+          {incomingDuelInvites.length > 0 && !activeDuelRoom && duelStage === 'none' && (
+            <div className={`pointer-events-auto fixed left-1/2 z-40 w-[calc(100vw-1.5rem)] max-w-[420px] -translate-x-1/2 rounded-2xl border-2 border-[#f2b857] bg-gradient-to-r from-[#3c180a]/96 via-[#53220f]/96 to-[#3c180a]/96 px-3.5 py-2.5 text-[#fff8ea] shadow-[0_14px_34px_rgba(0,0,0,0.55)] backdrop-blur-xs ${!friendsModalOpen && matchmakingState.status === 'searching' ? 'top-32' : 'top-16'}`}>
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#ffd54f]/70 bg-[#f59e0b]/25 text-[#ffd54f]">
+                    <Swords className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block text-[9.5px] font-black uppercase tracking-wider text-[#ffd54f]">
+                      {lang === 'en' ? 'Incoming Ranked Duel Invite' : 'Invitación a Duelo Competitivo'}
+                    </span>
+                    <span className="block truncate text-xs font-extrabold text-[#fff8ea]">
+                      {incomingDuelInvites[0].hostFullTag}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleDeclineIncomingInvite(incomingDuelInvites[0])}
+                    className="cursor-pointer rounded-lg border border-[#f4ba54]/40 bg-[#fff8ea]/10 px-2 py-1 text-[11px] font-bold text-[#f7dec0] hover:bg-[#fff8ea]/20"
+                  >
+                    {lang === 'en' ? 'Decline' : 'Rechazar'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleAcceptIncomingInvite(incomingDuelInvites[0])}
+                    className="cursor-pointer rounded-lg bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-2.5 py-1 text-[11px] font-black text-[#2a1106] shadow-2xs hover:brightness-105"
+                  >
+                    {lang === 'en' ? 'Accept' : 'Aceptar'}
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
 
           {activeStoryScene && (
@@ -6529,6 +7364,43 @@ function AppContent() {
             />
           )}
         </>
+      )}
+
+      {selfProfileModalOpen && (
+        <PlayerProfileModal
+          profile={{
+            uid: getAccountProfileId(user) || 'guest',
+            bakeryName: snapshot.bakeryName.trim() || text.title.gameName,
+            tagCode: snapshot.bakeryTagCode || '0000',
+            fullTag:
+              snapshot.bakeryFullTag ||
+              `${snapshot.bakeryName.trim() || text.title.gameName}#${snapshot.bakeryTagCode || '0000'}`,
+            cityCode: snapshot.currentCountryCode,
+            level: snapshot.level,
+            rankTier: playerRankedStats.rankTier,
+            rankDivision: playerRankedStats.rankDivision,
+            lp: playerRankedStats.lp,
+            eloRating: playerRankedStats.eloRating,
+            wins: playerRankedStats.wins,
+            losses: playerRankedStats.losses,
+            avatarUrl: ownAvatar.avatarUrl || undefined,
+            avatarPreset: ownAvatar.avatarPreset,
+            equippedTitle: ownEquippedTitle,
+            equippedFrame: ownEquippedFrame,
+            peakRankTier: loadLocalSeasonProgress(
+              getAccountProfileId(user),
+              playerRankedStats,
+            ).peakRankTier,
+            presenceStatus: 'online',
+          }}
+          isSelf
+          accountId={getAccountProfileId(user)}
+          onSaveOwnAvatar={handleSaveOwnAvatar}
+          onSaveOwnTitle={handleSaveOwnTitle}
+          onSaveOwnFrame={handleSaveOwnFrame}
+          onRematchRival={handleRematchFromHistory}
+          onClose={() => setSelfProfileModalOpen(false)}
+        />
       )}
 
       {/* Modal de Ajustes, Pausa y Guía */}
@@ -6636,18 +7508,42 @@ function AppContent() {
 
                   {/* Ajustes de nombre del local, idioma, audio y reinicio discreto de progreso */}
                   <div className="flex flex-col justify-between space-y-2 rounded-xl border border-[#e3be8a] bg-[#fffaf1] p-2.5">
-                    <div className="flex items-center justify-between gap-2 border-b border-[#e5c290] pb-1.5">
-                      <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-[#361c10]">
-                        <Store className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
-                        <span className="truncate">
-                          {snapshot.bakeryName.trim() || text.title.gameName}
-                        </span>
-                        {snapshot.bakeryTagCode && (
-                          <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1 text-[10px] font-black text-[#b45309]">
-                            #{snapshot.bakeryTagCode}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5c290] pb-1.5">
+                      <div className="flex min-w-0 items-center gap-2 text-[11px] font-bold text-[#361c10]">
+                        <BakeryAvatar
+                          bakeryName={snapshot.bakeryName.trim() || text.title.gameName}
+                          avatarUrl={ownAvatar.avatarUrl}
+                          avatarPreset={ownAvatar.avatarPreset}
+                          frameId={ownEquippedFrame}
+                          size="xs"
+                          onClick={() => {
+                            soundEngine.playUiTap();
+                            setSelfProfileModalOpen(true);
+                          }}
+                          title={
+                            lang === 'en'
+                              ? 'View profile, change photo & see achievements'
+                              : 'Ver perfil, cambiar foto y consultar logros'
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiTap();
+                            setSelfProfileModalOpen(true);
+                          }}
+                          className="flex min-w-0 cursor-pointer items-center gap-1 hover:underline"
+                        >
+                          <span className="truncate">
+                            {snapshot.bakeryName.trim() || text.title.gameName}
                           </span>
-                        )}
-                      </span>
+                          {snapshot.bakeryTagCode && (
+                            <span className="font-mono-tabular shrink-0 rounded bg-[#fef3c7] px-1 text-[10px] font-black text-[#b45309]">
+                              #{snapshot.bakeryTagCode}
+                            </span>
+                          )}
+                        </button>
+                      </div>
                       <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
@@ -6658,7 +7554,8 @@ function AppContent() {
                           }}
                           className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#d99b43] bg-[#fff5e2] px-2 py-0.5 text-[11px] font-bold text-[#6e3500] transition-colors hover:bg-[#ffe8bf]"
                         >
-                          <span>{lang === 'en' ? 'Search #Tag' : 'Buscar #Tag'}</span>
+                          <Trophy className="h-3 w-3 shrink-0 text-[#b45309]" />
+                          <span>{lang === 'en' ? 'Ranked League' : 'Liga / Clasificatoria'}</span>
                         </button>
                         <button
                           type="button"
@@ -6674,6 +7571,20 @@ function AppContent() {
                           <span>{text.bakeryNaming.editBtn}</span>
                         </button>
                       </div>
+                    </div>
+
+                    {/* Rango competitivo actual y barra de Puntos de Liga (0-100 LP) en el perfil principal */}
+                    <div className="border-b border-[#e5c290] pb-1.5">
+                      <RankProgressStrip
+                        tier={playerRankedStats.rankTier}
+                        division={playerRankedStats.rankDivision}
+                        lp={playerRankedStats.lp}
+                        eloRating={playerRankedStats.eloRating}
+                        wins={playerRankedStats.wins}
+                        losses={playerRankedStats.losses}
+                        lang={lang}
+                        compact
+                      />
                     </div>
 
                     <div className="flex items-center justify-between gap-2 border-b border-[#e5c290] pb-1.5">
