@@ -14,6 +14,7 @@ import {
   Award,
   Check,
   CheckCircle2,
+  ClipboardPaste,
   Coins,
   Copy,
   Crown,
@@ -43,9 +44,13 @@ import {
   BakeryFriendContact,
   BakeryIdentityProfile,
   buildFullBakeryTag,
+  cleanBakeryName,
+  normalizeLowerText,
+  normalizeSearchText,
 } from '../services/bakeryDirectoryService';
 import { loadLocalDuelReputation } from '../services/chefDuelScoringService';
-import { DuelHistoryEntry } from '../services/duelHistoryService';
+import { DuelHistoryEntry, loadLocalDuelHistory } from '../services/duelHistoryService';
+import { buildQuickGhostChefRival } from '../services/matchmakingService';
 import {
   BakeryTitleId,
   DailyDuelMissionId,
@@ -191,9 +196,16 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
     showFriendsShortcut?: boolean;
   } | null>(null);
   const [copiedSelfTag, setCopiedSelfTag] = useState(false);
+  const [quickFriendTagInput, setQuickFriendTagInput] = useState('');
+  const [isAddingByQuickTag, setIsAddingByQuickTag] = useState(false);
+  const [quickAddFeedback, setQuickAddFeedback] = useState<{
+    tone: 'success' | 'info' | 'error';
+    text: string;
+  } | null>(null);
 
   const pendingAddUidsRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<number | null>(null);
+  const quickTagInputRef = useRef<HTMLInputElement | null>(null);
 
   const showToast = useCallback(
     (
@@ -594,6 +606,241 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
     } catch {
       setCopiedSelfTag(true);
       window.setTimeout(() => setCopiedSelfTag(false), 2200);
+    }
+  };
+
+  const handlePlayQuickGhostChef = () => {
+    soundEngine.playUiStart();
+    if (onCancelRankedMatchmaking) {
+      onCancelRankedMatchmaking();
+    }
+    if (onStartChefDuel) {
+      const ghostRival = buildQuickGhostChefRival({
+        cityCode,
+        level,
+        rankedStats: ownRanked,
+        lang,
+      });
+      onStartChefDuel(ghostRival);
+    }
+  };
+
+  // Jugadores recientes (del historial de duelos) + jugadores en la liga para agregar con 1 clic en la pestaña "Amigos"
+  const recentAndLeaguePlayers = useMemo(() => {
+    const byUid = new Map<string, BakeryIdentityProfile>();
+    const recentHistory = loadLocalDuelHistory(accountId);
+    for (const h of recentHistory) {
+      if (
+        !h.rivalUid ||
+        h.rivalUid === selfUid ||
+        h.rivalUid.startsWith('ghost_') ||
+        h.rivalFullTag.toLowerCase() === ownFullTag.toLowerCase()
+      ) {
+        continue;
+      }
+      const live = liveProfilesMap[h.rivalUid];
+      if (live) {
+        byUid.set(live.uid, live);
+      } else {
+        const fallbackRanked = deriveRivalRankedStats(level, h.rivalTagCode.charCodeAt(0) || 2);
+        const cleanName = cleanBakeryName(h.rivalBakeryName) || 'Panadería';
+        const lowerName = normalizeLowerText(cleanName);
+        const normName = normalizeSearchText(cleanName);
+        byUid.set(h.rivalUid, {
+          uid: h.rivalUid,
+          bakeryName: cleanName,
+          tagCode: h.rivalTagCode,
+          fullTag: h.rivalFullTag,
+          bakeryNameLower: lowerName,
+          fullTagLower: `${lowerName}#${h.rivalTagCode}`,
+          normalizedName: normName,
+          normalizedFullTag: `${normName}#${h.rivalTagCode}`,
+          cityCode: h.cityCode || cityCode,
+          level,
+          visibility: 'public',
+          rankTier: fallbackRanked.rankTier,
+          rankDivision: fallbackRanked.rankDivision,
+          lp: fallbackRanked.lp,
+          eloRating: fallbackRanked.eloRating,
+          wins: fallbackRanked.wins,
+          losses: fallbackRanked.losses,
+          presenceStatus: 'online',
+          lastActiveAt: h.playedAtMs || Date.now(),
+          avatarUrl: h.rivalAvatarUrl || undefined,
+          avatarPreset: h.rivalAvatarPreset,
+          updatedAt: h.playedAtMs || Date.now(),
+        });
+      }
+    }
+
+    for (const entry of fullRankedLadder) {
+      if (entry.isSelf || entry.profile.uid === selfUid) continue;
+      if (!byUid.has(entry.profile.uid)) {
+        byUid.set(entry.profile.uid, entry.profile);
+      }
+    }
+
+    return Array.from(byUid.values());
+  }, [accountId, selfUid, ownFullTag, liveProfilesMap, level, cityCode, fullRankedLadder]);
+
+  const handlePasteFriendTag = async () => {
+    soundEngine.playUiTap();
+    setQuickAddFeedback(null);
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+        const clipText = (await navigator.clipboard.readText()).trim();
+        if (clipText) {
+          setQuickFriendTagInput(clipText.slice(0, 42));
+          quickTagInputRef.current?.focus();
+          setQuickAddFeedback({
+            tone: 'info',
+            text: isEn
+              ? `Pasted "${clipText.slice(0, 32)}". Tap Add to save!`
+              : `Tag pegado: "${clipText.slice(0, 32)}". ¡Pulsa Agregar!`,
+          });
+          return;
+        }
+      }
+      quickTagInputRef.current?.focus();
+      quickTagInputRef.current?.select();
+      setQuickAddFeedback({
+        tone: 'info',
+        text: isEn
+          ? 'Paste your copied tag in the box (Ctrl+V or long-press).'
+          : 'Pega el tag en el campo (Ctrl+V o mantén pulsado).',
+      });
+    } catch {
+      quickTagInputRef.current?.focus();
+      quickTagInputRef.current?.select();
+      setQuickAddFeedback({
+        tone: 'info',
+        text: isEn
+          ? 'Browser blocked auto-paste: press Ctrl+V or long-press inside the field.'
+          : 'El navegador bloqueó el pegado automático: pulsa Ctrl+V o mantén presionado en el campo.',
+      });
+    }
+  };
+
+  const handleQuickAddByTag = async () => {
+    const trimmed = quickFriendTagInput.trim().replace(/\s+/g, ' ');
+    if (!trimmed) {
+      soundEngine.playUiTap();
+      quickTagInputRef.current?.focus();
+      setQuickAddFeedback({
+        tone: 'error',
+        text: isEn
+          ? 'Enter a bakery tag first (e.g. PanaderíaSol#1234 or #1234).'
+          : 'Escribe o pega un tag primero (Ej: PanaderíaSol#1234 o #1234).',
+      });
+      return;
+    }
+
+    const normInput = normalizeSearchText(trimmed);
+    const digitsOnly = trimmed.replace(/\D+/g, '');
+    if (
+      normInput === normalizeSearchText(ownFullTag) ||
+      (trimmed.startsWith('#') && digitsOnly === ownTagDigits)
+    ) {
+      soundEngine.playUiTap();
+      setQuickAddFeedback({
+        tone: 'error',
+        text: isEn
+          ? 'That is your own bakery tag! Enter another chef’s tag.'
+          : '¡Ese es tu propio tag! Ingresa el tag de otro panadero.',
+      });
+      return;
+    }
+
+    setIsAddingByQuickTag(true);
+    setQuickAddFeedback(null);
+    try {
+      const tagOnlyMatch = trimmed.match(/^#?\s*(\d{4})$/);
+      const fullTagMatch = trimmed.match(/^(.+?)\s*#\s*(\d{4})$/);
+
+      // 1) Buscar primero en la lista cargada de la liga y jugadores recientes
+      let matchedProfile: BakeryIdentityProfile | undefined = recentAndLeaguePlayers.find((p) => {
+        if (tagOnlyMatch) {
+          return p.tagCode === tagOnlyMatch[1];
+        }
+        if (fullTagMatch) {
+          const tName = normalizeSearchText(fullTagMatch[1]);
+          const tCode = fullTagMatch[2];
+          return (
+            p.tagCode === tCode &&
+            (p.normalizedName === tName ||
+              p.normalizedName.includes(tName) ||
+              tName.includes(p.normalizedName))
+          );
+        }
+        return (
+          p.normalizedFullTag === normInput ||
+          p.normalizedName === normInput ||
+          p.normalizedName.includes(normInput)
+        );
+      });
+
+      // 2) Si no está en memoria, consultar el directorio de Firestore / caché local
+      if (!matchedProfile) {
+        const searchRes = await bakeryDirectoryService.searchBakeries(trimmed, selfUid);
+        if (searchRes.results.length > 0) {
+          matchedProfile = searchRes.results[0];
+        }
+      }
+
+      // 3) Si el jugador escribió un tag válido (Nombre#1234 o #1234) aún no indexado en caché, crear el perfil directo
+      if (!matchedProfile && (fullTagMatch || tagOnlyMatch)) {
+        const resolvedCode = fullTagMatch ? fullTagMatch[2] : tagOnlyMatch![1];
+        const rawName = fullTagMatch ? cleanBakeryName(fullTagMatch[1]) : `Panadería ${resolvedCode}`;
+        const resolvedName = rawName.length >= 2 ? rawName : `Panadería ${resolvedCode}`;
+        const lowerName = normalizeLowerText(resolvedName);
+        const normName = normalizeSearchText(resolvedName);
+        const derivedRanked = deriveRivalRankedStats(level, resolvedCode.charCodeAt(0) || 3);
+        matchedProfile = {
+          uid: `tag_${normName.replace(/[^a-z0-9]/g, '').slice(0, 18) || 'chef'}_${resolvedCode}`,
+          bakeryName: resolvedName,
+          tagCode: resolvedCode,
+          fullTag: `${resolvedName}#${resolvedCode}`,
+          bakeryNameLower: lowerName,
+          fullTagLower: `${lowerName}#${resolvedCode}`,
+          normalizedName: normName,
+          normalizedFullTag: `${normName}#${resolvedCode}`,
+          cityCode,
+          level,
+          visibility: 'public',
+          rankTier: derivedRanked.rankTier,
+          rankDivision: derivedRanked.rankDivision,
+          lp: derivedRanked.lp,
+          eloRating: derivedRanked.eloRating,
+          wins: derivedRanked.wins,
+          losses: derivedRanked.losses,
+          presenceStatus: 'online',
+          lastActiveAt: Date.now(),
+          avatarPreset: deriveDefaultAvatarPreset(`${resolvedName}#${resolvedCode}`),
+          updatedAt: Date.now(),
+        };
+      }
+
+      if (!matchedProfile) {
+        soundEngine.playUiTap();
+        setQuickAddFeedback({
+          tone: 'error',
+          text: isEn
+            ? 'No bakery found with that name. Try format Name#1234 or #1234, or pick from the list below.'
+            : 'No se encontró esa panadería. Usa el formato Nombre#1234 o #1234, o elige de la lista inferior.',
+        });
+        return;
+      }
+
+      await handleAddFriend(matchedProfile);
+      setQuickFriendTagInput('');
+      setQuickAddFeedback({
+        tone: 'success',
+        text: isEn
+          ? `Added ✓! ${matchedProfile.fullTag} is now in your Friends.`
+          : `¡Agregado ✓! ${matchedProfile.fullTag} ya está en tus Amigos.`,
+      });
+    } finally {
+      setIsAddingByQuickTag(false);
     }
   };
 
@@ -1288,6 +1535,11 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                 soundEngine.playUiTap();
                 onCancelRankedMatchmaking();
               }}
+              onPlayGhostChef={onStartChefDuel ? handlePlayQuickGhostChef : undefined}
+              ownFullTag={ownFullTag}
+              ownTagCode={ownTagDigits}
+              copiedOwnTag={copiedSelfTag}
+              onCopyOwnTag={() => void handleCopyOwnTag()}
             />
           )}
         </div>
@@ -1815,11 +2067,11 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                                 </button>
                               )}
 
-                              {isAlreadyFriend ? (
+                              {isAlreadyFriend || recentlyAddedUids.has(item.uid) ? (
                                 <button
                                   type="button"
                                   onClick={() => handleAlreadyAddedNotice(item)}
-                                  className="inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#10b981]/55 bg-[#ecfdf5] px-2.5 py-1.5 text-xs font-extrabold text-[#047857] transition-colors hover:bg-[#d1fae5]"
+                                  className="inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#10b981]/65 bg-[#ecfdf5] px-2.5 py-1.5 text-xs font-extrabold text-[#047857] transition-colors hover:bg-[#d1fae5]"
                                   title={
                                     isEn
                                       ? 'Already in your friends list'
@@ -1827,8 +2079,14 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                                   }
                                 >
                                   <UserCheck className="h-3.5 w-3.5" />
-                                  <span className="hidden sm:inline">
-                                    {isEn ? 'Added ✓' : 'Amigo ✓'}
+                                  <span>
+                                    {recentlyAddedUids.has(item.uid)
+                                      ? isEn
+                                        ? 'Added ✓!'
+                                        : '¡Agregado ✓!'
+                                      : isEn
+                                        ? 'Added ✓'
+                                        : 'Amigo ✓'}
                                   </span>
                                 </button>
                               ) : (
@@ -1850,14 +2108,14 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                                   ) : (
                                     <UserPlus className="h-3.5 w-3.5" />
                                   )}
-                                  <span className="hidden sm:inline">
+                                  <span>
                                     {isAddingThis
                                       ? isEn
                                         ? 'Adding...'
                                         : 'Agregando...'
                                       : isEn
-                                        ? 'Add'
-                                        : 'Agregar'}
+                                        ? '+ Add'
+                                        : '+ Agregar'}
                                   </span>
                                 </button>
                               )}
@@ -2025,188 +2283,476 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
               </div>
             </div>
           ) : (
-            /* Pestaña Mis Amigos guardados en Firestore (tiempo real bidireccional) */
-            <div className="flex flex-col gap-2.5">
-              {isLoadingFriends ? (
-                <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-[#ead0a8] bg-[#fffaf0] py-8 text-center">
-                  <Loader2 className="h-6 w-6 animate-spin text-[#d97706]" />
-                  <p className="text-xs font-bold text-[#5c2c10]">
-                    {isEn ? 'Loading your bakery friends...' : 'Cargando tus panaderías amigas...'}
-                  </p>
+            /* Pestaña Mis Amigos guardados en Firestore + Barra rápida para agregar por tag y Jugadores recientes / en la liga */
+            <div className="flex flex-col gap-3">
+              {/* Barra superior compacta siempre visible para agregar amigo por tag o pegar */}
+              <div className="flex flex-col gap-2 rounded-xl border border-[#d99b43]/85 bg-gradient-to-r from-[#fff6e3] via-[#fffaf0] to-[#fff6e3] p-2.5 shadow-2xs">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <UserPlus className="h-4 w-4 shrink-0 text-[#b45309]" />
+                    <span className="text-xs font-black text-[#4a200d]">
+                      {isEn ? 'Add Bakery Friend by Tag' : 'Agregar amigo rápido por Tag'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#7a4b2a]">
+                    <span>
+                      {isEn ? 'Your tag:' : 'Tu tag:'}{' '}
+                      <strong className="font-mono-tabular text-[#4a200d]">{ownFullTag}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyOwnTag()}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#d97706]/55 bg-white px-2 py-0.5 text-[10.5px] font-extrabold text-[#6b3410] transition-colors hover:bg-[#fff0d4]"
+                    >
+                      {copiedSelfTag ? (
+                        <Check className="h-3 w-3 text-[#059669]" />
+                      ) : (
+                        <Copy className="h-3 w-3 text-[#b45309]" />
+                      )}
+                      <span>
+                        {copiedSelfTag
+                          ? isEn
+                            ? 'Copied ✓'
+                            : 'Copiado ✓'
+                          : isEn
+                            ? 'Copy'
+                            : 'Copiar'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
-              ) : friends.length === 0 ? (
-                <div className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-[#dfb580] bg-[#fffaf0] px-4 py-8 text-center">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#fef3c7] text-[#b45309]">
-                    <Users className="h-5 w-5" />
-                  </span>
-                  <p className="text-sm font-extrabold text-[#4a200d]">
-                    {isEn
-                      ? 'Your bakery friends list is empty'
-                      : 'Aún no tienes panaderías amigas'}
-                  </p>
-                  <p className="max-w-[360px] text-xs text-[#7a4b2a]">
-                    {isEn
-                      ? 'Browse the Ranked League ladder to challenge rivals or add them to your real-time friends list.'
-                      : 'Explora la pestaña "Liga / Clasificatoria" para retar rivales directamente o agregarlos a tu lista de amigos en tiempo real.'}
-                  </p>
+
+                <form
+                  onSubmit={(ev) => {
+                    ev.preventDefault();
+                    void handleQuickAddByTag();
+                  }}
+                  className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap"
+                >
+                  <div className="relative min-w-[180px] flex-1">
+                    <input
+                      ref={quickTagInputRef}
+                      type="text"
+                      value={quickFriendTagInput}
+                      onChange={(e) => {
+                        setQuickFriendTagInput(e.target.value);
+                        if (quickAddFeedback) setQuickAddFeedback(null);
+                      }}
+                      placeholder={
+                        isEn
+                          ? 'Ex: PanaderíaSol#1234 or #1234'
+                          : 'Ej: PanaderíaSol#1234 o #1234'
+                      }
+                      aria-label={
+                        isEn
+                          ? 'Enter friend bakery tag'
+                          : 'Ingresar tag de panadería amiga'
+                      }
+                      className="min-h-[36px] w-full rounded-xl border border-[#d4a359] bg-white px-3 py-1.5 text-xs font-bold text-[#361c10] placeholder-[#9c704c] focus:border-[#b45309] focus:outline-none"
+                    />
+                    {quickFriendTagInput && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickFriendTagInput('');
+                          setQuickAddFeedback(null);
+                          quickTagInputRef.current?.focus();
+                        }}
+                        className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-[#8c5a32] hover:bg-[#f5e3c8]"
+                        aria-label={isEn ? 'Clear input' : 'Limpiar campo'}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+
                   <button
                     type="button"
-                    onClick={() => setActiveTab('league')}
-                    className="mt-1 flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#d97706] to-[#b45309] px-3.5 py-2 text-xs font-extrabold text-white shadow-2xs hover:from-[#f59e0b] hover:to-[#d97706]"
+                    onClick={() => void handlePasteFriendTag()}
+                    className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#d4a359] bg-[#fff4de] px-2.5 py-1.5 text-xs font-extrabold text-[#5c2c10] transition-colors hover:bg-[#fde6be]"
+                    title={
+                      isEn
+                        ? 'Paste copied tag from clipboard'
+                        : 'Pegar tag copiado del portapapeles'
+                    }
                   >
-                    <Trophy className="h-3.5 w-3.5" />
-                    <span>{isEn ? 'Open Ranked League' : 'Ver Liga / Clasificatoria'}</span>
+                    <ClipboardPaste className="h-3.5 w-3.5 text-[#b45309]" />
+                    <span>{isEn ? 'Paste' : 'Pegar'}</span>
                   </button>
+
+                  <button
+                    type="submit"
+                    disabled={isAddingByQuickTag}
+                    className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-gradient-to-b from-[#1cc88a] via-[#12a774] to-[#0b845c] px-3 py-1.5 text-xs font-extrabold text-white shadow-2xs transition-all hover:brightness-105 active:scale-[0.98] disabled:opacity-60"
+                  >
+                    {isAddingByQuickTag ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <UserPlus className="h-3.5 w-3.5" />
+                    )}
+                    <span>{isEn ? 'Add' : 'Agregar'}</span>
+                  </button>
+                </form>
+
+                {quickAddFeedback && (
+                  <div
+                    className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold ${
+                      quickAddFeedback.tone === 'success'
+                        ? 'border-[#10b981]/60 bg-[#ecfdf5] text-[#047857]'
+                        : quickAddFeedback.tone === 'error'
+                          ? 'border-[#f87171]/60 bg-[#fef2f2] text-[#b91c1c]'
+                          : 'border-[#f59e0b]/55 bg-[#fffbeb] text-[#92400e]'
+                    }`}
+                  >
+                    {quickAddFeedback.tone === 'success' && (
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                    )}
+                    <span>{quickAddFeedback.text}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Lista de Mis Amigos guardados */}
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-black uppercase tracking-wide text-[#5c2c10]">
+                    {isEn
+                      ? `My Bakery Friends (${friends.length})`
+                      : `Mis Panaderías Amigas (${friends.length})`}
+                  </span>
                 </div>
-              ) : (
-                friends.map((friend) => {
-                  const isRemovingThis = removingUid === friend.friendUid;
-                  const isNewlyAdded = recentlyAddedUids.has(friend.friendUid);
-                  const liveProfile = liveProfilesMap[friend.friendUid];
-                  const fallbackRanked = deriveRivalRankedStats(
-                    friend.level,
-                    friend.tagCode.charCodeAt(0) || 2,
-                  );
-                  const friendProfile: BakeryIdentityProfile = liveProfile ?? {
-                    uid: friend.friendUid,
-                    bakeryName: friend.bakeryName,
-                    tagCode: friend.tagCode,
-                    fullTag: friend.fullTag,
-                    bakeryNameLower: friend.bakeryName.toLowerCase(),
-                    fullTagLower: friend.fullTag.toLowerCase(),
-                    normalizedName: friend.bakeryName.toLowerCase(),
-                    normalizedFullTag: friend.fullTag.toLowerCase(),
-                    cityCode: friend.cityCode,
-                    level: friend.level,
-                    visibility: 'public',
-                    rankTier: fallbackRanked.rankTier,
-                    rankDivision: fallbackRanked.rankDivision,
-                    lp: fallbackRanked.lp,
-                    eloRating: fallbackRanked.eloRating,
-                    wins: fallbackRanked.wins,
-                    losses: fallbackRanked.losses,
-                    presenceStatus: 'online',
-                    lastActiveAt: Date.now(),
-                    avatarPreset: deriveDefaultAvatarPreset(friend.fullTag),
-                    updatedAt: friend.addedAt,
-                  };
-                  const presence = resolvePresenceMeta(
-                    friendProfile.presenceStatus,
-                    friendProfile.lastActiveAt,
-                    friend.friendUid,
-                  );
 
-                  return (
-                    <div
-                      key={friend.friendUid}
-                      className={`flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 shadow-2xs transition-colors sm:flex-nowrap ${
-                        isNewlyAdded
-                          ? 'border-[#10b981]/65 bg-[#f0fdf7]'
-                          : 'border-[#e5c290] bg-white'
-                      }`}
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                        <BakeryAvatar
-                          bakeryName={friend.bakeryName}
-                          avatarUrl={friendProfile.avatarUrl}
-                          avatarPreset={friendProfile.avatarPreset}
-                          frameId={friendProfile.equippedFrame}
-                          size="sm"
-                          showPresenceDot={presence.effective}
-                          onClick={() => openOtherProfileModal(friendProfile)}
-                          title={
-                            isEn
-                              ? `View ${friend.bakeryName}'s profile & achievements`
-                              : `Ver perfil y logros de ${friend.bakeryName}`
-                          }
-                        />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openOtherProfileModal(friendProfile)}
-                              className="truncate text-left text-sm font-extrabold text-[#361c10] hover:underline cursor-pointer"
-                            >
-                              {friend.bakeryName}
-                            </button>
-                            <span className="font-mono-tabular inline-flex items-center rounded-md border border-[#f59e0b]/45 bg-[#fef3c7] px-1.5 py-0.2 text-xs font-black text-[#b45309]">
-                              #{friend.tagCode}
-                            </span>
-                            {isNewlyAdded && (
-                              <span className="rounded-md bg-[#d1fae5] px-1.5 py-0.2 text-[10px] font-extrabold text-[#047857]">
-                                {isEn ? 'New ✓' : 'Nuevo ✓'}
-                              </span>
-                            )}
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-semibold text-[#7a4b2a]">
-                            <span
-                              className={`inline-flex items-center gap-1 font-bold ${presence.textClass}`}
-                            >
-                              <span
-                                className={`h-1.5 w-1.5 rounded-full ${presence.dotClass}`}
-                              />
-                              {presence.label}
-                            </span>
-                            <span>·</span>
-                            <span className="font-bold text-[#92400e]">
-                              {getShortRankLabel(
-                                friendProfile.rankTier,
-                                friendProfile.rankDivision,
-                                lang,
-                              )}{' '}
-                              <span className="font-mono-tabular">
-                                · {friendProfile.eloRating} ELO ({friendProfile.lp} LP)
-                              </span>
-                            </span>
-                            <span>·</span>
-                            <span className="inline-flex items-center gap-1">
-                              <Globe className="h-3 w-3 text-[#b45309]" />
-                              {formatCityBadge(friend.cityCode)}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {(onInviteToDuel || onStartChefDuel) && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              runWithTapGuard(
-                                `invite_friend_${friend.friendUid}`,
-                                () => triggerDuelInvite(friendProfile),
-                                350,
-                              )
-                            }
-                            className="flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-2.5 py-1 text-[11px] font-extrabold text-[#361c10] shadow-2xs transition-colors hover:brightness-105"
-                            title={
-                              isEn ? 'Invite friend to Competitive Duel' : 'Invitar a duelo'
-                            }
-                          >
-                            <Swords className="h-3.5 w-3.5" />
-                            <span>{isEn ? 'Invite to Duel' : 'Invitar a duelo'}</span>
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          disabled={isRemovingThis}
-                          onClick={() => void handleRemoveFriend(friend)}
-                          className="flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#e05b4f]/45 bg-[#fff5f5] px-2 py-1 text-[11px] font-bold text-[#b42c22] transition-colors hover:bg-[#ffe4e1] disabled:opacity-50"
-                          title={isEn ? 'Remove from friends' : 'Quitar de mis amigos'}
-                        >
-                          {isRemovingThis ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Trash2 className="h-3.5 w-3.5" />
-                          )}
-                          <span className="hidden sm:inline">{isEn ? 'Remove' : 'Quitar'}</span>
-                        </button>
+                {isLoadingFriends ? (
+                  <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-[#ead0a8] bg-[#fffaf0] py-6 text-center">
+                    <Loader2 className="h-5 w-5 animate-spin text-[#d97706]" />
+                    <p className="text-xs font-bold text-[#5c2c10]">
+                      {isEn ? 'Loading your bakery friends...' : 'Cargando tus panaderías amigas...'}
+                    </p>
+                  </div>
+                ) : friends.length === 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-[#dfb580] bg-[#fffaf0] px-3 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#fef3c7] text-[#b45309]">
+                        <Users className="h-4 w-4" />
+                      </span>
+                      <div>
+                        <p className="text-xs font-extrabold text-[#4a200d]">
+                          {isEn
+                            ? 'No friends added yet'
+                            : 'Aún no has agregado amigos'}
+                        </p>
+                        <p className="text-[11px] font-medium text-[#7a4b2a]">
+                          {isEn
+                            ? 'Paste a tag above or tap "+ Add" on any player below in 1 click.'
+                            : 'Pega un tag arriba o pulsa "+ Agregar" en cualquier jugador de abajo con 1 clic.'}
+                        </p>
                       </div>
                     </div>
-                  );
-                })
-              )}
+                  </div>
+                ) : (
+                  friends.map((friend) => {
+                    const isRemovingThis = removingUid === friend.friendUid;
+                    const isNewlyAdded = recentlyAddedUids.has(friend.friendUid);
+                    const liveProfile = liveProfilesMap[friend.friendUid];
+                    const fallbackRanked = deriveRivalRankedStats(
+                      friend.level,
+                      friend.tagCode.charCodeAt(0) || 2,
+                    );
+                    const friendProfile: BakeryIdentityProfile = liveProfile ?? {
+                      uid: friend.friendUid,
+                      bakeryName: friend.bakeryName,
+                      tagCode: friend.tagCode,
+                      fullTag: friend.fullTag,
+                      bakeryNameLower: friend.bakeryName.toLowerCase(),
+                      fullTagLower: friend.fullTag.toLowerCase(),
+                      normalizedName: friend.bakeryName.toLowerCase(),
+                      normalizedFullTag: friend.fullTag.toLowerCase(),
+                      cityCode: friend.cityCode,
+                      level: friend.level,
+                      visibility: 'public',
+                      rankTier: fallbackRanked.rankTier,
+                      rankDivision: fallbackRanked.rankDivision,
+                      lp: fallbackRanked.lp,
+                      eloRating: fallbackRanked.eloRating,
+                      wins: fallbackRanked.wins,
+                      losses: fallbackRanked.losses,
+                      presenceStatus: 'online',
+                      lastActiveAt: Date.now(),
+                      avatarPreset: deriveDefaultAvatarPreset(friend.fullTag),
+                      updatedAt: friend.addedAt,
+                    };
+                    const presence = resolvePresenceMeta(
+                      friendProfile.presenceStatus,
+                      friendProfile.lastActiveAt,
+                      friend.friendUid,
+                    );
+
+                    return (
+                      <div
+                        key={friend.friendUid}
+                        className={`flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 shadow-2xs transition-colors sm:flex-nowrap ${
+                          isNewlyAdded
+                            ? 'border-[#10b981]/65 bg-[#f0fdf7]'
+                            : 'border-[#e5c290] bg-white'
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <BakeryAvatar
+                            bakeryName={friend.bakeryName}
+                            avatarUrl={friendProfile.avatarUrl}
+                            avatarPreset={friendProfile.avatarPreset}
+                            frameId={friendProfile.equippedFrame}
+                            size="sm"
+                            showPresenceDot={presence.effective}
+                            onClick={() => openOtherProfileModal(friendProfile)}
+                            title={
+                              isEn
+                                ? `View ${friend.bakeryName}'s profile & achievements`
+                                : `Ver perfil y logros de ${friend.bakeryName}`
+                            }
+                          />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openOtherProfileModal(friendProfile)}
+                                className="truncate text-left text-sm font-extrabold text-[#361c10] hover:underline cursor-pointer"
+                              >
+                                {friend.bakeryName}
+                              </button>
+                              <span className="font-mono-tabular inline-flex items-center rounded-md border border-[#f59e0b]/45 bg-[#fef3c7] px-1.5 py-0.2 text-xs font-black text-[#b45309]">
+                                #{friend.tagCode}
+                              </span>
+                              {isNewlyAdded && (
+                                <span className="rounded-md bg-[#d1fae5] px-1.5 py-0.2 text-[10px] font-extrabold text-[#047857]">
+                                  {isEn ? 'Added ✓!' : '¡Agregado ✓!'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-semibold text-[#7a4b2a]">
+                              <span
+                                className={`inline-flex items-center gap-1 font-bold ${presence.textClass}`}
+                              >
+                                <span
+                                  className={`h-1.5 w-1.5 rounded-full ${presence.dotClass}`}
+                                />
+                                {presence.label}
+                              </span>
+                              <span>·</span>
+                              <span className="font-bold text-[#92400e]">
+                                {getShortRankLabel(
+                                  friendProfile.rankTier,
+                                  friendProfile.rankDivision,
+                                  lang,
+                                )}{' '}
+                                <span className="font-mono-tabular">
+                                  · {friendProfile.eloRating} ELO ({friendProfile.lp} LP)
+                                </span>
+                              </span>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-1">
+                                <Globe className="h-3 w-3 text-[#b45309]" />
+                                {formatCityBadge(friend.cityCode)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {(onInviteToDuel || onStartChefDuel) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                runWithTapGuard(
+                                  `invite_friend_${friend.friendUid}`,
+                                  () => triggerDuelInvite(friendProfile),
+                                  350,
+                                )
+                              }
+                              className="flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-2.5 py-1 text-[11px] font-extrabold text-[#361c10] shadow-2xs transition-colors hover:brightness-105"
+                              title={
+                                isEn ? 'Invite friend to Competitive Duel' : 'Invitar a duelo'
+                              }
+                            >
+                              <Swords className="h-3.5 w-3.5" />
+                              <span>{isEn ? 'Invite to Duel' : 'Invitar a duelo'}</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={isRemovingThis}
+                            onClick={() => void handleRemoveFriend(friend)}
+                            className="flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#e05b4f]/45 bg-[#fff5f5] px-2 py-1 text-[11px] font-bold text-[#b42c22] transition-colors hover:bg-[#ffe4e1] disabled:opacity-50"
+                            title={isEn ? 'Remove from friends' : 'Quitar de mis amigos'}
+                          >
+                            {isRemovingThis ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                            <span className="hidden sm:inline">{isEn ? 'Remove' : 'Quitar'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Sección de Jugadores recientes / en la liga con botón "+ Agregar" de 1 clic */}
+              <div className="mt-1 flex flex-col gap-2 border-t border-[#ead0a8] pt-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-1 px-1">
+                  <div>
+                    <h4 className="text-xs font-black uppercase tracking-wide text-[#4a200d]">
+                      {isEn
+                        ? 'Recent & League Players (1-Click Add)'
+                        : 'Jugadores recientes / en la liga (Agregar en 1 clic)'}
+                    </h4>
+                    <p className="text-[10.5px] font-semibold text-[#7a4b2a]">
+                      {isEn
+                        ? 'Tap "+ Add" to add any chef immediately without typing their tag.'
+                        : 'Pulsa "+ Agregar" para añadir a cualquier panadero al instante sin escribir su tag.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  {recentAndLeaguePlayers.map((player) => {
+                    const isAlreadyFriend =
+                      friendUidSet.has(player.uid) ||
+                      friendUidSet.has(player.fullTag.toLowerCase()) ||
+                      recentlyAddedUids.has(player.uid);
+                    const isAddingThis = addingUids.has(player.uid);
+                    const presence = resolvePresenceMeta(
+                      player.presenceStatus,
+                      player.lastActiveAt,
+                      player.uid,
+                    );
+
+                    return (
+                      <div
+                        key={`quick_league_${player.uid}`}
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 shadow-2xs transition-colors sm:flex-nowrap ${
+                          isAlreadyFriend
+                            ? 'border-[#10b981]/60 bg-[#f0fdf7]'
+                            : 'border-[#e5c290] bg-[#fffcf7]'
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <BakeryAvatar
+                            bakeryName={player.bakeryName}
+                            avatarUrl={player.avatarUrl}
+                            avatarPreset={player.avatarPreset}
+                            frameId={player.equippedFrame}
+                            size="sm"
+                            showPresenceDot={presence.effective}
+                            onClick={() => openOtherProfileModal(player)}
+                            title={
+                              isEn
+                                ? `View ${player.bakeryName}'s profile`
+                                : `Ver perfil de ${player.bakeryName}`
+                            }
+                          />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openOtherProfileModal(player)}
+                                className="truncate text-left text-xs font-extrabold text-[#361c10] hover:underline cursor-pointer sm:text-sm"
+                              >
+                                {player.bakeryName}
+                              </button>
+                              <span className="font-mono-tabular inline-flex items-center rounded-md border border-[#f59e0b]/45 bg-[#fef3c7] px-1.5 py-0.2 text-[11px] font-black text-[#b45309]">
+                                #{player.tagCode}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-semibold text-[#7a4b2a]">
+                              <span className="inline-flex items-center gap-1 font-bold text-[#92400e]">
+                                <RankCrestSvg
+                                  tier={player.rankTier}
+                                  division={player.rankDivision}
+                                  size="xs"
+                                />
+                                <span>
+                                  {getShortRankLabel(player.rankTier, player.rankDivision, lang)}
+                                </span>
+                                <span className="font-mono-tabular">
+                                  · {player.lp} LP · {player.eloRating} ELO
+                                </span>
+                              </span>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-1">
+                                <Globe className="h-3 w-3 text-[#b45309]" />
+                                {formatCityBadge(player.cityCode)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {(onInviteToDuel || onStartChefDuel) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                runWithTapGuard(
+                                  `invite_quick_${player.uid}`,
+                                  () => triggerDuelInvite(player),
+                                  350,
+                                )
+                              }
+                              className="flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-2.5 py-1 text-xs font-extrabold text-[#361c10] shadow-2xs transition-colors hover:brightness-105"
+                            >
+                              <Swords className="h-3.5 w-3.5" />
+                              <span>{isEn ? 'Duel' : 'Retar'}</span>
+                            </button>
+                          )}
+
+                          {isAlreadyFriend ? (
+                            <button
+                              type="button"
+                              onClick={() => handleAlreadyAddedNotice(player)}
+                              className="inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#10b981]/65 bg-[#ecfdf5] px-2.5 py-1.5 text-xs font-extrabold text-[#047857] transition-colors hover:bg-[#d1fae5]"
+                            >
+                              <UserCheck className="h-3.5 w-3.5" />
+                              <span>{isEn ? 'Added ✓!' : '¡Agregado ✓!'}</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isAddingThis}
+                              aria-busy={isAddingThis}
+                              onClick={() =>
+                                runWithTapGuard(
+                                  `add_suggested_${player.uid}`,
+                                  () => void handleAddFriend(player),
+                                  350,
+                                )
+                              }
+                              className="flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-gradient-to-b from-[#1cc88a] via-[#12a774] to-[#0b845c] px-2.5 py-1.5 text-xs font-extrabold text-white shadow-2xs transition-all hover:from-[#22d695] hover:to-[#0d9468] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-65"
+                            >
+                              {isAddingThis ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <UserPlus className="h-3.5 w-3.5" />
+                              )}
+                              <span>
+                                {isAddingThis
+                                  ? isEn
+                                    ? 'Adding...'
+                                    : 'Agregando...'
+                                  : isEn
+                                    ? '+ Add'
+                                    : '+ Agregar'}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
         </div>

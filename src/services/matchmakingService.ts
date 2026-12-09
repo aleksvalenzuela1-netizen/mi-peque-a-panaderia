@@ -92,41 +92,78 @@ const FALLBACK_CLAIM_DELAY_MS = 1_800;
 
 /**
  * Calcula la ventana progresiva de ELO según los segundos en cola:
- * - 0-10s: ±120 ELO (misma liga / división cercana)
- * - 10-15s: ±260 ELO (rango ampliado)
- * - 15-25s: ±480 ELO (ligas vecinas)
- * - 25s+: cualquier ELO (cola abierta)
+ * - 0-8s: ±150 ELO (misma liga / división cercana)
+ * - 8-14s: ±360 ELO (rango ampliado + opción rápida Chef Fantasma)
+ * - 14s+: cualquier ELO (cola abierta + rival rápido disponible)
  */
+export const FAST_RIVAL_PROMPT_SEC = 8;
+
 export function getMatchmakingEloWindow(elapsedSec: number): MatchmakingEloWindow {
-  if (elapsedSec < 10) {
+  if (elapsedSec < FAST_RIVAL_PROMPT_SEC) {
     return {
-      maxEloDiff: 120,
-      tierLabelEs: '±120 ELO · Tu división',
-      tierLabelEn: '±120 ELO · Your division',
+      maxEloDiff: 150,
+      tierLabelEs: '±150 ELO · Tu división',
+      tierLabelEn: '±150 ELO · Your division',
       isExpanded: false,
     };
   }
-  if (elapsedSec < 15) {
+  if (elapsedSec < 14) {
     return {
-      maxEloDiff: 260,
-      tierLabelEs: '±260 ELO · Ampliando rango',
-      tierLabelEn: '±260 ELO · Expanding range',
-      isExpanded: true,
-    };
-  }
-  if (elapsedSec < 25) {
-    return {
-      maxEloDiff: 480,
-      tierLabelEs: '±480 ELO · Ligas cercanas',
-      tierLabelEn: '±480 ELO · Nearby leagues',
+      maxEloDiff: 360,
+      tierLabelEs: '±360 ELO · Rango ampliado (Rival rápido listo)',
+      tierLabelEn: '±360 ELO · Expanded range (Fast rival ready)',
       isExpanded: true,
     };
   }
   return {
     maxEloDiff: 4000,
-    tierLabelEs: 'Todos los rangos · Búsqueda abierta',
-    tierLabelEn: 'All ranks · Open search',
+    tierLabelEs: 'Todos los rangos · Rival rápido disponible',
+    tierLabelEn: 'All ranks · Fast rival available',
     isExpanded: true,
+  };
+}
+
+export function buildQuickGhostChefRival(params: {
+  cityCode?: string;
+  level?: number;
+  rankedStats?: PlayerRankedStats;
+  lang?: 'es' | 'en';
+}): {
+  uid: string;
+  bakeryName: string;
+  tagCode: string;
+  fullTag: string;
+  cityCode: string;
+  level: number;
+  rankTier: BakeryRankTier;
+  rankDivision: BakeryRankDivision;
+  lp: number;
+  eloRating: number;
+  wins: number;
+  losses: number;
+  avatarPreset: 'chef_hat';
+  isGhostChef: true;
+  isLiveCloudRoom: false;
+} {
+  const safeRanked = sanitizeRankedStats(params.rankedStats);
+  const ghostName = params.lang === 'en' ? 'Ghost Chef' : 'Chef Fantasma';
+  const ghostTag = '0777';
+  return {
+    uid: `ghost_chef_${safeRanked.rankTier}_${safeRanked.rankDivision}`,
+    bakeryName: ghostName,
+    tagCode: ghostTag,
+    fullTag: `${ghostName}#${ghostTag}`,
+    cityCode: sanitizeCity(params.cityCode || 'mx'),
+    level: Math.max(1, Math.floor(params.level || 1)),
+    rankTier: safeRanked.rankTier,
+    rankDivision: safeRanked.rankDivision,
+    lp: safeRanked.lp,
+    eloRating: safeRanked.eloRating,
+    wins: Math.max(4, safeRanked.wins + 1),
+    losses: Math.max(2, safeRanked.losses),
+    avatarPreset: 'chef_hat',
+    isGhostChef: true,
+    isLiveCloudRoom: false,
   };
 }
 

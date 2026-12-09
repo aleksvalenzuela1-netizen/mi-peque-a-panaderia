@@ -161,6 +161,7 @@ import {
   multiplayerDuelService,
 } from './services/multiplayerDuelService';
 import {
+  buildQuickGhostChefRival,
   matchmakingService,
   MatchmakingSearchHandle,
 } from './services/matchmakingService';
@@ -7215,7 +7216,7 @@ function AppContent() {
               onStartChefDuel={(rival) => {
                 handleCancelRankedMatchmaking();
                 setFriendsModalOpen(false);
-                setDuelAutoStartFromLobby(false);
+                setDuelAutoStartFromLobby(Boolean(rival.isGhostChef));
                 setCustomDuelRival(rival);
                 setDuelStage('duel');
               }}
@@ -7261,6 +7262,19 @@ function AppContent() {
               onCancelSearch={() => {
                 soundEngine.playUiTap();
                 handleCancelRankedMatchmaking();
+              }}
+              onPlayGhostChef={() => {
+                soundEngine.playUiStart();
+                handleCancelRankedMatchmaking();
+                const ghostRival = buildQuickGhostChefRival({
+                  cityCode: snapshot.currentCountryCode,
+                  level: snapshot.level,
+                  rankedStats: playerRankedStats,
+                  lang,
+                });
+                setDuelAutoStartFromLobby(true);
+                setCustomDuelRival(ghostRival);
+                setDuelStage('duel');
               }}
             />
           )}
