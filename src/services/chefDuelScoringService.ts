@@ -43,6 +43,18 @@ export interface DuelOrderDeliverySample {
   totalSteps: number;
   /** Calidad del punto de horneado o acabado */
   bakeGrade: BakeFinishGrade;
+  /** Punto exacto del termómetro al retirar del horno (0-100%) para evaluar distancia al rango ideal */
+  heatPct?: number;
+  /** Inicio del rango dorado ideal (0-100%) */
+  goldenMin?: number;
+  /** Fin del rango dorado ideal (0-100%) */
+  goldenMax?: number;
+  /** Inicio del núcleo perfecto (0-100%) */
+  perfectMin?: number;
+  /** Fin del núcleo perfecto (0-100%) */
+  perfectMax?: number;
+  /** Porcentaje opcional directo de acabado/toppings finales (0-100%) */
+  finishingAccuracyPct?: number;
 }
 
 export interface DuelCombatantScoreBreakdown {
@@ -56,9 +68,15 @@ export interface DuelCombatantScoreBreakdown {
   speedScore: number;
   /** Bonificación extra por terminar antes del tiempo límite global */
   timeSavedBonus: number;
-  /** Porcentaje global de precisión (0 a 100%) */
+  /** Porcentaje global ponderado de precisión (40% ingr. + 40% horneado + 20% acabado) */
   accuracyPct: number;
-  /** Puntos obtenidos por precisión (ingredientes, pasos y punto dorado) */
+  /** Rubro 1 (40%): Exactitud de ingredientes y cantidades (0 a 100%) */
+  ingredientsAccuracyPct: number;
+  /** Rubro 2 (40%): Punto óptimo de horneado penalizando distancia crudo/quemado (0 a 100%) */
+  bakingAccuracyPct: number;
+  /** Rubro 3 (20%): Acabado y toppings finales (0 a 100%) */
+  finishingAccuracyPct: number;
+  /** Puntos obtenidos por precisión (ingredientes, punto de horneado y acabado) */
   accuracyScore: number;
   /** Total de ingredientes/pasos correctos */
   correctActionsCount: number;
@@ -104,6 +122,13 @@ const LOCAL_DUEL_REPUTATION_PREFIX = 'migamia_chef_duel_rep_v1_';
 const LOCAL_DUEL_HISTORY_PREFIX = 'migamia_chef_duel_history_v1_';
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 const NETWORK_TIMEOUT_MS = 8500;
+
+/** Ponderaciones exactas de los 3 rubros de precisión del desafío */
+export const DUEL_PRECISION_RUBRIC_WEIGHTS = {
+  INGREDIENTS_WEIGHT: 0.4, // 40% exactitud de ingredientes y cantidades
+  BAKING_POINT_WEIGHT: 0.4, // 40% punto óptimo de horneado
+  FINISHING_TOPPINGS_WEIGHT: 0.2, // 20% acabado/toppings finales
+} as const;
 
 /** Penalizaciones y pesos claros de puntuación */
 export const DUEL_SCORING_WEIGHTS = {
@@ -177,6 +202,137 @@ function computeLetterGrade(accuracyPct: number, isWinner: boolean): 'S' | 'A' |
   return 'C';
 }
 
+/**
+ * Calcula el porcentaje (0-100%) del Rubro 1 (40%): Exactitud de ingredientes y cantidades.
+ * Evalúa la proporción de ingredientes correctos frente a intentos erróneos y el cumplimiento
+ * de todas las cantidades/pasos requeridos por la receta.
+ */
+function computeIngredientsAndQuantitiesPct(sample: DuelOrderDeliverySample): number {
+  const completedRatio =
+    sample.totalSteps > 0
+      ? clamp(sample.completedSteps / sample.totalSteps, 0, 1)
+      : 1;
+  const totalAttempts = Math.max(
+    1,
+    sample.correctIngredients + sample.wrongIngredients,
+  );
+  const ingredientRatio = clamp(sample.correctIngredients / totalAttempts, 0, 1);
+  const wrongPenalty = clamp(sample.wrongIngredients * 0.14, 0, 0.7);
+  const rawPct = (ingredientRatio * 0.65 + completedRatio * 0.35 - wrongPenalty * 0.25) * 100;
+  return Math.round(clamp(rawPct, 0, 100));
+}
+
+/**
+ * Calcula el porcentaje (0-100%) del Rubro 2 (40%): Punto óptimo de horneado.
+ * Penaliza crudo o quemado de forma continua según qué tan lejos esté `heatPct` del rango ideal `[goldenMin, goldenMax]`.
+ */
+function computeOptimalBakingPointPct(sample: DuelOrderDeliverySample): number {
+  if (typeof sample.heatPct === 'number' && Number.isFinite(sample.heatPct)) {
+    const val = clamp(sample.heatPct, 0, 100);
+    const gMin = clamp(sample.goldenMin ?? 58, 10, 90);
+    const gMax = clamp(sample.goldenMax ?? 82, gMin + 2, 96);
+    const pMin = clamp(sample.perfectMin ?? (gMin + gMax) / 2 - 4, gMin, gMax);
+    const pMax = clamp(sample.perfectMax ?? (gMin + gMax) / 2 + 4, pMin, gMax);
+
+    if (sample.bakeGrade === 'burned' || val >= 99.5) {
+      return 0;
+    }
+
+    // Dentro del núcleo dorado perfecto -> 100%
+    if (val >= pMin && val <= pMax) {
+      return 100;
+    }
+
+    // Dentro del rango dorado ideal -> 88% a 99% según cercanía al núcleo perfecto
+    if (val >= gMin && val <= gMax) {
+      const distFromCore =
+        val < pMin
+          ? (pMin - val) / Math.max(1, pMin - gMin)
+          : (val - pMax) / Math.max(1, gMax - pMax);
+      return Math.round(clamp(100 - distFromCore * 12, 88, 99));
+    }
+
+    // Crudo (debajo del rango ideal): penalización proporcional a la distancia hasta goldenMin
+    if (val < gMin) {
+      const distanceBelowIdeal = gMin - val;
+      const distRatio = clamp(distanceBelowIdeal / Math.max(1, gMin), 0, 1);
+      // Cerca del borde ideal conserva ~74%, mientras muy crudo cae hacia 4%
+      const score = (1 - distRatio * 0.92) * 76 * (1 - distRatio * 0.35);
+      return Math.round(clamp(score, 4, 76));
+    }
+
+    // Pasado / Quemado (por encima del rango ideal): penalización proporcional a la distancia desde goldenMax hasta 100%
+    const distanceAboveIdeal = val - gMax;
+    const distRatio = clamp(distanceAboveIdeal / Math.max(1, 100 - gMax), 0, 1);
+    const score = (1 - distRatio) * 72 * (1 - distRatio * 0.45);
+    return Math.round(clamp(score, 0, 72));
+  }
+
+  // Respaldo por categoría de horneado cuando la muestra no proviene del termómetro continuo
+  if (sample.bakeGrade === 'perfect_golden') return 100;
+  if (sample.bakeGrade === 'golden') return 92;
+  if (sample.bakeGrade === 'underbaked') return 46;
+  if (sample.bakeGrade === 'overbaked') return 34;
+  if (sample.bakeGrade === 'burned') return 0;
+
+  const completedRatio =
+    sample.totalSteps > 0
+      ? clamp(sample.completedSteps / sample.totalSteps, 0, 1)
+      : 1;
+  return Math.round(clamp(completedRatio * 100 - sample.wrongIngredients * 18, 0, 100));
+}
+
+/**
+ * Calcula el porcentaje (0-100%) del Rubro 3 (20%): Acabado y toppings finales.
+ * Evalúa la terminación del último paso/topping del pedido y la presentación libre de errores.
+ */
+function computeFinishingAndToppingsPct(
+  sample: DuelOrderDeliverySample,
+  bakingPct: number,
+): number {
+  if (
+    typeof sample.finishingAccuracyPct === 'number' &&
+    Number.isFinite(sample.finishingAccuracyPct)
+  ) {
+    return Math.round(clamp(sample.finishingAccuracyPct, 0, 100));
+  }
+
+  const completedRatio =
+    sample.totalSteps > 0
+      ? clamp(sample.completedSteps / sample.totalSteps, 0, 1)
+      : 1;
+
+  if (sample.kind === 'precision_bake') {
+    if (sample.bakeGrade === 'burned') return 0;
+    if (sample.bakeGrade === 'perfect_golden') return 100;
+    if (sample.bakeGrade === 'golden') return 94;
+    // Si quedó crudo o pasado, el glaseado/acabado pierde brillo en proporción al punto de horneado
+    return Math.round(clamp(bakingPct * 0.88, 0, 82));
+  }
+
+  // En pedidos combinados / bandejas: completar el topping final da 100%, penalizado por reintentos o entrega incompleta
+  const finishedFinalStep = sample.completedSteps >= sample.totalSteps && sample.totalSteps > 0;
+  const baseFinish = finishedFinalStep ? 100 : completedRatio * 55;
+  const errorDeduction = sample.wrongIngredients * 20;
+  return Math.round(clamp(baseFinish - errorDeduction, 0, 100));
+}
+
+/**
+ * Combina los 3 rubros con la ponderación oficial:
+ * 40% exactitud de ingredientes y cantidades + 40% punto óptimo de horneado + 20% acabado/toppings finales.
+ */
+export function combineWeightedPrecisionPct(
+  ingredientsAccuracyPct: number,
+  bakingAccuracyPct: number,
+  finishingAccuracyPct: number,
+): number {
+  const weighted =
+    ingredientsAccuracyPct * DUEL_PRECISION_RUBRIC_WEIGHTS.INGREDIENTS_WEIGHT +
+    bakingAccuracyPct * DUEL_PRECISION_RUBRIC_WEIGHTS.BAKING_POINT_WEIGHT +
+    finishingAccuracyPct * DUEL_PRECISION_RUBRIC_WEIGHTS.FINISHING_TOPPINGS_WEIGHT;
+  return Math.round(clamp(weighted, 0, 100));
+}
+
 export function loadLocalDuelReputation(accountId: string | null): number {
   const key = `${LOCAL_DUEL_REPUTATION_PREFIX}${accountId || 'guest'}`;
   try {
@@ -223,7 +379,10 @@ export const chefDuelScoringService = {
   /**
    * Calcula el puntaje detallado de un pedido individual evaluando:
    * 1) Velocidad desde que inicia el pedido hasta la entrega dentro del límite.
-   * 2) Precisión de ingredientes, pasos completados y punto de horneado/acabado.
+   * 2) Precisión ponderada:
+   *    - 40% exactitud de ingredientes y cantidades
+   *    - 40% punto óptimo de horneado (penalizando crudo o quemado según distancia al rango ideal)
+   *    - 20% acabado/toppings finales
    * 3) Penalizaciones claras por errores o ingredientes incorrectos.
    */
   evaluateOrderDelivery(
@@ -236,6 +395,9 @@ export const chefDuelScoringService = {
     streakBonusPoints: number;
     netOrderPoints: number;
     orderAccuracyPct: number;
+    ingredientsAccuracyPct: number;
+    bakingAccuracyPct: number;
+    finishingAccuracyPct: number;
   } {
     const safeLimit = Math.max(1.5, sample.timeLimitSec);
     const safeElapsed = clamp(sample.elapsedSec, 0.2, safeLimit * 1.5);
@@ -252,28 +414,37 @@ export const chefDuelScoringService = {
         completedRatio,
     );
 
-    // 2. Componente de precisión: ingredientes correctos, pasos y punto de horneado
-    let accuracyPoints = 0;
-    let bakeQualityRatio = 1;
+    // 2. Evaluación de los 3 rubros de precisión (40% ingredientes, 40% horneado, 20% acabado)
+    const ingredientsAccuracyPct = computeIngredientsAndQuantitiesPct(sample);
+    const bakingAccuracyPct = computeOptimalBakingPointPct(sample);
+    const finishingAccuracyPct = computeFinishingAndToppingsPct(sample, bakingAccuracyPct);
+    const orderAccuracyPct = combineWeightedPrecisionPct(
+      ingredientsAccuracyPct,
+      bakingAccuracyPct,
+      finishingAccuracyPct,
+    );
 
+    let accuracyPoints = 0;
     if (sample.kind === 'precision_bake') {
       if (sample.bakeGrade === 'perfect_golden') {
         accuracyPoints = DUEL_SCORING_WEIGHTS.PERFECT_BAKE_ACCURACY_PTS;
-        bakeQualityRatio = 1.0;
       } else if (sample.bakeGrade === 'golden') {
-        accuracyPoints = DUEL_SCORING_WEIGHTS.GOLDEN_BAKE_ACCURACY_PTS;
-        bakeQualityRatio = 0.88;
+        accuracyPoints = Math.round(
+          DUEL_SCORING_WEIGHTS.GOLDEN_BAKE_ACCURACY_PTS * (bakingAccuracyPct / 95),
+        );
       } else if (sample.bakeGrade === 'underbaked' || sample.bakeGrade === 'overbaked') {
-        accuracyPoints = DUEL_SCORING_WEIGHTS.SUBOPTIMAL_BAKE_ACCURACY_PTS;
-        bakeQualityRatio = 0.48;
+        // Escalar los puntos según qué tan cerca o lejos estuvo del rango ideal
+        accuracyPoints = Math.round(
+          DUEL_SCORING_WEIGHTS.SUBOPTIMAL_BAKE_ACCURACY_PTS * (bakingAccuracyPct / 50),
+        );
       } else {
         accuracyPoints = 0;
-        bakeQualityRatio = 0;
       }
     } else {
-      accuracyPoints =
+      const baseStepPoints =
         sample.correctIngredients * DUEL_SCORING_WEIGHTS.COMBO_STEP_CORRECT_PTS;
-      bakeQualityRatio = completedRatio;
+      const finishingMultiplier = 0.8 + 0.2 * (finishingAccuracyPct / 100);
+      accuracyPoints = Math.round(baseStepPoints * finishingMultiplier);
     }
 
     // 3. Penalizaciones por ingredientes incorrectos o quemado/tiempo agotado
@@ -296,15 +467,6 @@ export const chefDuelScoringService = {
         ? Math.min(110, (currentStreak - 1) * DUEL_SCORING_WEIGHTS.STREAK_BONUS_PER_STEP)
         : 0;
 
-    const totalAttempts = Math.max(
-      1,
-      sample.correctIngredients + sample.wrongIngredients,
-    );
-    const ingredientPrecisionRatio = sample.correctIngredients / totalAttempts;
-    const orderAccuracyPct = Math.round(
-      clamp((ingredientPrecisionRatio * 0.6 + bakeQualityRatio * 0.4) * 100, 0, 100),
-    );
-
     const netOrderPoints = Math.max(
       0,
       speedPoints + accuracyPoints + streakBonusPoints - penaltyPoints,
@@ -317,12 +479,16 @@ export const chefDuelScoringService = {
       streakBonusPoints,
       netOrderPoints,
       orderAccuracyPct,
+      ingredientsAccuracyPct,
+      bakingAccuracyPct,
+      finishingAccuracyPct,
     };
   },
 
   /**
    * Construye el resumen final comparativo del duelo (Jugador vs Rival) combinando
-   * velocidad, precisión, penalizaciones y reputación ganada.
+   * velocidad, precisión desglosada (40% ingredientes, 40% horneado, 20% acabado),
+   * penalizaciones y reputación ganada.
    */
   calculateDuelSummary(params: {
     accountId: string | null;
@@ -353,8 +519,12 @@ export const chefDuelScoringService = {
     let errorCount = 0;
     let goldenBakesCount = 0;
     let ordersCompleted = 0;
-    let weightedAccuracySum = 0;
     let sampleTimeSum = 0;
+
+    const ingredientsPctSamples: number[] = [];
+    const bakingPctSamples: number[] = [];
+    const allBakingFallbackSamples: number[] = [];
+    const finishingPctSamples: number[] = [];
 
     let runningStreak = 0;
     for (const sample of params.samples) {
@@ -386,7 +556,13 @@ export const chefDuelScoringService = {
       if (sample.completedSteps >= sample.totalSteps && sample.bakeGrade !== 'burned') {
         ordersCompleted += 1;
       }
-      weightedAccuracySum += evalRes.orderAccuracyPct;
+
+      ingredientsPctSamples.push(evalRes.ingredientsAccuracyPct);
+      if (sample.kind === 'precision_bake') {
+        bakingPctSamples.push(evalRes.bakingAccuracyPct);
+      }
+      allBakingFallbackSamples.push(evalRes.bakingAccuracyPct);
+      finishingPctSamples.push(evalRes.finishingAccuracyPct);
       sampleTimeSum += sample.elapsedSec;
     }
 
@@ -400,13 +576,51 @@ export const chefDuelScoringService = {
         ? Math.round((sampleTimeSum / sampleCount) * 10) / 10
         : totalElapsedSec;
 
-    const rawAccuracyPct =
-      sampleCount > 0
-        ? Math.round(weightedAccuracySum / sampleCount)
-        : correctActionsCount + errorCount > 0
-          ? Math.round((correctActionsCount / (correctActionsCount + errorCount)) * 100)
-          : 75;
-    const playerAccuracyPct = clamp(rawAccuracyPct, 0, 100);
+    // Calcular el porcentaje de cada uno de los 3 rubros de precisión del jugador
+    const playerIngredientsAccuracyPct =
+      ingredientsPctSamples.length > 0
+        ? clamp(
+            Math.round(
+              ingredientsPctSamples.reduce((acc, v) => acc + v, 0) /
+                ingredientsPctSamples.length,
+            ),
+            0,
+            100,
+          )
+        : 78;
+
+    const effectiveBakeList =
+      bakingPctSamples.length > 0 ? bakingPctSamples : allBakingFallbackSamples;
+    const playerBakingAccuracyPct =
+      effectiveBakeList.length > 0
+        ? clamp(
+            Math.round(
+              effectiveBakeList.reduce((acc, v) => acc + v, 0) /
+                effectiveBakeList.length,
+            ),
+            0,
+            100,
+          )
+        : 75;
+
+    const playerFinishingAccuracyPct =
+      finishingPctSamples.length > 0
+        ? clamp(
+            Math.round(
+              finishingPctSamples.reduce((acc, v) => acc + v, 0) /
+                finishingPctSamples.length,
+            ),
+            0,
+            100,
+          )
+        : 76;
+
+    // Precisión global combinada: 40% ingredientes + 40% punto óptimo de horneado + 20% acabado/toppings
+    const playerAccuracyPct = combineWeightedPrecisionPct(
+      playerIngredientsAccuracyPct,
+      playerBakingAccuracyPct,
+      playerFinishingAccuracyPct,
+    );
 
     // Alinear el desglose con el puntaje total alcanzado en la partida + bonificación de tiempo restante
     const computedFormulaTotal = Math.max(
@@ -445,7 +659,7 @@ export const chefDuelScoringService = {
             ? 'win'
             : 'loss';
 
-    // Calcular reputación ganada según resultado, velocidad y precisión
+    // Calcular reputación ganada según resultado, velocidad y precisión ponderada
     const baseOutcomeRep = outcome === 'win' ? 28 : outcome === 'tie' ? 14 : 6;
     const precisionRepBonus =
       playerAccuracyPct >= 92
@@ -467,7 +681,7 @@ export const chefDuelScoringService = {
       baseOutcomeRep + precisionRepBonus + speedRepBonus - errorRepPenalty,
     );
 
-    // Construir métricas comparativas coherentes para el chef rival
+    // Construir métricas comparativas coherentes para el chef rival con los 3 rubros (40% / 40% / 20%)
     const rivalOrdersCompleted = Math.max(
       2,
       Math.round(rivalTotalScore / 175),
@@ -483,11 +697,34 @@ export const chefDuelScoringService = {
       Math.round((rivalElapsedSec / Math.max(1, rivalOrdersCompleted)) * 10) / 10;
     const rivalErrorCount = outcome === 'win' ? 2 : 1;
     const rivalPenaltyPoints = rivalErrorCount * DUEL_SCORING_WEIGHTS.WRONG_INGREDIENT_PENALTY;
-    const rivalAccuracyPct = clamp(
-      outcome === 'win' ? Math.min(86, Math.max(68, playerAccuracyPct - 6)) : Math.max(82, playerAccuracyPct + 4),
-      55,
+
+    const rivalIngredientsAccuracyPct = clamp(
+      outcome === 'win'
+        ? Math.min(88, Math.max(66, playerIngredientsAccuracyPct - 5))
+        : Math.max(84, playerIngredientsAccuracyPct + 4),
+      58,
       96,
     );
+    const rivalBakingAccuracyPct = clamp(
+      outcome === 'win'
+        ? Math.min(85, Math.max(64, playerBakingAccuracyPct - 7))
+        : Math.max(82, playerBakingAccuracyPct + 5),
+      54,
+      95,
+    );
+    const rivalFinishingAccuracyPct = clamp(
+      outcome === 'win'
+        ? Math.min(87, Math.max(68, playerFinishingAccuracyPct - 5))
+        : Math.max(83, playerFinishingAccuracyPct + 3),
+      56,
+      96,
+    );
+    const rivalAccuracyPct = combineWeightedPrecisionPct(
+      rivalIngredientsAccuracyPct,
+      rivalBakingAccuracyPct,
+      rivalFinishingAccuracyPct,
+    );
+
     const rivalSpeedScore = Math.round((rivalTotalScore + rivalPenaltyPoints) * 0.42);
     const rivalStreakBonus = Math.round((rivalTotalScore + rivalPenaltyPoints) * 0.1);
     const rivalAccuracyScore = Math.max(
@@ -507,6 +744,9 @@ export const chefDuelScoringService = {
       speedScore: finalPlayerSpeedScore,
       timeSavedBonus,
       accuracyPct: playerAccuracyPct,
+      ingredientsAccuracyPct: playerIngredientsAccuracyPct,
+      bakingAccuracyPct: playerBakingAccuracyPct,
+      finishingAccuracyPct: playerFinishingAccuracyPct,
       accuracyScore: finalPlayerAccuracyScore,
       correctActionsCount,
       errorCount,
@@ -527,6 +767,9 @@ export const chefDuelScoringService = {
       speedScore: rivalSpeedScore,
       timeSavedBonus: 0,
       accuracyPct: rivalAccuracyPct,
+      ingredientsAccuracyPct: rivalIngredientsAccuracyPct,
+      bakingAccuracyPct: rivalBakingAccuracyPct,
+      finishingAccuracyPct: rivalFinishingAccuracyPct,
       accuracyScore: rivalAccuracyScore,
       correctActionsCount: rivalOrdersCompleted * 3,
       errorCount: rivalErrorCount,
@@ -607,8 +850,14 @@ export const chefDuelScoringService = {
       playerAccuracyScore: Math.floor(clamp(summary.player.accuracyScore, 0, 500000)),
       playerPenaltyPoints: Math.floor(clamp(summary.player.penaltyPoints, 0, 500000)),
       playerAccuracyPct: Math.floor(clamp(summary.player.accuracyPct, 0, 100)),
+      playerIngredientsAccuracyPct: Math.floor(clamp(summary.player.ingredientsAccuracyPct, 0, 100)),
+      playerBakingAccuracyPct: Math.floor(clamp(summary.player.bakingAccuracyPct, 0, 100)),
+      playerFinishingAccuracyPct: Math.floor(clamp(summary.player.finishingAccuracyPct, 0, 100)),
       playerElapsedSec: Math.round(clamp(summary.player.totalElapsedSec, 0, 3600) * 10) / 10,
       rivalAccuracyPct: Math.floor(clamp(summary.rival.accuracyPct, 0, 100)),
+      rivalIngredientsAccuracyPct: Math.floor(clamp(summary.rival.ingredientsAccuracyPct, 0, 100)),
+      rivalBakingAccuracyPct: Math.floor(clamp(summary.rival.bakingAccuracyPct, 0, 100)),
+      rivalFinishingAccuracyPct: Math.floor(clamp(summary.rival.finishingAccuracyPct, 0, 100)),
       rivalElapsedSec: Math.round(clamp(summary.rival.totalElapsedSec, 0, 3600) * 10) / 10,
       reputationEarned: Math.floor(clamp(summary.player.reputationEarned, -100, 500)),
       totalReputationAfter: Math.floor(clamp(summary.totalReputationAfter, 0, 1000000)),
@@ -677,6 +926,8 @@ export const chefDuelScoringService = {
             : pScore >= rScore
               ? 'win'
               : 'loss';
+        const pAcc = Number(d.playerAccuracyPct ?? 80);
+        const rAcc = Number(d.rivalAccuracyPct ?? 78);
         items.push({
           duelId: String(d.duelId || docSnap.id),
           cityCode: String(d.cityCode || 'mx'),
@@ -691,7 +942,10 @@ export const chefDuelScoringService = {
             avgOrderTimeSec: Number(d.playerElapsedSec ?? 35) / 4,
             speedScore: Number(d.playerSpeedScore ?? 0),
             timeSavedBonus: 0,
-            accuracyPct: Number(d.playerAccuracyPct ?? 80),
+            accuracyPct: pAcc,
+            ingredientsAccuracyPct: Number(d.playerIngredientsAccuracyPct ?? pAcc),
+            bakingAccuracyPct: Number(d.playerBakingAccuracyPct ?? pAcc),
+            finishingAccuracyPct: Number(d.playerFinishingAccuracyPct ?? pAcc),
             accuracyScore: Number(d.playerAccuracyScore ?? 0),
             correctActionsCount: 8,
             errorCount: Number(d.playerPenaltyPoints ?? 0) > 0 ? 1 : 0,
@@ -700,7 +954,7 @@ export const chefDuelScoringService = {
             goldenBakesCount: 2,
             ordersCompleted: 4,
             totalScore: pScore,
-            grade: computeLetterGrade(Number(d.playerAccuracyPct ?? 80), outcome === 'win'),
+            grade: computeLetterGrade(pAcc, outcome === 'win'),
             reputationEarned: Number(d.reputationEarned ?? 15),
           },
           rival: {
@@ -710,7 +964,10 @@ export const chefDuelScoringService = {
             avgOrderTimeSec: Number(d.rivalElapsedSec ?? 40) / 4,
             speedScore: Math.round(rScore * 0.4),
             timeSavedBonus: 0,
-            accuracyPct: Number(d.rivalAccuracyPct ?? 78),
+            accuracyPct: rAcc,
+            ingredientsAccuracyPct: Number(d.rivalIngredientsAccuracyPct ?? rAcc),
+            bakingAccuracyPct: Number(d.rivalBakingAccuracyPct ?? rAcc),
+            finishingAccuracyPct: Number(d.rivalFinishingAccuracyPct ?? rAcc),
             accuracyScore: Math.round(rScore * 0.6),
             correctActionsCount: 7,
             errorCount: 1,
@@ -719,7 +976,7 @@ export const chefDuelScoringService = {
             goldenBakesCount: 2,
             ordersCompleted: 4,
             totalScore: rScore,
-            grade: computeLetterGrade(Number(d.rivalAccuracyPct ?? 78), outcome === 'loss'),
+            grade: computeLetterGrade(rAcc, outcome === 'loss'),
             reputationEarned: 10,
           },
           totalReputationAfter: Number(d.totalReputationAfter ?? 120),

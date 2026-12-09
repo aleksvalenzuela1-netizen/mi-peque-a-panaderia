@@ -160,6 +160,18 @@
           "minLength": 6,
           "maxLength": 29
         },
+        "bakeryNameLower": {
+          "type": "string",
+          "description": "Normalized lowercase accent-stripped bakery name saved in profile for case-insensitive Firestore search.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "fullTagLower": {
+          "type": "string",
+          "description": "Normalized lowercase full tag (bakeryNameLower#tagCode) saved in profile for case-insensitive Firestore search.",
+          "minLength": 6,
+          "maxLength": 29
+        },
         "cityCode": {
           "type": "string",
           "description": "Active city code of the bakery.",
@@ -194,6 +206,8 @@
         "fullTag",
         "normalizedName",
         "normalizedFullTag",
+        "bakeryNameLower",
+        "fullTagLower",
         "cityCode",
         "level",
         "visibility",
@@ -325,7 +339,19 @@
         },
         "playerAccuracyPct": {
           "type": "integer",
-          "description": "Preparation accuracy percentage (0-100) for the player."
+          "description": "Combined weighted preparation accuracy percentage (0-100) for the player."
+        },
+        "playerIngredientsAccuracyPct": {
+          "type": "integer",
+          "description": "Rubric 1 (40% weight): Ingredients and quantities accuracy percentage (0-100) for the player."
+        },
+        "playerBakingAccuracyPct": {
+          "type": "integer",
+          "description": "Rubric 2 (40% weight): Optimal baking point percentage (0-100) for the player."
+        },
+        "playerFinishingAccuracyPct": {
+          "type": "integer",
+          "description": "Rubric 3 (20% weight): Finishing and final toppings accuracy percentage (0-100) for the player."
         },
         "playerElapsedSec": {
           "type": "number",
@@ -333,7 +359,19 @@
         },
         "rivalAccuracyPct": {
           "type": "integer",
-          "description": "Preparation accuracy percentage (0-100) for the rival."
+          "description": "Combined weighted preparation accuracy percentage (0-100) for the rival."
+        },
+        "rivalIngredientsAccuracyPct": {
+          "type": "integer",
+          "description": "Rubric 1 (40% weight): Ingredients and quantities accuracy percentage (0-100) for the rival."
+        },
+        "rivalBakingAccuracyPct": {
+          "type": "integer",
+          "description": "Rubric 2 (40% weight): Optimal baking point percentage (0-100) for the rival."
+        },
+        "rivalFinishingAccuracyPct": {
+          "type": "integer",
+          "description": "Rubric 3 (20% weight): Finishing and final toppings accuracy percentage (0-100) for the rival."
         },
         "rivalElapsedSec": {
           "type": "number",
@@ -372,8 +410,14 @@
         "playerAccuracyScore",
         "playerPenaltyPoints",
         "playerAccuracyPct",
+        "playerIngredientsAccuracyPct",
+        "playerBakingAccuracyPct",
+        "playerFinishingAccuracyPct",
         "playerElapsedSec",
         "rivalAccuracyPct",
+        "rivalIngredientsAccuracyPct",
+        "rivalBakingAccuracyPct",
+        "rivalFinishingAccuracyPct",
         "rivalElapsedSec",
         "reputationEarned",
         "totalReputationAfter",

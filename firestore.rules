@@ -116,6 +116,8 @@ service cloud.firestore {
           'fullTag',
           'normalizedName',
           'normalizedFullTag',
+          'bakeryNameLower',
+          'fullTagLower',
           'cityCode',
           'level',
           'visibility',
@@ -129,6 +131,8 @@ service cloud.firestore {
           'fullTag',
           'normalizedName',
           'normalizedFullTag',
+          'bakeryNameLower',
+          'fullTagLower',
           'cityCode',
           'level',
           'visibility',
@@ -151,6 +155,10 @@ service cloud.firestore {
         && data.normalizedName.size() >= 1 && data.normalizedName.size() <= 24
         && data.normalizedFullTag is string
         && data.normalizedFullTag.size() >= 6 && data.normalizedFullTag.size() <= 29
+        && data.bakeryNameLower is string
+        && data.bakeryNameLower.size() >= 1 && data.bakeryNameLower.size() <= 24
+        && data.fullTagLower is string
+        && data.fullTagLower.size() >= 6 && data.fullTagLower.size() <= 29
         && data.cityCode is string
         && data.cityCode.size() >= 2 && data.cityCode.size() <= 16
         && data.cityCode.matches('^[a-zA-Z0-9_\\-]+$')
@@ -222,8 +230,14 @@ service cloud.firestore {
           'playerAccuracyScore',
           'playerPenaltyPoints',
           'playerAccuracyPct',
+          'playerIngredientsAccuracyPct',
+          'playerBakingAccuracyPct',
+          'playerFinishingAccuracyPct',
           'playerElapsedSec',
           'rivalAccuracyPct',
+          'rivalIngredientsAccuracyPct',
+          'rivalBakingAccuracyPct',
+          'rivalFinishingAccuracyPct',
           'rivalElapsedSec',
           'reputationEarned',
           'totalReputationAfter',
@@ -242,8 +256,14 @@ service cloud.firestore {
           'playerAccuracyScore',
           'playerPenaltyPoints',
           'playerAccuracyPct',
+          'playerIngredientsAccuracyPct',
+          'playerBakingAccuracyPct',
+          'playerFinishingAccuracyPct',
           'playerElapsedSec',
           'rivalAccuracyPct',
+          'rivalIngredientsAccuracyPct',
+          'rivalBakingAccuracyPct',
+          'rivalFinishingAccuracyPct',
           'rivalElapsedSec',
           'reputationEarned',
           'totalReputationAfter',
@@ -276,10 +296,22 @@ service cloud.firestore {
         && data.playerPenaltyPoints >= 0 && data.playerPenaltyPoints <= 500000
         && data.playerAccuracyPct is int
         && data.playerAccuracyPct >= 0 && data.playerAccuracyPct <= 100
+        && data.playerIngredientsAccuracyPct is int
+        && data.playerIngredientsAccuracyPct >= 0 && data.playerIngredientsAccuracyPct <= 100
+        && data.playerBakingAccuracyPct is int
+        && data.playerBakingAccuracyPct >= 0 && data.playerBakingAccuracyPct <= 100
+        && data.playerFinishingAccuracyPct is int
+        && data.playerFinishingAccuracyPct >= 0 && data.playerFinishingAccuracyPct <= 100
         && data.playerElapsedSec is number
         && data.playerElapsedSec >= 0 && data.playerElapsedSec <= 3600
         && data.rivalAccuracyPct is int
         && data.rivalAccuracyPct >= 0 && data.rivalAccuracyPct <= 100
+        && data.rivalIngredientsAccuracyPct is int
+        && data.rivalIngredientsAccuracyPct >= 0 && data.rivalIngredientsAccuracyPct <= 100
+        && data.rivalBakingAccuracyPct is int
+        && data.rivalBakingAccuracyPct >= 0 && data.rivalBakingAccuracyPct <= 100
+        && data.rivalFinishingAccuracyPct is int
+        && data.rivalFinishingAccuracyPct >= 0 && data.rivalFinishingAccuracyPct <= 100
         && data.rivalElapsedSec is number
         && data.rivalElapsedSec >= 0 && data.rivalElapsedSec <= 3600
         && data.reputationEarned is int
@@ -414,6 +446,8 @@ service cloud.firestore {
             'fullTag',
             'normalizedName',
             'normalizedFullTag',
+            'bakeryNameLower',
+            'fullTagLower',
             'cityCode',
             'level',
             'visibility',

@@ -26,6 +26,8 @@ export interface BakeryIdentityProfile {
   bakeryName: string;
   tagCode: string;
   fullTag: string;
+  bakeryNameLower: string;
+  fullTagLower: string;
   normalizedName: string;
   normalizedFullTag: string;
   cityCode: string;
@@ -70,15 +72,45 @@ export const MAX_BAKERY_NAME_LENGTH = 24;
 const NETWORK_TIMEOUT_MS = 8500;
 
 /**
- * Semilla de panaderías de la comunidad disponibles como respaldo local
- * cuando el jugador prueba la búsqueda en modo invitado sin sesión activa.
+ * Semilla de panaderías de la comunidad disponibles en el directorio
+ * para pruebas inmediatas y respaldo local.
  */
 const COMMUNITY_SEED_PROFILES: ReadonlyArray<BakeryIdentityProfile> = [
+  {
+    uid: 'community_sol_1234',
+    bakeryName: 'PanaderíaSol',
+    tagCode: '1234',
+    fullTag: 'PanaderíaSol#1234',
+    bakeryNameLower: 'panaderíasol',
+    fullTagLower: 'panaderíasol#1234',
+    normalizedName: 'panaderiasol',
+    normalizedFullTag: 'panaderiasol#1234',
+    cityCode: 'mx',
+    level: 6,
+    visibility: 'public',
+    updatedAt: 1733680000000,
+  },
+  {
+    uid: 'community_espiga_4821',
+    bakeryName: 'Panadería La Espiga',
+    tagCode: '4821',
+    fullTag: 'Panadería La Espiga#4821',
+    bakeryNameLower: 'panadería la espiga',
+    fullTagLower: 'panadería la espiga#4821',
+    normalizedName: 'panaderia la espiga',
+    normalizedFullTag: 'panaderia la espiga#4821',
+    cityCode: 'es',
+    level: 10,
+    visibility: 'public',
+    updatedAt: 1733680000000,
+  },
   {
     uid: 'community_sol_1042',
     bakeryName: 'Horno del Sol',
     tagCode: '1042',
     fullTag: 'Horno del Sol#1042',
+    bakeryNameLower: 'horno del sol',
+    fullTagLower: 'horno del sol#1042',
     normalizedName: 'horno del sol',
     normalizedFullTag: 'horno del sol#1042',
     cityCode: 'mx',
@@ -91,6 +123,8 @@ const COMMUNITY_SEED_PROFILES: ReadonlyArray<BakeryIdentityProfile> = [
     bakeryName: 'La Miga Dorada',
     tagCode: '2480',
     fullTag: 'La Miga Dorada#2480',
+    bakeryNameLower: 'la miga dorada',
+    fullTagLower: 'la miga dorada#2480',
     normalizedName: 'la miga dorada',
     normalizedFullTag: 'la miga dorada#2480',
     cityCode: 'fr',
@@ -103,6 +137,8 @@ const COMMUNITY_SEED_PROFILES: ReadonlyArray<BakeryIdentityProfile> = [
     bakeryName: 'Café & Canela',
     tagCode: '7715',
     fullTag: 'Café & Canela#7715',
+    bakeryNameLower: 'café & canela',
+    fullTagLower: 'café & canela#7715',
     normalizedName: 'cafe & canela',
     normalizedFullTag: 'cafe & canela#7715',
     cityCode: 'co',
@@ -115,6 +151,8 @@ const COMMUNITY_SEED_PROFILES: ReadonlyArray<BakeryIdentityProfile> = [
     bakeryName: 'Dulce Trigo',
     tagCode: '3391',
     fullTag: 'Dulce Trigo#3391',
+    bakeryNameLower: 'dulce trigo',
+    fullTagLower: 'dulce trigo#3391',
     normalizedName: 'dulce trigo',
     normalizedFullTag: 'dulce trigo#3391',
     cityCode: 'es',
@@ -127,6 +165,8 @@ const COMMUNITY_SEED_PROFILES: ReadonlyArray<BakeryIdentityProfile> = [
     bakeryName: 'Panadería Sakura',
     tagCode: '8804',
     fullTag: 'Panadería Sakura#8804',
+    bakeryNameLower: 'panadería sakura',
+    fullTagLower: 'panadería sakura#8804',
     normalizedName: 'panaderia sakura',
     normalizedFullTag: 'panaderia sakura#8804',
     cityCode: 'jp',
@@ -143,6 +183,18 @@ export function normalizeSearchText(raw: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
+}
+
+export function normalizeLowerText(raw: string): string {
+  return (raw || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+/** Elimina espacios y acentos para comparar etiquetas con o sin espacios (ej. `PanaderíaLaEspiga` == `Panadería La Espiga`) */
+function toCompactKey(raw: string): string {
+  return normalizeSearchText(raw).replace(/\s+/g, '');
 }
 
 export function cleanBakeryName(raw: string): string {
@@ -225,6 +277,18 @@ function getActiveVerifiedFirebaseUid(): string | null {
   }
 }
 
+function getActiveSignedInFirebaseUid(): string | null {
+  try {
+    const currentUser = auth.currentUser;
+    if (!currentUser || !currentUser.uid || !SAFE_ID_PATTERN.test(currentUser.uid)) {
+      return null;
+    }
+    return currentUser.uid;
+  } catch {
+    return null;
+  }
+}
+
 function readLocalDirectoryCache(): BakeryIdentityProfile[] {
   try {
     const raw = localStorage.getItem(LOCAL_DIRECTORY_CACHE_KEY);
@@ -237,7 +301,10 @@ function readLocalDirectoryCache(): BakeryIdentityProfile[] {
     }
     for (const item of parsed) {
       if (item && typeof item.uid === 'string' && typeof item.fullTag === 'string') {
-        byUid.set(item.uid, item);
+        const normalized = docToIdentityProfile(item.uid, item as unknown as Record<string, unknown>);
+        if (normalized) {
+          byUid.set(normalized.uid, normalized);
+        }
       }
     }
     return Array.from(byUid.values());
@@ -274,15 +341,9 @@ export function loadLocalIdentityProfile(accountId: string | null): BakeryIdenti
   try {
     const raw = localStorage.getItem(`${LOCAL_IDENTITY_STORAGE_PREFIX}${accountId}`);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as BakeryIdentityProfile;
-    if (
-      !parsed ||
-      typeof parsed.bakeryName !== 'string' ||
-      !isValidTagCode(parsed.tagCode)
-    ) {
-      return null;
-    }
-    return parsed;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed) return null;
+    return docToIdentityProfile(String(parsed.uid || accountId), parsed);
   } catch {
     return null;
   }
@@ -321,15 +382,23 @@ function docToIdentityProfile(id: string, data: Record<string, unknown>): Bakery
   if (!bakeryName || !isValidTagCode(tagCode)) return null;
   const fullTag =
     typeof data.fullTag === 'string' && data.fullTag.includes('#')
-      ? data.fullTag
+      ? data.fullTag.trim()
       : `${bakeryName}#${tagCode}`;
+  const bakeryNameLower =
+    typeof data.bakeryNameLower === 'string' && data.bakeryNameLower
+      ? normalizeLowerText(data.bakeryNameLower)
+      : normalizeLowerText(bakeryName);
+  const fullTagLower =
+    typeof data.fullTagLower === 'string' && data.fullTagLower
+      ? normalizeLowerText(data.fullTagLower)
+      : `${bakeryNameLower}#${tagCode}`;
   const normalizedName =
     typeof data.normalizedName === 'string' && data.normalizedName
-      ? data.normalizedName
+      ? normalizeSearchText(data.normalizedName)
       : normalizeSearchText(bakeryName);
   const normalizedFullTag =
     typeof data.normalizedFullTag === 'string' && data.normalizedFullTag
-      ? data.normalizedFullTag
+      ? normalizeSearchText(data.normalizedFullTag)
       : `${normalizedName}#${tagCode}`;
   const cityCode =
     typeof data.cityCode === 'string' && data.cityCode ? data.cityCode.toLowerCase() : 'mx';
@@ -342,6 +411,8 @@ function docToIdentityProfile(id: string, data: Record<string, unknown>): Bakery
     bakeryName,
     tagCode,
     fullTag,
+    bakeryNameLower,
+    fullTagLower,
     normalizedName,
     normalizedFullTag,
     cityCode,
@@ -349,6 +420,79 @@ function docToIdentityProfile(id: string, data: Record<string, unknown>): Bakery
     visibility: 'public',
     updatedAt: parseTimestampMs(data.updatedAt),
   };
+}
+
+/**
+ * Evalúa si un perfil coincide con la consulta de búsqueda (insensible a mayúsculas/minúsculas,
+ * acentos y espacios extras, soportando etiqueta completa, solo código con/sin `#`, o nombre parcial/exacto).
+ */
+function matchesSearchQuery(
+  profile: BakeryIdentityProfile,
+  parsedQuery: {
+    mode: 'recent' | 'tag_only' | 'full_tag' | 'name';
+    targetTag: string;
+    targetNameLower: string;
+    targetNormalizedName: string;
+    targetCompactName: string;
+    targetFullTagLower: string;
+    targetNormalizedFullTag: string;
+    targetCompactFullTag: string;
+    rawDigits: string;
+  },
+): boolean {
+  if (parsedQuery.mode === 'recent') return true;
+
+  const profileNameLower = profile.bakeryNameLower || normalizeLowerText(profile.bakeryName);
+  const profileFullTagLower = profile.fullTagLower || `${profileNameLower}#${profile.tagCode}`;
+  const profileNormName = profile.normalizedName || normalizeSearchText(profile.bakeryName);
+  const profileNormFull = profile.normalizedFullTag || `${profileNormName}#${profile.tagCode}`;
+  const profileCompactName = toCompactKey(profile.bakeryName);
+  const profileCompactFull = `${profileCompactName}#${profile.tagCode}`;
+
+  if (parsedQuery.mode === 'tag_only') {
+    return profile.tagCode === parsedQuery.targetTag;
+  }
+
+  if (parsedQuery.mode === 'full_tag') {
+    if (
+      profileFullTagLower === parsedQuery.targetFullTagLower ||
+      profileNormFull === parsedQuery.targetNormalizedFullTag ||
+      profileCompactFull === parsedQuery.targetCompactFullTag
+    ) {
+      return true;
+    }
+    // También permitir coincidencia cuando el código coincide y el nombre es parcial o sin espacios (ej. PanaderíaLaEspiga#4821)
+    if (profile.tagCode === parsedQuery.targetTag) {
+      return (
+        profileNormName.includes(parsedQuery.targetNormalizedName) ||
+        parsedQuery.targetNormalizedName.includes(profileNormName) ||
+        profileCompactName.includes(parsedQuery.targetCompactName) ||
+        parsedQuery.targetCompactName.includes(profileCompactName)
+      );
+    }
+    return false;
+  }
+
+  // Modo 'name' (coincidencia parcial o exacta del nombre, con o sin espacios/acentos, o dígitos parciales)
+  if (
+    profileNameLower.includes(parsedQuery.targetNameLower) ||
+    profileNormName.includes(parsedQuery.targetNormalizedName) ||
+    profileFullTagLower.includes(parsedQuery.targetNameLower) ||
+    profileNormFull.includes(parsedQuery.targetNormalizedName)
+  ) {
+    return true;
+  }
+  if (
+    parsedQuery.targetCompactName.length >= 2 &&
+    (profileCompactName.includes(parsedQuery.targetCompactName) ||
+      profileCompactFull.includes(parsedQuery.targetCompactName))
+  ) {
+    return true;
+  }
+  if (parsedQuery.rawDigits.length >= 2 && profile.tagCode.includes(parsedQuery.rawDigits)) {
+    return true;
+  }
+  return false;
 }
 
 export const bakeryDirectoryService = {
@@ -369,9 +513,10 @@ export const bakeryDirectoryService = {
 
     const normalizedName = normalizeSearchText(cleanedName);
     const normalizedFullTag = `${normalizedName}#${cleanedTag}`;
+    const compactTarget = `${toCompactKey(cleanedName)}#${cleanedTag}`;
 
-    const fbUid = getActiveVerifiedFirebaseUid();
-    if (fbUid && isNavigatorOnline()) {
+    const signedInUid = getActiveSignedInFirebaseUid();
+    if (signedInUid && isNavigatorOnline()) {
       const path = 'bakeryProfiles';
       try {
         const q = query(
@@ -383,7 +528,7 @@ export const bakeryDirectoryService = {
         const snap = await withTimeout(getDocs(q), 'check_tag_availability');
         for (const docSnap of snap.docs) {
           const data = docSnap.data();
-          if (docSnap.id !== fbUid && data.uid !== fbUid) {
+          if (docSnap.id !== signedInUid && data.uid !== signedInUid) {
             return { available: false, source: 'firestore' };
           }
         }
@@ -401,15 +546,19 @@ export const bakeryDirectoryService = {
 
     const localProfiles = readLocalDirectoryCache();
     const conflict = localProfiles.some(
-      (p) => p.normalizedFullTag === normalizedFullTag && p.uid !== currentUid && p.uid !== fbUid,
+      (p) =>
+        (p.normalizedFullTag === normalizedFullTag ||
+          `${toCompactKey(p.bakeryName)}#${p.tagCode}` === compactTarget) &&
+        p.uid !== currentUid &&
+        p.uid !== signedInUid,
     );
     return { available: !conflict, source: 'local' };
   },
 
   /**
    * Registra o actualiza el perfil completo de la panadería (`bakeryName`, `tagCode`,
-   * `fullTag: "${bakeryName}#${tagCode}"`, `uid`, `updatedAt`) en Firestore y caché local,
-   * verificando disponibilidad previamente.
+   * `fullTag`, `bakeryNameLower`, `fullTagLower`, `normalizedName`, `normalizedFullTag`, `uid`, `updatedAt`)
+   * en Firestore y caché local.
    */
   async registerOrUpdateBakeryProfile(params: {
     accountId: string;
@@ -443,6 +592,8 @@ export const bakeryDirectoryService = {
     }
 
     const fullTag = `${cleanedName}#${cleanedTag}`;
+    const bakeryNameLower = normalizeLowerText(cleanedName);
+    const fullTagLower = `${bakeryNameLower}#${cleanedTag}`;
     const normalizedName = normalizeSearchText(cleanedName);
     const normalizedFullTag = `${normalizedName}#${cleanedTag}`;
     const safeCity =
@@ -458,6 +609,8 @@ export const bakeryDirectoryService = {
       bakeryName: cleanedName,
       tagCode: cleanedTag,
       fullTag,
+      bakeryNameLower,
+      fullTagLower,
       normalizedName,
       normalizedFullTag,
       cityCode: safeCity,
@@ -481,6 +634,8 @@ export const bakeryDirectoryService = {
           bakeryName: cleanedName,
           tagCode: cleanedTag,
           fullTag,
+          bakeryNameLower,
+          fullTagLower,
           normalizedName,
           normalizedFullTag,
           cityCode: safeCity,
@@ -523,74 +678,77 @@ export const bakeryDirectoryService = {
   },
 
   /**
-   * Busca panaderías de otros jugadores por:
-   * - Nombre de panadería (ej. `Horno del Sol` o `Miga`)
-   * - Código de 4 dígitos (ej. `#1234` o `1234`)
-   * - Formato completo `NombrePanadería#1234`
+   * Busca panaderías de otros jugadores sin importar mayúsculas/minúsculas, acentos o espacios extras,
+   * soportando:
+   * - Etiqueta completa (ej. `PanaderíaLaEspiga#4821` o `Panadería La Espiga #4821`)
+   * - Solo el código con numeral o sin numeral (ej. `#4821` o `4821`)
+   * - Coincidencia parcial o exacta del nombre de la panadería (ej. `La Espiga`)
    */
   async searchBakeries(
     rawQuery: string,
     excludeUid?: string | null,
   ): Promise<SearchBakeriesResult> {
-    const trimmed = (rawQuery || '').trim();
-    const fbUid = getActiveVerifiedFirebaseUid();
+    const trimmed = (rawQuery || '').trim().replace(/\s+/g, ' ');
+    const signedInUid = getActiveSignedInFirebaseUid();
     const selfUids = new Set<string>();
     if (excludeUid) selfUids.add(excludeUid);
-    if (fbUid) selfUids.add(fbUid);
+    if (signedInUid) selfUids.add(signedInUid);
 
-    // Parsear el formato de búsqueda:
-    // 1) "#1234" o "1234" -> búsqueda por tagCode
-    // 2) "Nombre#1234" -> búsqueda por fullTag (o nombre + tagCode)
-    // 3) "Nombre" -> búsqueda por nombre
     let mode: 'recent' | 'tag_only' | 'full_tag' | 'name' = 'recent';
     let targetTag = '';
+    let targetNameLower = '';
     let targetNormalizedName = '';
+    let targetCompactName = '';
+    let targetFullTagLower = '';
     let targetNormalizedFullTag = '';
+    let targetCompactFullTag = '';
+    const rawDigits = trimmed.replace(/\D+/g, '');
+
+    // 1) Detectar si es solo código de 4 dígitos con o sin '#' (ej. "#4821", "4821", "# 4821")
+    const tagOnlyMatch = trimmed.match(/^#?\s*(\d{4})$/);
+    // 2) Detectar si contiene nombre + código de 4 dígitos con '#' (ej. "PanaderíaLaEspiga#4821" o "La Espiga # 4821")
+    const fullTagMatch = trimmed.match(/^(.+?)\s*#\s*(\d{4})$/);
 
     if (!trimmed) {
       mode = 'recent';
-    } else if (/^#?\d{4}$/.test(trimmed)) {
+    } else if (tagOnlyMatch) {
       mode = 'tag_only';
-      targetTag = trimmed.replace('#', '');
-    } else if (trimmed.includes('#')) {
-      const hashIdx = trimmed.lastIndexOf('#');
-      const namePart = trimmed.slice(0, hashIdx).trim();
-      const tagPart = trimmed.slice(hashIdx + 1).trim();
-      if (!namePart && /^\d{4}$/.test(tagPart)) {
-        mode = 'tag_only';
-        targetTag = tagPart;
-      } else if (namePart && /^\d{4}$/.test(tagPart)) {
-        mode = 'full_tag';
-        targetTag = tagPart;
-        targetNormalizedName = normalizeSearchText(namePart);
-        targetNormalizedFullTag = `${targetNormalizedName}#${targetTag}`;
-      } else {
-        mode = 'name';
-        targetNormalizedName = normalizeSearchText(namePart || trimmed.replace('#', ' '));
-      }
+      targetTag = tagOnlyMatch[1];
+    } else if (fullTagMatch) {
+      const namePart = fullTagMatch[1].trim();
+      const tagPart = fullTagMatch[2].trim();
+      mode = 'full_tag';
+      targetTag = tagPart;
+      targetNameLower = normalizeLowerText(namePart);
+      targetNormalizedName = normalizeSearchText(namePart);
+      targetCompactName = toCompactKey(namePart);
+      targetFullTagLower = `${targetNameLower}#${targetTag}`;
+      targetNormalizedFullTag = `${targetNormalizedName}#${targetTag}`;
+      targetCompactFullTag = `${targetCompactName}#${targetTag}`;
     } else {
+      const cleanNameQuery = trimmed.replace(/#/g, ' ').trim();
       mode = 'name';
-      targetNormalizedName = normalizeSearchText(trimmed);
+      targetNameLower = normalizeLowerText(cleanNameQuery);
+      targetNormalizedName = normalizeSearchText(cleanNameQuery);
+      targetCompactName = toCompactKey(cleanNameQuery);
     }
+
+    const parsedQuery = {
+      mode,
+      targetTag,
+      targetNameLower,
+      targetNormalizedName,
+      targetCompactName,
+      targetFullTagLower,
+      targetNormalizedFullTag,
+      targetCompactFullTag,
+      rawDigits,
+    };
 
     const filterLocalMatches = (pool: BakeryIdentityProfile[]): BakeryIdentityProfile[] => {
       return pool
         .filter((p) => !selfUids.has(p.uid))
-        .filter((p) => {
-          if (mode === 'recent') return true;
-          if (mode === 'tag_only') return p.tagCode === targetTag;
-          if (mode === 'full_tag') {
-            return (
-              p.normalizedFullTag === targetNormalizedFullTag ||
-              (p.tagCode === targetTag && p.normalizedName.includes(targetNormalizedName))
-            );
-          }
-          return (
-            p.normalizedName.includes(targetNormalizedName) ||
-            p.normalizedFullTag.includes(targetNormalizedName) ||
-            p.tagCode.includes(trimmed)
-          );
-        })
+        .filter((p) => matchesSearchQuery(p, parsedQuery))
         .slice(0, 20);
     };
 
@@ -603,21 +761,23 @@ export const bakeryDirectoryService = {
       };
     }
 
-    if (fbUid) {
+    if (signedInUid) {
       const path = 'bakeryProfiles';
       try {
         const colRef = collection(db, 'bakeryProfiles');
         const foundById = new Map<string, BakeryIdentityProfile>();
 
-        const collectSnap = (snap: Awaited<ReturnType<typeof getDocs>>) => {
+        const collectMatchingDocs = (snap: Awaited<ReturnType<typeof getDocs>>) => {
           for (const docSnap of snap.docs) {
             const parsed = docToIdentityProfile(
               docSnap.id,
               docSnap.data() as Record<string, unknown>,
             );
-            if (parsed && !selfUids.has(parsed.uid)) {
-              foundById.set(parsed.uid, parsed);
+            if (parsed) {
               upsertLocalDirectoryCache(parsed);
+              if (!selfUids.has(parsed.uid) && matchesSearchQuery(parsed, parsedQuery)) {
+                foundById.set(parsed.uid, parsed);
+              }
             }
           }
         };
@@ -627,46 +787,57 @@ export const bakeryDirectoryService = {
             colRef,
             where('visibility', '==', 'public'),
             where('tagCode', '==', targetTag),
-            limit(20),
+            limit(25),
           );
-          collectSnap(await withTimeout(getDocs(qTag), 'search_tag'));
+          const qDirectoryBatch = query(
+            colRef,
+            where('visibility', '==', 'public'),
+            limit(25),
+          );
+          const [snapTag, snapBatch] = await Promise.all([
+            withTimeout(getDocs(qTag), 'search_tag'),
+            withTimeout(getDocs(qDirectoryBatch), 'search_tag_batch'),
+          ]);
+          collectMatchingDocs(snapTag);
+          collectMatchingDocs(snapBatch);
         } else if (mode === 'full_tag') {
-          const qFull = query(
+          const qNormFull = query(
             colRef,
             where('visibility', '==', 'public'),
             where('normalizedFullTag', '==', targetNormalizedFullTag),
+            limit(10),
+          );
+          const qLowerFull = query(
+            colRef,
+            where('visibility', '==', 'public'),
+            where('fullTagLower', '==', targetFullTagLower),
             limit(10),
           );
           const qTagFallback = query(
             colRef,
             where('visibility', '==', 'public'),
             where('tagCode', '==', targetTag),
-            limit(20),
+            limit(25),
           );
-          const [snapFull, snapTag] = await Promise.all([
-            withTimeout(getDocs(qFull), 'search_full_tag'),
+          const [snapNorm, snapLower, snapTag] = await Promise.all([
+            withTimeout(getDocs(qNormFull), 'search_norm_full_tag'),
+            withTimeout(getDocs(qLowerFull), 'search_lower_full_tag'),
             withTimeout(getDocs(qTagFallback), 'search_tag_fallback'),
           ]);
-          collectSnap(snapFull);
-          for (const docSnap of snapTag.docs) {
-            const parsed = docToIdentityProfile(
-              docSnap.id,
-              docSnap.data() as Record<string, unknown>,
-            );
-            if (
-              parsed &&
-              !selfUids.has(parsed.uid) &&
-              parsed.normalizedName.includes(targetNormalizedName)
-            ) {
-              foundById.set(parsed.uid, parsed);
-              upsertLocalDirectoryCache(parsed);
-            }
-          }
+          collectMatchingDocs(snapNorm);
+          collectMatchingDocs(snapLower);
+          collectMatchingDocs(snapTag);
         } else if (mode === 'name') {
-          const qExactName = query(
+          const qExactNorm = query(
             colRef,
             where('visibility', '==', 'public'),
             where('normalizedName', '==', targetNormalizedName),
+            limit(20),
+          );
+          const qExactLower = query(
+            colRef,
+            where('visibility', '==', 'public'),
+            where('bakeryNameLower', '==', targetNameLower),
             limit(20),
           );
           const qDirectoryBatch = query(
@@ -674,35 +845,23 @@ export const bakeryDirectoryService = {
             where('visibility', '==', 'public'),
             limit(25),
           );
-          const [snapExact, snapBatch] = await Promise.all([
-            withTimeout(getDocs(qExactName), 'search_exact_name'),
+          const [snapNorm, snapLower, snapBatch] = await Promise.all([
+            withTimeout(getDocs(qExactNorm), 'search_exact_norm_name'),
+            withTimeout(getDocs(qExactLower), 'search_exact_lower_name'),
             withTimeout(getDocs(qDirectoryBatch), 'search_directory_batch'),
           ]);
-          collectSnap(snapExact);
-          for (const docSnap of snapBatch.docs) {
-            const parsed = docToIdentityProfile(
-              docSnap.id,
-              docSnap.data() as Record<string, unknown>,
-            );
-            if (
-              parsed &&
-              !selfUids.has(parsed.uid) &&
-              (parsed.normalizedName.includes(targetNormalizedName) ||
-                parsed.normalizedFullTag.includes(targetNormalizedName))
-            ) {
-              foundById.set(parsed.uid, parsed);
-              upsertLocalDirectoryCache(parsed);
-            }
-          }
+          collectMatchingDocs(snapNorm);
+          collectMatchingDocs(snapLower);
+          collectMatchingDocs(snapBatch);
         } else {
-          const qRecent = query(colRef, where('visibility', '==', 'public'), limit(20));
-          collectSnap(await withTimeout(getDocs(qRecent), 'search_recent'));
+          const qRecent = query(colRef, where('visibility', '==', 'public'), limit(25));
+          collectMatchingDocs(await withTimeout(getDocs(qRecent), 'search_recent'));
         }
 
-        // Incluir también panaderías semilla de la comunidad si coinciden con la búsqueda
-        for (const seedMatch of filterLocalMatches([...COMMUNITY_SEED_PROFILES])) {
-          if (!foundById.has(seedMatch.uid)) {
-            foundById.set(seedMatch.uid, seedMatch);
+        // Incluir también coincidencias de la caché local y perfiles semilla de la comunidad
+        for (const cachedMatch of filterLocalMatches(readLocalDirectoryCache())) {
+          if (!foundById.has(cachedMatch.uid)) {
+            foundById.set(cachedMatch.uid, cachedMatch);
           }
         }
 

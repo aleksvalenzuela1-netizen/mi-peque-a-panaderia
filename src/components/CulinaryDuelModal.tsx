@@ -610,6 +610,11 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
           completedSteps: 0,
           totalSteps: 1,
           bakeGrade: 'burned',
+          heatPct: 100,
+          goldenMin,
+          goldenMax,
+          perfectMin,
+          perfectMax,
         });
         const nextScore = Math.max(
           0,
@@ -653,6 +658,10 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
     roundKind,
     roundLocked,
     roundIndex,
+    goldenMin,
+    goldenMax,
+    perfectMin,
+    perfectMax,
     challenge.fromLevel,
     scheduleNextRound,
     pushFeedback,
@@ -839,14 +848,19 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
       setChallengesWon((c) => c + 1);
     } else if (val < goldenMin) {
       nextStreak = 0;
-      basePoints = val >= 40 ? 30 : 10;
+      const distBelowRatio = Math.max(0, Math.min(1, (goldenMin - val) / Math.max(1, goldenMin)));
+      basePoints = Math.max(5, Math.round((1 - distBelowRatio * 0.85) * 42));
       msg = duelCopyRef.current.rawMsg.replace('{pts}', String(basePoints));
       tone = 'bad';
       bakeGrade = 'underbaked';
       soundEngine.playBakeStart();
     } else {
       nextStreak = 0;
-      basePoints = 15;
+      const distAboveRatio = Math.max(
+        0,
+        Math.min(1, (val - goldenMax) / Math.max(1, 100 - goldenMax)),
+      );
+      basePoints = Math.max(4, Math.round((1 - distAboveRatio * 0.88) * 36));
       msg = duelCopyRef.current.overbakedMsg.replace('{pts}', String(basePoints));
       tone = 'bad';
       bakeGrade = 'overbaked';
@@ -863,6 +877,11 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
       completedSteps: 1,
       totalSteps: 1,
       bakeGrade,
+      heatPct: val,
+      goldenMin,
+      goldenMax,
+      perfectMin,
+      perfectMax,
     });
 
     setStreak(nextStreak);
@@ -1185,28 +1204,28 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#241108]/78 p-1.5 pt-11 sm:p-2 sm:pt-12"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[#241108]/78 p-1.5 sm:p-2.5"
       onClick={handleModalClose}
     >
       <div
-        className="bakery-duel-modal-in flex max-h-[78dvh] w-full max-w-[92vw] flex-col overflow-hidden rounded-2xl border border-[#c87d2e]/55 bg-[#fffcf5] text-[#361c10] shadow-xl sm:max-w-[680px]"
+        className="bakery-duel-modal-in flex max-h-[86dvh] w-full max-w-[94vw] flex-col overflow-hidden rounded-2xl border border-[#c87d2e]/55 bg-[#fffcf5] text-[#361c10] shadow-xl sm:max-w-[530px]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Cabecera oscura compacta en una sola línea */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-2.5 py-1.5 text-[#fff9ef] sm:px-3">
+        <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-2.5 py-1.5 text-[#fff9ef] sm:px-3">
           <div className="flex min-w-0 items-center gap-1.5">
-            <Swords className="bakery-duel-flame-dance h-3.5 w-3.5 shrink-0 text-[#ffd54f] sm:h-4 sm:w-4" />
-            <h2 className="font-display truncate text-xs font-bold leading-tight text-[#fff9ef] sm:text-sm">
+            <Swords className="bakery-duel-flame-dance h-3.5 w-3.5 shrink-0 text-[#ffd54f]" />
+            <h2 className="font-display truncate text-xs font-bold leading-tight text-[#fff9ef] sm:text-[13px]">
               {duelText.challengeTitle}
             </h2>
-            <span className="hidden shrink-0 text-[11px] font-bold text-[#ffd54f] sm:inline">
+            <span className="hidden shrink-0 text-[10px] font-bold text-[#ffd54f] sm:inline">
               · {duelText.cityName}, {duelText.countryName}
             </span>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
             <div
-              className={`font-mono-tabular flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-extrabold ${
+              className={`font-mono-tabular flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-extrabold ${
                 duelStage === 'active' && timeLeft <= 8
                   ? 'bakery-duel-urgent border-[#ff7a64]/80 bg-[#b91c1c] text-white'
                   : duelStage === 'active' && timeLeft <= 15
@@ -1222,7 +1241,7 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
             <button
               type="button"
               onClick={handleModalClose}
-              className="flex cursor-pointer items-center gap-1 rounded-md border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-2 py-0.5 text-xs font-bold text-[#fff9ef] transition-colors hover:bg-[#fffaf0]/25"
+              className="flex cursor-pointer items-center gap-1 rounded-md border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-1.5 py-0.5 text-[11px] font-bold text-[#fff9ef] transition-colors hover:bg-[#fffaf0]/25"
               aria-label={text.common.close}
             >
               <X className="h-3.5 w-3.5" />
@@ -1233,7 +1252,7 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
 
         {/* Barra delgada de cuenta regresiva visible durante el duelo */}
         {duelStage === 'active' && (
-          <div className="h-1.5 w-full shrink-0 bg-[#3f1a0c]">
+          <div className="h-1 w-full shrink-0 bg-[#3f1a0c]">
             <div
               className={`h-full transition-[width] duration-150 ${
                 timeLeft <= 8
@@ -1247,15 +1266,15 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
           </div>
         )}
 
-        {/* Contenido sin scroll vertical */}
-        <div className="min-h-0 flex-1 overflow-hidden p-1.5 sm:p-2">
+        {/* Contenido con scroll vertical fluido si la pantalla es baja (nunca recorta contenido) */}
+        <div className="bakery-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5 sm:p-2">
           {/* Marcador VS en tiempo real (visible en activo y resultado) */}
           {duelStage !== 'briefing' && (
-            <div className="rounded-xl border border-[#e3be8a] bg-[#fff4de] px-2 py-1.5">
+            <div className="rounded-xl border border-[#e3be8a] bg-[#fff4de] px-2 py-1">
               {/* Fila compacta de meta concreta + comparación viva */}
-              <div className="mb-1 flex flex-wrap items-center justify-between gap-1 border-b border-[#ecd8bc] pb-1 text-[10px] font-extrabold sm:text-[11px]">
+              <div className="mb-0.5 flex flex-wrap items-center justify-between gap-1 border-b border-[#ecd8bc] pb-0.5 text-[10px] font-extrabold">
                 <div className="flex items-center gap-1 text-[#6b4228]">
-                  <Target className="h-3 w-3 shrink-0 text-[#b45309]" />
+                  <Target className="h-2.5 w-2.5 shrink-0 text-[#b45309]" />
                   <span>
                     {text.duel.targetGoalTag.replace('{target}', targetScore.toLocaleString(locale))}
                   </span>
@@ -1267,12 +1286,12 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                 {duelStage === 'active' && (
                   <div className="flex items-center gap-1">
                     {pointsToGoal > 0 && pointsToGoal <= 240 && (
-                      <span className="font-mono-tabular rounded bg-[#fef3c7] px-1.5 py-0.2 text-[#92400e]">
+                      <span className="font-mono-tabular rounded bg-[#fef3c7] px-1 py-0.2 text-[#92400e]">
                         {text.duel.toGoalTag.replace('{gap}', String(pointsToGoal))}
                       </span>
                     )}
                     <span
-                      className={`font-mono-tabular rounded px-1.5 py-0.2 ${
+                      className={`font-mono-tabular rounded px-1 py-0.2 ${
                         scoreDiff > 0
                           ? 'bg-[#d1fae5] text-[#047857]'
                           : scoreDiff < 0
@@ -1290,11 +1309,11 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
                 {/* Tu Panadería */}
                 <div className="min-w-0">
                   <div className="flex items-baseline justify-between gap-1">
-                    <span className="truncate text-[10px] font-bold text-[#047857] sm:text-[11px]">
+                    <span className="truncate text-[10px] font-bold text-[#047857]">
                       {text.duel.yourBakery}
                       {streakMultLabel ? (
                         <span className="ml-1 inline-block rounded bg-[#fef3c7] px-1 text-[#b45309]">
@@ -1304,14 +1323,14 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                     </span>
                     <span
                       key={playerScore}
-                      className={`font-mono-tabular shrink-0 text-xs font-extrabold text-[#047857] sm:text-sm ${
+                      className={`font-mono-tabular shrink-0 text-xs font-extrabold text-[#047857] ${
                         playerScore > 0 ? 'bakery-duel-score-pop' : ''
                       }`}
                     >
                       {playerScore.toLocaleString(locale)}
                     </span>
                   </div>
-                  <div className="mt-0.5 h-2 w-full overflow-hidden rounded-full bg-[#ecd8bc]">
+                  <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-[#ecd8bc]">
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-[#16be7e] to-[#047857] transition-[width] duration-150"
                       style={{ width: `${playerPct}%` }}
@@ -1321,14 +1340,14 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
 
                 {/* Separador VS central */}
                 <div className="flex shrink-0 items-center justify-center px-0.5 text-center">
-                  <span className="bakery-duel-vs-pulse rounded bg-gradient-to-b from-[#6e3319] to-[#4e210e] px-1.5 py-0.5 text-[10px] font-extrabold tracking-wide text-[#ffd54f]">
+                  <span className="bakery-duel-vs-pulse rounded bg-gradient-to-b from-[#6e3319] to-[#4e210e] px-1.5 py-0.5 text-[9.5px] font-extrabold tracking-wide text-[#ffd54f]">
                     VS
                   </span>
                 </div>
 
                 {/* Rival */}
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     <RivalChefPortrait
                       palette={challenge.avatarPalette}
                       countryCode={challenge.countryCode}
@@ -1345,14 +1364,14 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline justify-between gap-1">
-                        <span className="truncate text-[10px] font-bold text-[#dc2626] sm:text-[11px]">
+                        <span className="truncate text-[10px] font-bold text-[#dc2626]">
                           {duelText.rivalName}
                         </span>
-                        <span className="font-mono-tabular shrink-0 text-xs font-extrabold text-[#b91c1c] sm:text-sm">
+                        <span className="font-mono-tabular shrink-0 text-xs font-extrabold text-[#b91c1c]">
                           {rivalScore.toLocaleString(locale)}
                         </span>
                       </div>
-                      <div className="mt-0.5 h-2 w-full overflow-hidden rounded-full bg-[#ecd8bc]">
+                      <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-[#ecd8bc]">
                         <div
                           className="h-full rounded-full bg-gradient-to-r from-[#ff7a64] to-[#dc2626] transition-[width] duration-150"
                           style={{ width: `${rivalPct}%` }}
@@ -1367,8 +1386,8 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
 
           {duelStage === 'briefing' ? (
             /* PANTALLA DE INICIO CLARO DEL DUELO (OBJETIVO + TIEMPO + PREMIO) */
-            <div className="bakery-duel-round-in rounded-xl border border-[#e3be8a] bg-[#fffaf1] p-2 sm:p-3">
-              <div className="flex items-center gap-2.5">
+            <div className="bakery-duel-round-in rounded-xl border border-[#e3be8a] bg-[#fffaf1] p-2 sm:p-2.5">
+              <div className="flex items-center gap-2">
                 <div className="bakery-crowd-sway-a shrink-0">
                   <RivalChefPortrait
                     palette={challenge.avatarPalette}
@@ -1378,11 +1397,11 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                   />
                 </div>
                 <div className="min-w-0 flex-1 text-left">
-                  <div className="inline-flex items-center gap-1 rounded bg-[#fef3c7] px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#92400e]">
-                    <Target className="h-3 w-3" />
+                  <div className="inline-flex items-center gap-1 rounded bg-[#fef3c7] px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wide text-[#92400e]">
+                    <Target className="h-2.5 w-2.5" />
                     <span>{text.duel.briefingBadge}</span>
                   </div>
-                  <h3 className="font-display mt-0.5 text-sm font-bold leading-snug text-[#361c10] sm:text-base">
+                  <h3 className="font-display mt-0.5 text-xs font-bold leading-snug text-[#361c10] sm:text-sm">
                     {text.duel.briefingGoal
                       .replace('{target}', targetScore.toLocaleString(locale))
                       .replace('{rival}', duelText.rivalName)
@@ -1392,32 +1411,32 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
               </div>
 
               {/* Resumen compacto de objetivo, reloj y cómo sumar puntos */}
-              <div className="mt-2 grid grid-cols-2 gap-1.5 text-xs">
+              <div className="mt-1.5 grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
                 <div className="flex items-center gap-1.5 rounded-lg border border-[#e3be8a] bg-[#fffcf5] px-2 py-1">
                   <Flame className="bakery-duel-flame-dance h-3.5 w-3.5 shrink-0 text-[#ee5a4f]" />
-                  <span className="text-[11px] font-bold leading-tight text-[#5a2813]">
+                  <span className="text-[10.5px] font-bold leading-tight text-[#5a2813]">
                     {text.duel.briefingOvenHint}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 rounded-lg border border-[#e3be8a] bg-[#fffcf5] px-2 py-1">
                   <Sparkles className="bakery-duel-vs-pulse h-3.5 w-3.5 shrink-0 text-[#7c3aed]" />
-                  <span className="text-[11px] font-bold leading-tight text-[#5a2813]">
+                  <span className="text-[10.5px] font-bold leading-tight text-[#5a2813]">
                     {text.duel.briefingComboHint}
                   </span>
                 </div>
               </div>
 
               {/* Premio visible antes de comenzar */}
-              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#f59e0b]/45 bg-[#fff5cc] px-2.5 py-1 text-[11px] font-extrabold text-[#6e3500]">
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[#f59e0b]/45 bg-[#fff5cc] px-2 py-1 text-[10.5px] font-extrabold text-[#6e3500]">
                 <span>{text.duel.briefingRewardLabel}</span>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono-tabular flex items-center gap-1 text-[#047857]">
-                    <Coins className="h-3.5 w-3.5" />
+                    <Coins className="h-3 w-3" />
                     +${challenge.rewardMoney}
                   </span>
                   {challenge.rewardTickets > 0 && (
                     <span className="font-mono-tabular flex items-center gap-1 text-[#b45309]">
-                      <Ticket className="h-3.5 w-3.5" />
+                      <Ticket className="h-3 w-3" />
                       +{challenge.rewardTickets}
                     </span>
                   )}
@@ -1427,18 +1446,18 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                 </div>
               </div>
 
-              <div className="mt-2 flex items-center justify-center gap-2">
+              <div className="mt-2 flex items-center justify-center gap-1.5">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-[34px] cursor-pointer rounded-xl border border-[#dfb580] bg-[#fffcf5] px-3.5 py-1 text-xs font-bold text-[#6b4228] transition-colors hover:bg-[#ffeed2]"
+                  className="min-h-[32px] cursor-pointer rounded-xl border border-[#dfb580] bg-[#fffcf5] px-3 py-1 text-[11px] font-bold text-[#6b4228] transition-colors hover:bg-[#ffeed2]"
                 >
                   {text.duel.backToBakery}
                 </button>
                 <button
                   type="button"
                   onClick={() => launchActiveDuel(false)}
-                  className="flex min-h-[36px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-4 py-1 text-xs font-extrabold text-[#3f1a06] shadow-sm transition-transform hover:scale-[1.01] hover:from-[#ffe277] hover:to-[#f09b1d] active:scale-[0.98] sm:flex-initial sm:text-sm"
+                  className="flex min-h-[32px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-3.5 py-1 text-xs font-extrabold text-[#3f1a06] shadow-sm transition-transform hover:scale-[1.01] hover:from-[#ffe277] hover:to-[#f09b1d] active:scale-[0.98] sm:flex-initial"
                 >
                   <Play className="h-3.5 w-3.5 fill-current" />
                   <span>{text.duel.startDuelBtn}</span>
@@ -1452,7 +1471,7 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                 <div
                   key={feedback?.tone === 'bad' ? `bake_bad_${feedback.seq}` : 'bake_card'}
                   onClick={handlePullFromOven}
-                  className={`flex flex-col items-center rounded-xl border bg-[#fffcf5] p-1.5 text-center shadow-xs select-none transition-colors sm:p-2 ${
+                  className={`flex flex-col items-center rounded-xl border bg-[#fffcf5] p-1.5 text-center shadow-xs select-none transition-colors ${
                     inPerfectNow
                       ? 'border-[#16be7e]'
                       : inGoldenNow
@@ -1464,12 +1483,12 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                 >
                   <div className="flex w-full items-center justify-between gap-2 text-left">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <Flame className="bakery-duel-flame-dance h-4 w-4 shrink-0 text-[#ee5a4f]" />
+                      <Flame className="bakery-duel-flame-dance h-3.5 w-3.5 shrink-0 text-[#ee5a4f]" />
                       <div className="min-w-0">
-                        <div className="text-[10px] font-bold leading-tight text-[#b45309]">
+                        <div className="text-[9.5px] font-bold leading-tight text-[#b45309]">
                           {text.duel.precisionKicker.replace('{n}', String(roundIndex + 1))}
                         </div>
-                        <h3 className="truncate text-xs font-bold leading-tight text-[#361c10] sm:text-sm">
+                        <h3 className="truncate text-xs font-bold leading-tight text-[#361c10]">
                           {text.duel.precisionTitle.replace(
                             '{dish}',
                             text.duel.dishes[bakeTargetDish.id],
@@ -1478,13 +1497,13 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                       </div>
                     </div>
                     <div className={inGoldenNow ? 'bakery-duel-slot-active shrink-0' : 'shrink-0'}>
-                      <DishIcon id={bakeTargetDish.id} className="h-6 w-6" />
+                      <DishIcon id={bakeTargetDish.id} className="h-5 w-5" />
                     </div>
                   </div>
 
                   {/* Barra de temperatura / cocción con zonas marcadas (clicable) */}
                   <div className="mt-1 w-full">
-                    <div className="relative h-6 w-full overflow-hidden rounded-lg border border-[#dfb580] bg-[#f7e7cc] sm:h-7">
+                    <div className="relative h-5 w-full overflow-hidden rounded-lg border border-[#dfb580] bg-[#f7e7cc] sm:h-6">
                       {/* Zona dorada aceptable */}
                       <div
                         className={`absolute top-0 bottom-0 bg-[#fde077] ${
@@ -1533,7 +1552,7 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                       />
                     </div>
 
-                    <div className="mt-0.5 flex items-center justify-between text-[10px] font-bold leading-tight">
+                    <div className="mt-0.5 flex items-center justify-between text-[9.5px] font-bold leading-tight">
                       <span className="text-[#8a5b3c]">{text.duel.raw}</span>
                       <span className={inGoldenNow ? 'text-[#047857]' : 'text-[#b45309]'}>
                         {text.duel.goldenZone
@@ -1547,7 +1566,7 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                   {feedback && (
                     <div
                       key={feedback.seq}
-                      className={`mt-1 inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold leading-tight sm:text-xs ${
+                      className={`mt-1 inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-extrabold leading-tight ${
                         feedback.tone === 'great'
                           ? 'bakery-duel-feedback-pop border-[#16be7e]/60 bg-[#d1fae5] text-[#047857]'
                           : feedback.tone === 'ok'
@@ -1566,13 +1585,13 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                       e.stopPropagation();
                       handlePullFromOven();
                     }}
-                    className={`mt-1.5 flex min-h-[36px] w-full max-w-xs cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 py-1 text-xs font-extrabold shadow-sm transition-transform hover:from-[#ffe277] hover:to-[#f09b1d] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[40px] sm:text-sm ${
+                    className={`mt-1.5 flex min-h-[32px] w-full max-w-xs cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3.5 py-1 text-xs font-extrabold shadow-sm transition-transform hover:from-[#ffe277] hover:to-[#f09b1d] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[34px] ${
                       inGoldenNow
-                        ? 'scale-[1.02] bg-gradient-to-b from-[#34d399] via-[#10b981] to-[#059669] text-white'
+                        ? 'scale-[1.01] bg-gradient-to-b from-[#34d399] via-[#10b981] to-[#059669] text-white'
                         : 'bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] text-[#3f1a06]'
                     }`}
                   >
-                    <Flame className="h-4 w-4" />
+                    <Flame className="h-3.5 w-3.5" />
                     <span>{text.duel.pullOvenBtn}</span>
                   </button>
                 </div>
@@ -1580,39 +1599,39 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                 /* RETO C: DEFENSA NOCTURNA ANTIRROBO (NIVELES 3 Y 6) */
                 <div
                   key={feedback?.tone === 'bad' ? `thief_bad_${feedback.seq}` : 'thief_card'}
-                  className={`flex flex-col items-center rounded-xl border border-[#dc2626]/60 bg-[#1e1b2e] p-2 text-[#fff9ef] shadow-xs sm:p-2.5 ${
+                  className={`flex flex-col items-center rounded-xl border border-[#dc2626]/60 bg-[#1e1b2e] p-1.5 text-[#fff9ef] shadow-xs sm:p-2 ${
                     feedback?.tone === 'bad' ? 'bakery-duel-shake' : ''
                   }`}
                 >
                   <div className="flex w-full items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <ShieldAlert className="h-4 w-4 shrink-0 text-[#f87171]" />
+                      <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#f87171]" />
                       <div className="min-w-0">
-                        <div className="text-[10px] font-bold leading-tight text-[#fca5a5]">
+                        <div className="text-[9.5px] font-bold leading-tight text-[#fca5a5]">
                           {lang === 'en'
                             ? `ROUND ${roundIndex + 1} · NIGHT-SHIFT SECURITY`
                             : `RONDA ${roundIndex + 1} · ALERTA NOCTURNA`}
                         </div>
-                        <h3 className="truncate text-xs font-bold leading-tight text-white sm:text-sm">
+                        <h3 className="truncate text-xs font-bold leading-tight text-white">
                           {lang === 'en'
                             ? 'Tap the prowler before they grab the cash!'
                             : '¡Toca al ladrón antes de que robe la caja!'}
                         </h3>
                       </div>
                     </div>
-                    <span className="font-mono-tabular shrink-0 rounded-full bg-[#7f1d1d] px-2 py-0.5 text-[11px] font-extrabold text-[#fecaca]">
+                    <span className="font-mono-tabular shrink-0 rounded-full bg-[#7f1d1d] px-2 py-0.5 text-[10.5px] font-extrabold text-[#fecaca]">
                       {thiefTimeLeftSec.toFixed(1)}s
                     </span>
                   </div>
 
-                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#3b3355]">
+                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#3b3355]">
                     <div
                       className="h-full bg-gradient-to-r from-[#ef4444] to-[#f97316] transition-[width] duration-75"
                       style={{ width: `${Math.round(thiefTimeRatio * 100)}%` }}
                     />
                   </div>
 
-                  <div className="mt-2 grid w-full max-w-md grid-cols-3 gap-2">
+                  <div className="mt-1.5 grid w-full max-w-md grid-cols-3 gap-1.5">
                     {[
                       { es: 'Puerta', en: 'Door' },
                       { es: 'Caja', en: 'Register' },
@@ -1625,14 +1644,14 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                           type="button"
                           disabled={roundLocked}
                           onClick={() => handleCatchDuelThief(idx)}
-                          className={`flex min-h-[54px] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-extrabold transition-transform active:scale-95 disabled:opacity-60 ${
+                          className={`flex min-h-[44px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1 text-[10.5px] font-extrabold transition-transform active:scale-95 disabled:opacity-60 ${
                             hasThief
                               ? 'border-[#fca5a5] bg-gradient-to-b from-[#ef4444] to-[#b91c1c] text-white shadow-md ring-2 ring-[#f87171]/60'
                               : 'border-[#4c436b] bg-[#2a2540] text-[#c4bddb] hover:bg-[#342e4f]'
                           }`}
                         >
                           <ShieldAlert
-                            className={`h-4 w-4 ${hasThief ? 'text-[#fef08a]' : 'text-[#6d648c]'}`}
+                            className={`h-3.5 w-3.5 ${hasThief ? 'text-[#fef08a]' : 'text-[#6d648c]'}`}
                           />
                           <span>
                             {hasThief
@@ -1651,7 +1670,7 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                   {feedback && (
                     <div
                       key={feedback.seq}
-                      className={`mt-1.5 inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold leading-tight ${
+                      className={`mt-1 inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-extrabold leading-tight ${
                         feedback.tone === 'great'
                           ? 'border-[#34d399]/60 bg-[#064e3b] text-[#a7f3d0]'
                           : 'border-[#f87171]/60 bg-[#7f1d1d] text-[#fecaca]'
@@ -1665,7 +1684,7 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                 /* RETO B: ARMAR PEDIDO COMBINADO EN ORDEN */
                 <div
                   key={feedback?.tone === 'bad' ? `combo_bad_${feedback.seq}` : 'combo_card'}
-                  className={`flex flex-col items-center rounded-xl border border-[#e3be8a] bg-[#fffcf5] p-1.5 shadow-xs sm:p-2 ${
+                  className={`flex flex-col items-center rounded-xl border border-[#e3be8a] bg-[#fffcf5] p-1.5 shadow-xs ${
                     feedback?.tone === 'bad' ? 'bakery-duel-shake' : ''
                   }`}
                 >
@@ -1673,10 +1692,10 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                     <div className="flex min-w-0 items-center gap-1.5">
                       <Sparkles className="bakery-duel-vs-pulse h-3.5 w-3.5 shrink-0 text-[#7c3aed]" />
                       <div className="min-w-0">
-                        <div className="text-[10px] font-bold leading-tight text-[#7c3aed]">
+                        <div className="text-[9.5px] font-bold leading-tight text-[#7c3aed]">
                           {text.duel.comboKicker.replace('{n}', String(roundIndex + 1))}
                         </div>
-                        <h3 className="truncate text-xs font-bold leading-tight text-[#361c10] sm:text-sm">
+                        <h3 className="truncate text-xs font-bold leading-tight text-[#361c10]">
                           {challenge.fromLevel === 4
                             ? lang === 'en'
                               ? 'Timed Catering Tray Order'
@@ -1689,10 +1708,10 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                         </h3>
                       </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-1">
                       {comboRoundLimit > 0 && (
                         <span
-                          className={`font-mono-tabular rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                          className={`font-mono-tabular rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold ${
                             comboTimeLeftSec <= 2
                               ? 'bakery-duel-urgent bg-[#fee2e2] text-[#b91c1c]'
                               : 'bg-[#fef3c7] text-[#92400e]'
@@ -1701,7 +1720,7 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                           {comboTimeLeftSec.toFixed(1)}s
                         </span>
                       )}
-                      <span className="font-mono-tabular rounded-full bg-[#f5ecff] px-2 py-0.5 text-xs font-bold text-[#6d28d9]">
+                      <span className="font-mono-tabular rounded-full bg-[#f5ecff] px-1.5 py-0.5 text-[11px] font-bold text-[#6d28d9]">
                         {comboCursor}/{comboOrder.length}
                       </span>
                     </div>
@@ -1719,14 +1738,14 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                   )}
 
                   {/* Secuencia solicitada */}
-                  <div className="mt-1 flex w-full flex-wrap items-center justify-center gap-1 rounded-lg border border-[#e3be8a] bg-[#fff4de] p-1 sm:gap-1.5">
+                  <div className="mt-1 flex w-full flex-wrap items-center justify-center gap-1 rounded-lg border border-[#e3be8a] bg-[#fff4de] p-1">
                     {comboOrder.map((itemId, idx) => {
                       const done = idx < comboCursor;
                       const isCurrent = idx === comboCursor;
                       return (
                         <div
                           key={`${itemId}_${idx}`}
-                          className={`flex min-w-[52px] flex-col items-center rounded-lg border px-1.5 py-0.5 transition-colors sm:min-w-[62px] ${
+                          className={`flex min-w-[48px] flex-col items-center rounded-lg border px-1.5 py-0.5 transition-colors sm:min-w-[56px] ${
                             done
                               ? 'border-[#16be7e] bg-[#ecfdf5]'
                               : isCurrent
@@ -1735,14 +1754,14 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                           }`}
                         >
                           <div className="relative">
-                            <DishIcon id={itemId} className="h-4 w-4 sm:h-5 sm:w-5" />
+                            <DishIcon id={itemId} className="h-4 w-4" />
                             {done && (
                               <span className="bakery-duel-feedback-pop absolute -top-1 -right-2 flex h-3 w-3 items-center justify-center rounded-full bg-[#059669] text-white">
                                 <Check className="h-2 w-2" />
                               </span>
                             )}
                           </div>
-                          <span className="mt-0.5 text-[10px] font-bold leading-tight text-[#361c10]">
+                          <span className="mt-0.5 text-[9.5px] font-bold leading-tight text-[#361c10]">
                             {idx + 1}. {text.duel.dishes[itemId]}
                           </span>
                         </div>
@@ -1752,7 +1771,7 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
 
                   {/* Botonera de selección rápida centrada */}
                   <div
-                    className={`mx-auto mt-1 grid w-full max-w-lg gap-1.5 ${
+                    className={`mx-auto mt-1 grid w-full max-w-md gap-1 ${
                       activeDishPool.length <= 3
                         ? 'grid-cols-3'
                         : activeDishPool.length <= 5
@@ -1766,9 +1785,9 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                         type="button"
                         disabled={roundLocked}
                         onClick={() => handleSelectComboDish(dish.id)}
-                        className="flex min-h-[36px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border border-[#e3be8a] bg-[#fffaf1] px-1 py-0.5 text-[10px] font-bold text-[#361c10] transition-transform hover:scale-[1.03] hover:border-[#0d9488] hover:bg-[#e6fcf8] active:scale-[0.94] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[40px] sm:text-[11px]"
+                        className="flex min-h-[34px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border border-[#e3be8a] bg-[#fffaf1] px-1 py-0.5 text-[9.5px] font-bold text-[#361c10] transition-transform hover:scale-[1.03] hover:border-[#0d9488] hover:bg-[#e6fcf8] active:scale-[0.94] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[36px] sm:text-[10.5px]"
                       >
-                        <DishIcon id={dish.id} className="h-4 w-4 sm:h-5 sm:w-5" />
+                        <DishIcon id={dish.id} className="h-4 w-4" />
                         <span className="truncate">{text.duel.dishes[dish.id]}</span>
                       </button>
                     ))}
@@ -1777,7 +1796,7 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                   {feedback && (
                     <div
                       key={feedback.seq}
-                      className={`mt-1 inline-flex items-center rounded-full border px-2.5 py-0.5 text-center text-[11px] font-extrabold leading-tight sm:text-xs ${
+                      className={`mt-1 inline-flex items-center rounded-full border px-2 py-0.5 text-center text-[10.5px] font-extrabold leading-tight ${
                         feedback.tone === 'great'
                           ? 'bakery-duel-feedback-pop border-[#16be7e]/60 bg-[#d1fae5] text-[#047857]'
                           : feedback.tone === 'ok'
@@ -1794,35 +1813,35 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
           ) : (
             /* PANTALLA DE RESULTADO Y COMPARATIVA FINAL DEL DUELO */
             <div
-              className={`bakery-duel-round-in mt-1 rounded-xl border p-2 text-center sm:p-2.5 ${
+              className={`bakery-duel-round-in mt-1 rounded-xl border p-1.5 text-center sm:p-2 ${
                 isVictory
                   ? 'border-[#16be7e]/45 bg-[#ecfdf5]'
                   : 'border-[#ee5a4f]/40 bg-[#fff1f0]'
               }`}
             >
               {/* Encabezado de Victoria / Derrota + estado de guardado en Firestore */}
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   <div
-                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
                       isVictory
                         ? 'bakery-duel-trophy-celebrate bg-gradient-to-b from-[#16be7e] to-[#047857] text-white'
                         : 'bakery-duel-shake bg-gradient-to-b from-[#ff7a64] to-[#dc2626] text-white'
                     }`}
                   >
                     {isVictory ? (
-                      <Trophy className="h-3.5 w-3.5" />
+                      <Trophy className="h-3 w-3" />
                     ) : (
-                      <Award className="h-3.5 w-3.5" />
+                      <Award className="h-3 w-3" />
                     )}
                   </div>
-                  <h3 className="font-display text-sm font-bold text-[#361c10] sm:text-base">
+                  <h3 className="font-display text-xs font-bold text-[#361c10] sm:text-sm">
                     {isVictory
                       ? text.duel.victoryTitle.replace('{rival}', duelText.rivalName)
                       : text.duel.defeatTitle.replace('{rival}', duelText.rivalName)}
                   </h3>
                   <span
-                    className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
+                    className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-extrabold ${
                       isVictory
                         ? 'bg-[#d1fae5] text-[#047857]'
                         : 'bg-[#fee2e2] text-[#b91c1c]'
@@ -1842,7 +1861,7 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
 
                 {/* Indicador de guardado en Firestore */}
                 <span
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[9.5px] font-extrabold ${
+                  className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9px] font-extrabold ${
                     firestoreSaveState === 'saved_cloud'
                       ? 'border-[#10b981]/50 bg-white text-[#047857]'
                       : firestoreSaveState === 'saving'
@@ -1858,36 +1877,36 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                         : 'Guardado en Firestore'
                       : firestoreSaveState === 'saving'
                         ? lang === 'en'
-                          ? 'Syncing Firestore...'
-                          : 'Sincronizando Firestore...'
+                          ? 'Syncing...'
+                          : 'Sincronizando...'
                         : lang === 'en'
-                          ? 'Saved (Local & Cloud)'
-                          : 'Resultado registrado'}
+                          ? 'Saved'
+                          : 'Registrado'}
                   </span>
                 </span>
               </div>
 
               {/* Tabla comparativa: Tu Panadería vs Rival (Tiempo, Precisión, Puntaje Total y Reputación) */}
               {finalSummary ? (
-                <div className="mt-1.5 grid grid-cols-1 gap-1.5 text-left sm:grid-cols-2">
+                <div className="mt-1 grid grid-cols-1 gap-1.5 text-left sm:grid-cols-2">
                   {/* Columna Jugador */}
-                  <div className="rounded-xl border border-[#10b981]/50 bg-[#fffcf5] p-2 shadow-2xs">
+                  <div className="rounded-xl border border-[#10b981]/50 bg-[#fffcf5] p-1.5 shadow-2xs">
                     <div className="flex items-center justify-between gap-1 border-b border-[#e5c290] pb-1">
                       <div className="min-w-0">
-                        <span className="block text-[9px] font-extrabold uppercase tracking-wider text-[#047857]">
+                        <span className="block text-[8.5px] font-extrabold uppercase tracking-wider text-[#047857]">
                           {lang === 'en' ? 'Your Bakery' : 'Tu Panadería'}
                         </span>
-                        <span className="block truncate text-xs font-extrabold text-[#361c10]">
+                        <span className="block truncate text-[11px] font-extrabold text-[#361c10]">
                           {finalSummary.player.fullTag}
                         </span>
                       </div>
-                      <span className="font-mono-tabular rounded-lg bg-[#d1fae5] px-2 py-0.5 text-xs font-black text-[#047857]">
+                      <span className="font-mono-tabular shrink-0 rounded-md bg-[#d1fae5] px-1.5 py-0.5 text-[10.5px] font-black text-[#047857]">
                         {lang === 'en' ? 'Rank' : 'Rango'} {finalSummary.player.grade}
                       </span>
                     </div>
 
-                    <div className="mt-1.5 space-y-1 text-[10.5px]">
-                      <div className="flex items-center justify-between">
+                    <div className="mt-1 space-y-0.5 text-[10px]">
+                      <div className="flex items-center justify-between gap-1">
                         <span className="font-semibold text-[#6b4228]">
                           {lang === 'en' ? 'Total / Avg Time:' : 'Tiempo total / prom.:'}
                         </span>
@@ -1895,32 +1914,64 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                           {finalSummary.player.totalElapsedSec}s ({finalSummary.player.avgOrderTimeSec}s/ped)
                         </span>
                       </div>
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-1">
                         <span className="font-semibold text-[#6b4228]">
-                          {lang === 'en' ? 'Speed Score (Bonus):' : 'Puntaje de Velocidad:'}
+                          {lang === 'en' ? 'Speed Score:' : 'Puntaje Velocidad:'}
                         </span>
                         <span className="font-mono-tabular font-extrabold text-[#047857]">
                           +{finalSummary.player.speedScore.toLocaleString(locale)} pts
                         </span>
                       </div>
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-1">
                         <span className="font-semibold text-[#6b4228]">
-                          {lang === 'en' ? 'Prep Accuracy:' : 'Precisión de preparación:'}
+                          {lang === 'en' ? 'Weighted Accuracy:' : 'Precisión ponderada:'}
                         </span>
                         <span className="font-mono-tabular font-extrabold text-[#0d9488]">
                           {finalSummary.player.accuracyPct}% (+{finalSummary.player.accuracyScore.toLocaleString(locale)} pts)
                         </span>
                       </div>
-                      <div className="flex items-center justify-between">
+                      {/* Desglose de los 3 rubros de precisión: 40% Ingredientes, 40% Horneado, 20% Acabado */}
+                      <div className="rounded-lg border border-[#10b981]/30 bg-[#f0fdf9] px-1.5 py-0.5 text-[9.5px] leading-tight">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-semibold text-[#065f46]">
+                            {lang === 'en'
+                              ? '• Ingredients & qty (40%):'
+                              : '• Ingredientes y cant. (40%):'}
+                          </span>
+                          <span className="font-mono-tabular font-extrabold text-[#047857]">
+                            {finalSummary.player.ingredientsAccuracyPct}%
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-semibold text-[#065f46]">
+                            {lang === 'en'
+                              ? '• Optimal baking (40%):'
+                              : '• Punto óptimo horneado (40%):'}
+                          </span>
+                          <span className="font-mono-tabular font-extrabold text-[#047857]">
+                            {finalSummary.player.bakingAccuracyPct}%
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-semibold text-[#065f46]">
+                            {lang === 'en'
+                              ? '• Finishing / toppings (20%):'
+                              : '• Acabado / toppings (20%):'}
+                          </span>
+                          <span className="font-mono-tabular font-extrabold text-[#047857]">
+                            {finalSummary.player.finishingAccuracyPct}%
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
                         <span className="font-semibold text-[#6b4228]">
-                          {lang === 'en' ? 'Error Penalties:' : 'Penalización por errores:'}
+                          {lang === 'en' ? 'Error Penalties:' : 'Penalización errores:'}
                         </span>
                         <span className="font-mono-tabular font-extrabold text-[#dc2626]">
-                          -{finalSummary.player.penaltyPoints} pts ({finalSummary.player.errorCount}{' '}
-                          {lang === 'en' ? 'err' : 'err'})
+                          -{finalSummary.player.penaltyPoints} pts ({finalSummary.player.errorCount} err)
                         </span>
                       </div>
-                      <div className="flex items-center justify-between border-t border-[#ead0a8] pt-1 text-xs">
+                      <div className="flex items-center justify-between border-t border-[#ead0a8] pt-0.5 text-[11px]">
                         <span className="font-extrabold text-[#361c10]">
                           {lang === 'en' ? 'Total Score:' : 'Puntaje Total:'}
                         </span>
@@ -1928,9 +1979,9 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                           {finalSummary.player.totalScore.toLocaleString(locale)} pts
                         </span>
                       </div>
-                      <div className="flex items-center justify-between rounded-lg bg-[#ecfdf5] px-2 py-0.5 text-[11px]">
+                      <div className="flex items-center justify-between rounded-md bg-[#ecfdf5] px-1.5 py-0.5 text-[10px]">
                         <span className="font-extrabold text-[#047857]">
-                          {lang === 'en' ? 'Reputation Earned:' : 'Reputación ganada:'}
+                          {lang === 'en' ? 'Reputation:' : 'Reputación:'}
                         </span>
                         <span className="font-mono-tabular font-black text-[#047857]">
                           +{finalSummary.player.reputationEarned} Rep (Total: {finalSummary.totalReputationAfter})
@@ -1940,23 +1991,23 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                   </div>
 
                   {/* Columna Rival */}
-                  <div className="rounded-xl border border-[#e3be8a] bg-[#fffcf5] p-2 shadow-2xs">
+                  <div className="rounded-xl border border-[#e3be8a] bg-[#fffcf5] p-1.5 shadow-2xs">
                     <div className="flex items-center justify-between gap-1 border-b border-[#e5c290] pb-1">
                       <div className="min-w-0">
-                        <span className="block text-[9px] font-extrabold uppercase tracking-wider text-[#b91c1c]">
+                        <span className="block text-[8.5px] font-extrabold uppercase tracking-wider text-[#b91c1c]">
                           {lang === 'en' ? 'Rival Chef' : 'Chef Rival'}
                         </span>
-                        <span className="block truncate text-xs font-extrabold text-[#361c10]">
+                        <span className="block truncate text-[11px] font-extrabold text-[#361c10]">
                           {finalSummary.rival.fullTag}
                         </span>
                       </div>
-                      <span className="font-mono-tabular rounded-lg bg-[#fee2e2] px-2 py-0.5 text-xs font-black text-[#b91c1c]">
+                      <span className="font-mono-tabular shrink-0 rounded-md bg-[#fee2e2] px-1.5 py-0.5 text-[10.5px] font-black text-[#b91c1c]">
                         {lang === 'en' ? 'Rank' : 'Rango'} {finalSummary.rival.grade}
                       </span>
                     </div>
 
-                    <div className="mt-1.5 space-y-1 text-[10.5px]">
-                      <div className="flex items-center justify-between">
+                    <div className="mt-1 space-y-0.5 text-[10px]">
+                      <div className="flex items-center justify-between gap-1">
                         <span className="font-semibold text-[#6b4228]">
                           {lang === 'en' ? 'Total / Avg Time:' : 'Tiempo total / prom.:'}
                         </span>
@@ -1964,32 +2015,64 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                           {finalSummary.rival.totalElapsedSec}s ({finalSummary.rival.avgOrderTimeSec}s/ped)
                         </span>
                       </div>
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-1">
                         <span className="font-semibold text-[#6b4228]">
-                          {lang === 'en' ? 'Speed Score:' : 'Puntaje de Velocidad:'}
+                          {lang === 'en' ? 'Speed Score:' : 'Puntaje Velocidad:'}
                         </span>
                         <span className="font-mono-tabular font-extrabold text-[#b45309]">
                           +{finalSummary.rival.speedScore.toLocaleString(locale)} pts
                         </span>
                       </div>
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-1">
                         <span className="font-semibold text-[#6b4228]">
-                          {lang === 'en' ? 'Prep Accuracy:' : 'Precisión de preparación:'}
+                          {lang === 'en' ? 'Weighted Accuracy:' : 'Precisión ponderada:'}
                         </span>
                         <span className="font-mono-tabular font-extrabold text-[#7c3aed]">
                           {finalSummary.rival.accuracyPct}% (+{finalSummary.rival.accuracyScore.toLocaleString(locale)} pts)
                         </span>
                       </div>
-                      <div className="flex items-center justify-between">
+                      {/* Desglose de los 3 rubros de precisión del rival: 40% Ingredientes, 40% Horneado, 20% Acabado */}
+                      <div className="rounded-lg border border-[#e3be8a]/65 bg-[#fff8ec] px-1.5 py-0.5 text-[9.5px] leading-tight">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-semibold text-[#78350f]">
+                            {lang === 'en'
+                              ? '• Ingredients & qty (40%):'
+                              : '• Ingredientes y cant. (40%):'}
+                          </span>
+                          <span className="font-mono-tabular font-extrabold text-[#b45309]">
+                            {finalSummary.rival.ingredientsAccuracyPct}%
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-semibold text-[#78350f]">
+                            {lang === 'en'
+                              ? '• Optimal baking (40%):'
+                              : '• Punto óptimo horneado (40%):'}
+                          </span>
+                          <span className="font-mono-tabular font-extrabold text-[#b45309]">
+                            {finalSummary.rival.bakingAccuracyPct}%
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-semibold text-[#78350f]">
+                            {lang === 'en'
+                              ? '• Finishing / toppings (20%):'
+                              : '• Acabado / toppings (20%):'}
+                          </span>
+                          <span className="font-mono-tabular font-extrabold text-[#b45309]">
+                            {finalSummary.rival.finishingAccuracyPct}%
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
                         <span className="font-semibold text-[#6b4228]">
-                          {lang === 'en' ? 'Error Penalties:' : 'Penalización por errores:'}
+                          {lang === 'en' ? 'Error Penalties:' : 'Penalización errores:'}
                         </span>
                         <span className="font-mono-tabular font-extrabold text-[#dc2626]">
-                          -{finalSummary.rival.penaltyPoints} pts ({finalSummary.rival.errorCount}{' '}
-                          {lang === 'en' ? 'err' : 'err'})
+                          -{finalSummary.rival.penaltyPoints} pts ({finalSummary.rival.errorCount} err)
                         </span>
                       </div>
-                      <div className="flex items-center justify-between border-t border-[#ead0a8] pt-1 text-xs">
+                      <div className="flex items-center justify-between border-t border-[#ead0a8] pt-0.5 text-[11px]">
                         <span className="font-extrabold text-[#361c10]">
                           {lang === 'en' ? 'Total Score:' : 'Puntaje Total:'}
                         </span>
@@ -1997,9 +2080,9 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                           {finalSummary.rival.totalScore.toLocaleString(locale)} pts
                         </span>
                       </div>
-                      <div className="flex items-center justify-between rounded-lg bg-[#fef3c7] px-2 py-0.5 text-[11px]">
+                      <div className="flex items-center justify-between rounded-md bg-[#fef3c7] px-1.5 py-0.5 text-[10px]">
                         <span className="font-extrabold text-[#92400e]">
-                          {lang === 'en' ? 'Reputation Earned:' : 'Reputación ganada:'}
+                          {lang === 'en' ? 'Reputation:' : 'Reputación:'}
                         </span>
                         <span className="font-mono-tabular font-black text-[#92400e]">
                           +{finalSummary.rival.reputationEarned} Rep
@@ -2011,7 +2094,7 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
               ) : null}
 
               {isVictory ? (
-                <div className="bakery-duel-feedback-pop mt-1.5 rounded-lg border border-[#f59e0b]/60 bg-gradient-to-b from-[#fff5cc] to-[#ffe699] px-2 py-1 text-[11px] font-extrabold text-[#6e3500]">
+                <div className="bakery-duel-feedback-pop mt-1 rounded-lg border border-[#f59e0b]/60 bg-gradient-to-b from-[#fff5cc] to-[#ffe699] px-2 py-0.5 text-[10.5px] font-extrabold text-[#6e3500]">
                   {challenge.isCityFinale
                     ? lang === 'en'
                       ? `CITY CONQUERED! +$${challenge.rewardMoney}${challenge.rewardTickets > 0 ? ` · +${challenge.rewardTickets} Tickets` : ''} · "NEW CITY" unlocked!`
@@ -2025,7 +2108,7 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                         .replace('{tickets}', String(challenge.rewardTickets))}
                 </div>
               ) : (
-                <div className="mt-1.5 rounded-lg border border-[#ee5a4f]/35 bg-[#ffe4e2] px-2 py-1 text-[11px] font-bold text-[#991b1b]">
+                <div className="mt-1 rounded-lg border border-[#ee5a4f]/35 bg-[#ffe4e2] px-2 py-0.5 text-[10.5px] font-bold text-[#991b1b]">
                   {lang === 'en'
                     ? 'Your cash and bakery remain 100% intact — retry whenever you are ready!'
                     : 'Tu dinero y panadería quedan 100% intactos — ¡puedes jugar la revancha cuando quieras!'}
@@ -2033,14 +2116,14 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
               )}
 
               {/* Botones finales: Jugar revancha, Nuevo desafío y Volver al lobby/panadería */}
-              <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+              <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
                 {/* 1. Jugar revancha */}
                 <button
                   type="button"
                   onClick={() => launchActiveDuel(true)}
-                  className="flex min-h-[34px] cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-3 py-1 text-xs font-extrabold text-[#3f1a06] shadow-2xs transition-colors hover:from-[#ffe277] hover:to-[#f09b1d]"
+                  className="flex min-h-[30px] cursor-pointer items-center justify-center gap-1 rounded-xl bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-2.5 py-1 text-[11px] font-extrabold text-[#3f1a06] shadow-2xs transition-colors hover:from-[#ffe277] hover:to-[#f09b1d]"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  <RotateCcw className="h-3 w-3" />
                   <span>{lang === 'en' ? 'Play Rematch' : 'Jugar revancha'}</span>
                 </button>
 
@@ -2054,9 +2137,9 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                       launchActiveDuel(true);
                     }
                   }}
-                  className="flex min-h-[34px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#d99b43] bg-[#fff5e2] px-3 py-1 text-xs font-extrabold text-[#5c2c10] transition-colors hover:bg-[#ffe8bf]"
+                  className="flex min-h-[30px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#d99b43] bg-[#fff5e2] px-2.5 py-1 text-[11px] font-extrabold text-[#5c2c10] transition-colors hover:bg-[#ffe8bf]"
                 >
-                  <Users className="h-3.5 w-3.5 text-[#b45309]" />
+                  <Users className="h-3 w-3 text-[#b45309]" />
                   <span>{lang === 'en' ? 'New Challenge' : 'Nuevo desafío'}</span>
                 </button>
 
@@ -2064,9 +2147,9 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                   <button
                     type="button"
                     onClick={() => onAdRetry(() => launchActiveDuel(true))}
-                    className="flex min-h-[34px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#10b981]/50 bg-[#ecfdf5] px-2.5 py-1 text-xs font-extrabold text-[#047857] hover:bg-[#d1fae5]"
+                    className="flex min-h-[30px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#10b981]/50 bg-[#ecfdf5] px-2 py-1 text-[11px] font-extrabold text-[#047857] hover:bg-[#d1fae5]"
                   >
-                    <Ticket className="h-3.5 w-3.5" />
+                    <Ticket className="h-3 w-3" />
                     <span>{lang === 'en' ? '+Tickets (Ad)' : '+Tickets (Anuncio)'}</span>
                   </button>
                 )}
@@ -2081,9 +2164,9 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                         finalSummary?.player.reputationEarned ?? 20,
                       )
                     }
-                    className="flex min-h-[34px] cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#16be7e] to-[#047857] px-3.5 py-1 text-xs font-extrabold text-white shadow-2xs transition-colors hover:from-[#1ad18c] hover:to-[#058c65]"
+                    className="flex min-h-[30px] cursor-pointer items-center justify-center gap-1 rounded-xl bg-gradient-to-b from-[#16be7e] to-[#047857] px-3 py-1 text-[11px] font-extrabold text-white shadow-2xs transition-colors hover:from-[#1ad18c] hover:to-[#058c65]"
                   >
-                    <Trophy className="h-3.5 w-3.5" />
+                    <Trophy className="h-3 w-3" />
                     <span>
                       {lang === 'en'
                         ? 'Back to Lobby / Bakery (Claim)'
@@ -2094,7 +2177,7 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                   <button
                     type="button"
                     onClick={handleReturnAfterDefeat}
-                    className="min-h-[34px] cursor-pointer rounded-xl border border-[#dfb580] bg-[#fffcf5] px-3 py-1 text-xs font-extrabold text-[#6b4228] transition-colors hover:bg-[#ffeed2]"
+                    className="min-h-[30px] cursor-pointer rounded-xl border border-[#dfb580] bg-[#fffcf5] px-2.5 py-1 text-[11px] font-extrabold text-[#6b4228] transition-colors hover:bg-[#ffeed2]"
                   >
                     {lang === 'en' ? 'Back to Lobby / Bakery' : 'Volver al lobby/panadería'}
                   </button>

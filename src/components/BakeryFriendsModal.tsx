@@ -168,6 +168,15 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
     void runSearch('');
   }, [accountId, bakeryName, bakeryTagCode, cityCode, level, loadFriendsList, runSearch]);
 
+  // Búsqueda reactiva con debounce al escribir para encontrar jugadores al instante
+  useEffect(() => {
+    if (activeTab !== 'search') return;
+    const timer = window.setTimeout(() => {
+      void runSearch(searchInput);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, activeTab, runSearch]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -291,7 +300,7 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="bakery-friends-modal-title"
-        className="flex max-h-[88dvh] w-full max-w-[95vw] flex-col overflow-hidden rounded-2xl border-2 border-[#f2b857]/85 bg-[#fffcf5] text-[#361c10] shadow-[0_20px_48px_rgba(24,10,4,0.52)] sm:max-w-[560px]"
+        className="flex max-h-[86dvh] w-full max-w-[94vw] flex-col overflow-hidden rounded-2xl border-2 border-[#f2b857]/85 bg-[#fffcf5] text-[#361c10] shadow-[0_20px_48px_rgba(24,10,4,0.52)] sm:max-w-[520px]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Encabezado */}
@@ -392,32 +401,32 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
           </div>
         </div>
 
-        {/* Sala de espera sincronizada para duelo Chef-vs-Chef cuando se selecciona un rival */}
+        {/* Sala de espera sincronizada compacta para duelo Chef-vs-Chef cuando se selecciona un rival */}
         {lobbyRival && onStartChefDuel && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#f59e0b]/60 bg-gradient-to-r from-[#3f1a0c] via-[#5a2813] to-[#3f1a0c] px-3.5 py-2.5 text-[#fff9ef]">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-[#f59e0b]/60 bg-gradient-to-r from-[#3f1a0c] via-[#5a2813] to-[#3f1a0c] px-3 py-2 text-[#fff9ef]">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#ffd54f]/60 bg-[#f59e0b]/25 text-[#ffd54f]">
-                <Swords className="h-4 w-4" />
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#ffd54f]/60 bg-[#f59e0b]/25 text-[#ffd54f]">
+                <Swords className="h-3.5 w-3.5" />
               </span>
               <div className="min-w-0">
-                <span className="block text-[9.5px] font-extrabold uppercase tracking-wider text-[#ffd54f]">
+                <span className="block text-[9px] font-extrabold uppercase tracking-wider text-[#ffd54f]">
                   {isEn ? 'Synchronized Chef-vs-Chef Lobby · Ready' : 'Sala de Espera Sincronizada · Listos'}
                 </span>
-                <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold">
-                  <span className="truncate text-[#a7f3d0]">{ownFullTag}</span>
-                  <span className="rounded bg-[#f59e0b] px-1.5 py-0.2 text-[10px] font-black text-[#361c10]">
+                <div className="flex flex-wrap items-center gap-1 text-[11px] font-extrabold">
+                  <span className="max-w-[140px] truncate text-[#a7f3d0]">{ownFullTag}</span>
+                  <span className="rounded bg-[#f59e0b] px-1 py-0.2 text-[9px] font-black text-[#361c10]">
                     VS
                   </span>
-                  <span className="truncate text-[#fde68a]">{lobbyRival.fullTag}</span>
+                  <span className="max-w-[150px] truncate text-[#fde68a]">{lobbyRival.fullTag}</span>
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setLobbyRival(null)}
-                className="cursor-pointer rounded-lg border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-2.5 py-1 text-[11px] font-bold text-[#fff9ef] hover:bg-[#fffaf0]/25"
+                className="cursor-pointer rounded-lg border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-2 py-1 text-[10.5px] font-bold text-[#fff9ef] hover:bg-[#fffaf0]/25"
               >
                 {isEn ? 'Cancel' : 'Cancelar'}
               </button>
@@ -427,10 +436,10 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                   soundEngine.playUiStart();
                   onStartChefDuel(lobbyRival);
                 }}
-                className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-3.5 py-1.5 text-xs font-extrabold text-[#361c10] shadow-sm transition-transform hover:scale-[1.02]"
+                className="flex cursor-pointer items-center gap-1 rounded-xl bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-3 py-1 text-[11px] font-extrabold text-[#361c10] shadow-sm transition-transform hover:scale-[1.02]"
               >
-                <Swords className="h-3.5 w-3.5" />
-                <span>{isEn ? 'Launch Timed Duel' : 'Iniciar Duelo Cronometrado'}</span>
+                <Swords className="h-3 w-3" />
+                <span>{isEn ? 'Launch Duel' : 'Iniciar Duelo'}</span>
               </button>
             </div>
           </div>
@@ -533,14 +542,14 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
           {activeTab === 'search' ? (
             <>
               {/* Formulario de búsqueda */}
-              <form onSubmit={handleSearchSubmit} className="flex flex-col gap-2">
+              <form onSubmit={handleSearchSubmit} className="flex flex-col gap-1.5">
                 <label
                   htmlFor="bakery-directory-search-input"
                   className="text-[11px] font-bold text-[#5a2e16]"
                 >
                   {isEn
-                    ? 'Search by bakery name, #1234 tag, or BakeryName#1234'
-                    : 'Busca por nombre de panadería, código #1234 o NombrePanadería#1234'}
+                    ? 'Search by full tag, #1234 code, or bakery name'
+                    : 'Busca por etiqueta completa, código #1234 o nombre de panadería'}
                 </label>
 
                 <div className="flex items-center gap-2">
@@ -553,10 +562,10 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                       onChange={(e) => setSearchInput(e.target.value)}
                       placeholder={
                         isEn
-                          ? 'Ex: Horno del Sol, #1042 or Horno del Sol#1042'
-                          : 'Ej: Horno del Sol, #1042 o Horno del Sol#1042'
+                          ? 'Ex: PanaderíaSol#1234 or #1234'
+                          : 'Ej: PanaderíaSol#1234 o #1234'
                       }
-                      className="h-10 w-full rounded-xl border-2 border-[#e4b36f] bg-white pr-8 pl-9 text-xs font-semibold text-[#361c10] placeholder:font-normal placeholder:text-[#a67c5b]/75 outline-none transition-colors focus:border-[#0d9488] focus:ring-2 focus:ring-[#0d9488]/20 sm:text-sm"
+                      className="h-10 w-full rounded-xl border-2 border-[#e4b36f] bg-white pr-8 pl-9 text-xs font-semibold text-[#361c10] placeholder:font-normal placeholder:text-[#a67c5b]/80 outline-none transition-colors focus:border-[#0d9488] focus:ring-2 focus:ring-[#0d9488]/20 sm:text-sm"
                     />
                     {searchInput && (
                       <button
@@ -587,25 +596,34 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                   </button>
                 </div>
 
-                {/* Chips de ayuda rápida */}
+                {/* Texto breve de ayuda debajo del campo explicando cómo buscar */}
+                <p className="text-[10.5px] leading-snug text-[#7a4b2a]">
+                  {isEn
+                    ? 'Tip: Search by full tag (PanaderíaSol#1234), only the 4-digit code (#4821 or 4821), or part of the bakery name (La Espiga) — uppercase, accents, and extra spaces are ignored.'
+                    : 'Puedes buscar por etiqueta completa (PanaderíaSol#1234), solo el código (#4821 o 4821) o parte del nombre (La Espiga), sin importar mayúsculas, acentos ni espacios.'}
+                </p>
+
+                {/* Ejemplos rápidos clicables */}
                 <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[#7a4b2a]">
                   <span className="font-bold">
-                    {isEn ? 'Quick examples:' : 'Ejemplos rápidos:'}
+                    {isEn ? 'Try an example:' : 'Prueba un ejemplo:'}
                   </span>
-                  {['Horno del Sol#1042', '#2480', 'Café & Canela'].map((example) => (
-                    <button
-                      key={example}
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playUiTap();
-                        setSearchInput(example);
-                        void runSearch(example);
-                      }}
-                      className="cursor-pointer rounded-md border border-[#e3be8a] bg-[#fff5e2] px-2 py-0.5 font-mono font-bold text-[#5a2e16] transition-colors hover:border-[#d97706] hover:bg-[#ffe8bf]"
-                    >
-                      {example}
-                    </button>
-                  ))}
+                  {['PanaderíaSol#1234', '#4821', 'La Espiga', 'Horno del Sol#1042'].map(
+                    (example) => (
+                      <button
+                        key={example}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playUiTap();
+                          setSearchInput(example);
+                          void runSearch(example);
+                        }}
+                        className="cursor-pointer rounded-md border border-[#e3be8a] bg-[#fff5e2] px-2 py-0.5 font-mono font-bold text-[#5a2e16] transition-colors hover:border-[#d97706] hover:bg-[#ffe8bf]"
+                      >
+                        {example}
+                      </button>
+                    ),
+                  )}
                 </div>
               </form>
 
