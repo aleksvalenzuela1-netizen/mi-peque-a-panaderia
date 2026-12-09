@@ -266,6 +266,120 @@
         "level",
         "addedAt"
       ]
+    },
+    "ChefDuelResult": {
+      "title": "ChefDuelResult",
+      "description": "Completed Chef-vs-Chef timed duel result storing speed, accuracy, total score, and reputation breakdown for player and rival.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player who recorded this duel result.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "duelId": {
+          "type": "string",
+          "description": "Unique identifier for the duel session.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerFullTag": {
+          "type": "string",
+          "description": "Player bakery identity tag (NombrePanadería#1234).",
+          "minLength": 1,
+          "maxLength": 70
+        },
+        "rivalName": {
+          "type": "string",
+          "description": "Rival chef or bakery identity tag.",
+          "minLength": 1,
+          "maxLength": 70
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["win", "loss", "tie"],
+          "description": "Duel outcome for the player."
+        },
+        "playerTotalScore": {
+          "type": "integer",
+          "description": "Combined final score of the player."
+        },
+        "rivalTotalScore": {
+          "type": "integer",
+          "description": "Combined final score of the rival."
+        },
+        "playerSpeedScore": {
+          "type": "integer",
+          "description": "Speed component points earned by the player."
+        },
+        "playerAccuracyScore": {
+          "type": "integer",
+          "description": "Preparation accuracy component points earned by the player."
+        },
+        "playerPenaltyPoints": {
+          "type": "integer",
+          "description": "Total penalty points deducted for wrong ingredients or burned items."
+        },
+        "playerAccuracyPct": {
+          "type": "integer",
+          "description": "Preparation accuracy percentage (0-100) for the player."
+        },
+        "playerElapsedSec": {
+          "type": "number",
+          "description": "Total elapsed seconds for the player."
+        },
+        "rivalAccuracyPct": {
+          "type": "integer",
+          "description": "Preparation accuracy percentage (0-100) for the rival."
+        },
+        "rivalElapsedSec": {
+          "type": "number",
+          "description": "Total elapsed seconds for the rival."
+        },
+        "reputationEarned": {
+          "type": "integer",
+          "description": "Chef reputation points earned from this duel."
+        },
+        "totalReputationAfter": {
+          "type": "integer",
+          "description": "Player's updated cumulative chef duel reputation after this duel."
+        },
+        "cityCode": {
+          "type": "string",
+          "description": "City code where the duel took place.",
+          "minLength": 2,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the duel result was saved."
+        }
+      },
+      "required": [
+        "ownerId",
+        "duelId",
+        "playerFullTag",
+        "rivalName",
+        "outcome",
+        "playerTotalScore",
+        "rivalTotalScore",
+        "playerSpeedScore",
+        "playerAccuracyScore",
+        "playerPenaltyPoints",
+        "playerAccuracyPct",
+        "playerElapsedSec",
+        "rivalAccuracyPct",
+        "rivalElapsedSec",
+        "reputationEarned",
+        "totalReputationAfter",
+        "cityCode",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -280,6 +394,12 @@
         "$ref": "#/entities/BakeryFriendContact"
       },
       "description": "Private per-user subcollection storing added friend bakeries."
+    },
+    "/users/{userId}/duelResults/{duelId}": {
+      "schema": {
+        "$ref": "#/entities/ChefDuelResult"
+      },
+      "description": "Private per-user subcollection storing completed Chef-vs-Chef duel score breakdowns and reputation updates."
     },
     "/bakerySaves/{userId}": {
       "schema": {

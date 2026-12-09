@@ -59,7 +59,7 @@ import { BakeryFriendsModal } from './components/BakeryFriendsModal';
 import { BakeryNamingModal } from './components/BakeryNamingModal';
 import { BottomBarHUD } from './components/BottomBarHUD';
 import { CityRelocationModal } from './components/CityRelocationModal';
-import { CulinaryDuelModal } from './components/CulinaryDuelModal';
+import { CulinaryDuelModal, CustomDuelRivalProfile } from './components/CulinaryDuelModal';
 import { DailySpecialBoardModal } from './components/DailySpecialBoardModal';
 import { DailyStreakModal } from './components/DailyStreakModal';
 import {
@@ -533,6 +533,7 @@ function AppContent() {
   const [sceneReady, setSceneReady] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [friendsModalOpen, setFriendsModalOpen] = useState(false);
+  const [customDuelRival, setCustomDuelRival] = useState<CustomDuelRivalProfile | null>(null);
   const [activeLoader, setActiveLoader] = useState<{
     mode: LoadingScreenMode;
     key: number;
@@ -2811,19 +2812,29 @@ function AppContent() {
 
   const handleStartPostWinDialogue = useCallback(
     (finalScore: number) => {
+      if (customDuelRival) {
+        simRef.current.popularity = Math.min(100, simRef.current.popularity + 2);
+        juiceRef.current?.triggerCelebration('victory');
+        setCustomDuelRival(null);
+        setDuelStage('none');
+        persistNow({ flushCloud: true, forceWrite: true });
+        syncHud();
+        return;
+      }
       setPostDuelContext({
         challenge: snapshot.cityChallenge,
         score: finalScore,
       });
       setDuelStage('post_win_dialogue');
     },
-    [snapshot.cityChallenge],
+    [customDuelRival, persistNow, snapshot.cityChallenge, syncHud],
   );
 
   const handleCompleteWinDuel = useCallback(() => {
     const result = simRef.current.completeLevelDuelWin();
     setDuelStage('none');
     setPostDuelContext(null);
+    setCustomDuelRival(null);
     setTravelSummary(null); // El duelo jamás desencadena mudanza ni reinicio de partida
     juiceRef.current?.triggerCelebration('victory');
     spawnCenterBonusCoins(result.rewardMoney);
@@ -2832,18 +2843,23 @@ function AppContent() {
   }, [persistNow, spawnCenterBonusCoins, syncHud]);
 
   const handleLoseLevelDuel = useCallback(() => {
-    simRef.current.completeLevelDuelLoss();
+    if (!customDuelRival) {
+      simRef.current.completeLevelDuelLoss();
+    }
     persistNow();
     syncHud();
-  }, [persistNow, syncHud]);
+  }, [customDuelRival, persistNow, syncHud]);
 
   const handleStartPostLoseDialogue = useCallback(() => {
-    simRef.current.completeLevelDuelLoss();
+    if (!customDuelRival) {
+      simRef.current.completeLevelDuelLoss();
+    }
+    setCustomDuelRival(null);
     setPostDuelContext(null);
     setDuelStage('none');
     persistNow();
     syncHud();
-  }, [persistNow, syncHud]);
+  }, [customDuelRival, persistNow, syncHud]);
 
   const handleOpenDailyStreak = useCallback(() => {
     const accountId = getAccountProfileId(userRef.current);
@@ -6343,13 +6359,42 @@ function AppContent() {
           {duelStage === 'duel' && (
             <CulinaryDuelModal
               challenge={snapshot.cityChallenge}
+              accountId={getAccountProfileId(user)}
+              playerBakeryName={snapshot.bakeryName}
+              playerFullTag={snapshot.bakeryFullTag}
+              customRival={customDuelRival}
               onWin={handleStartPostWinDialogue}
               onLose={handleLoseLevelDuel}
               onDefeatContinue={handleStartPostLoseDialogue}
+              onNewChallenge={() => {
+                if (!customDuelRival) {
+                  simRef.current.completeLevelDuelLoss();
+                }
+                setCustomDuelRival(null);
+                setDuelStage('none');
+                setPostDuelContext(null);
+                setFriendsModalOpen(true);
+                persistNow();
+                syncHud();
+              }}
+              onReturnToLobby={() => {
+                if (customDuelRival) {
+                  setCustomDuelRival(null);
+                  setDuelStage('none');
+                  setPostDuelContext(null);
+                  persistNow({ flushCloud: true, forceWrite: true });
+                  syncHud();
+                } else {
+                  handleStartPostWinDialogue(0);
+                }
+              }}
               onAdRetry={handleDuelAdRetry}
               onVictoryCelebration={() => juiceRef.current?.triggerCelebration('victory')}
               onClose={() => {
-                simRef.current.completeLevelDuelLoss();
+                if (!customDuelRival) {
+                  simRef.current.completeLevelDuelLoss();
+                }
+                setCustomDuelRival(null);
                 setDuelStage('none');
                 setPostDuelContext(null);
                 persistNow();
@@ -6454,6 +6499,11 @@ function AppContent() {
               onOpenEditIdentity={() => {
                 setFriendsModalOpen(false);
                 setRenameOpen(true);
+              }}
+              onStartChefDuel={(rival) => {
+                setFriendsModalOpen(false);
+                setCustomDuelRival(rival);
+                setDuelStage('duel');
               }}
             />
           )}

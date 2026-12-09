@@ -8,6 +8,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Award,
   Check,
   CheckCircle2,
   Copy,
@@ -18,6 +19,7 @@ import {
   RefreshCw,
   Search,
   Store,
+  Swords,
   Trash2,
   UserCheck,
   UserPlus,
@@ -34,7 +36,9 @@ import {
   BakeryIdentityProfile,
   buildFullBakeryTag,
 } from '../services/bakeryDirectoryService';
+import { loadLocalDuelReputation } from '../services/chefDuelScoringService';
 import { runWithTapGuard } from '../utils/tapGuard';
+import { CustomDuelRivalProfile } from './CulinaryDuelModal';
 
 interface BakeryFriendsModalProps {
   accountId: string | null;
@@ -44,6 +48,7 @@ interface BakeryFriendsModalProps {
   level: number;
   onClose: () => void;
   onOpenEditIdentity?: () => void;
+  onStartChefDuel?: (rival: CustomDuelRivalProfile) => void;
 }
 
 export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
@@ -54,6 +59,7 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
   level,
   onClose,
   onOpenEditIdentity,
+  onStartChefDuel,
 }) => {
   const { lang } = useLanguage();
   const isEn = lang === 'en';
@@ -63,6 +69,8 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
   const [lastSearchedQuery, setLastSearchedQuery] = useState('');
   const [results, setResults] = useState<BakeryIdentityProfile[]>([]);
   const [friends, setFriends] = useState<BakeryFriendContact[]>([]);
+  const [lobbyRival, setLobbyRival] = useState<CustomDuelRivalProfile | null>(null);
+  const [duelReputation] = useState<number>(() => loadLocalDuelReputation(accountId));
 
   const [isSearching, setIsSearching] = useState(false);
   const [isLoadingFriends, setIsLoadingFriends] = useState(false);
@@ -340,6 +348,14 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
+            <span
+              className="font-mono-tabular inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#10b981]/45 bg-[#ecfdf5] px-2 py-1 text-[11px] font-extrabold text-[#047857]"
+              title={isEn ? 'Your Chef Duel Reputation' : 'Tu Reputación en Duelos Chef'}
+            >
+              <Award className="h-3.5 w-3.5 text-[#059669]" />
+              <span>{duelReputation} Rep</span>
+            </span>
+
             <button
               type="button"
               onClick={() => void handleCopyOwnTag()}
@@ -375,6 +391,50 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
             )}
           </div>
         </div>
+
+        {/* Sala de espera sincronizada para duelo Chef-vs-Chef cuando se selecciona un rival */}
+        {lobbyRival && onStartChefDuel && (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#f59e0b]/60 bg-gradient-to-r from-[#3f1a0c] via-[#5a2813] to-[#3f1a0c] px-3.5 py-2.5 text-[#fff9ef]">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#ffd54f]/60 bg-[#f59e0b]/25 text-[#ffd54f]">
+                <Swords className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <span className="block text-[9.5px] font-extrabold uppercase tracking-wider text-[#ffd54f]">
+                  {isEn ? 'Synchronized Chef-vs-Chef Lobby · Ready' : 'Sala de Espera Sincronizada · Listos'}
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold">
+                  <span className="truncate text-[#a7f3d0]">{ownFullTag}</span>
+                  <span className="rounded bg-[#f59e0b] px-1.5 py-0.2 text-[10px] font-black text-[#361c10]">
+                    VS
+                  </span>
+                  <span className="truncate text-[#fde68a]">{lobbyRival.fullTag}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setLobbyRival(null)}
+                className="cursor-pointer rounded-lg border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-2.5 py-1 text-[11px] font-bold text-[#fff9ef] hover:bg-[#fffaf0]/25"
+              >
+                {isEn ? 'Cancel' : 'Cancelar'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playUiStart();
+                  onStartChefDuel(lobbyRival);
+                }}
+                className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-3.5 py-1.5 text-xs font-extrabold text-[#361c10] shadow-sm transition-transform hover:scale-[1.02]"
+              >
+                <Swords className="h-3.5 w-3.5" />
+                <span>{isEn ? 'Launch Timed Duel' : 'Iniciar Duelo Cronometrado'}</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Pestañas: Buscar Panadería vs Mis Contactos */}
         <div className="flex shrink-0 border-b border-[#ead0a8] bg-[#fdf5e6] px-3 pt-2">
@@ -632,37 +692,61 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                           </div>
                         </div>
 
-                        {isAlreadyFriend ? (
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#10b981]/45 bg-[#ecfdf5] px-3 py-1.5 text-xs font-extrabold text-[#047857]">
-                            <UserCheck className="h-3.5 w-3.5" />
-                            <span>{isEn ? 'Added' : 'Ya agregado'}</span>
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={isAddingThis}
-                            onClick={() =>
-                              runWithTapGuard(
-                                `add_friend_${item.uid}`,
-                                () => void handleAddFriend(item),
-                                280,
-                              )
-                            }
-                            className="flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#1cc88a] via-[#12a774] to-[#0b845c] px-3 py-1.5 text-xs font-extrabold text-white shadow-2xs transition-all hover:from-[#22d695] hover:to-[#0d9468] active:scale-[0.98] disabled:opacity-60"
-                          >
-                            {isAddingThis ? (
-                              <>
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                <span>{isEn ? 'Adding...' : 'Agregando...'}</span>
-                              </>
-                            ) : (
-                              <>
-                                <UserPlus className="h-3.5 w-3.5" />
-                                <span>{isEn ? 'Add Bakery' : 'Agregar'}</span>
-                              </>
-                            )}
-                          </button>
-                        )}
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {onStartChefDuel && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundEngine.playUiTap();
+                                setLobbyRival({
+                                  uid: item.uid,
+                                  bakeryName: item.bakeryName,
+                                  tagCode: item.tagCode,
+                                  fullTag: item.fullTag,
+                                  cityCode: item.cityCode,
+                                  level: item.level,
+                                });
+                              }}
+                              className="flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#d99b43] bg-[#fff5e2] px-2.5 py-1.5 text-xs font-extrabold text-[#6b3410] transition-colors hover:bg-[#ffe8bf]"
+                              title={isEn ? 'Enter Chef-vs-Chef Duel Lobby' : 'Entrar a Sala de Duelo Chef-vs-Chef'}
+                            >
+                              <Swords className="h-3.5 w-3.5 text-[#b45309]" />
+                              <span className="hidden sm:inline">{isEn ? 'Duel' : 'Retar'}</span>
+                            </button>
+                          )}
+
+                          {isAlreadyFriend ? (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#10b981]/45 bg-[#ecfdf5] px-2.5 py-1.5 text-xs font-extrabold text-[#047857]">
+                              <UserCheck className="h-3.5 w-3.5" />
+                              <span>{isEn ? 'Added' : 'Ya agregado'}</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isAddingThis}
+                              onClick={() =>
+                                runWithTapGuard(
+                                  `add_friend_${item.uid}`,
+                                  () => void handleAddFriend(item),
+                                  280,
+                                )
+                              }
+                              className="flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#1cc88a] via-[#12a774] to-[#0b845c] px-3 py-1.5 text-xs font-extrabold text-white shadow-2xs transition-all hover:from-[#22d695] hover:to-[#0d9468] active:scale-[0.98] disabled:opacity-60"
+                            >
+                              {isAddingThis ? (
+                                <>
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  <span>{isEn ? 'Adding...' : 'Agregando...'}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <UserPlus className="h-3.5 w-3.5" />
+                                  <span>{isEn ? 'Add' : 'Agregar'}</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -737,20 +821,44 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={isRemovingThis}
-                        onClick={() => void handleRemoveFriend(friend)}
-                        className="flex min-h-[32px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#e05b4f]/45 bg-[#fff5f5] px-2.5 py-1 text-[11px] font-bold text-[#b42c22] transition-colors hover:bg-[#ffe4e1] disabled:opacity-50"
-                        title={isEn ? 'Remove from contacts' : 'Quitar de mis contactos'}
-                      >
-                        {isRemovingThis ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-3.5 w-3.5" />
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {onStartChefDuel && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playUiTap();
+                              setLobbyRival({
+                                uid: friend.friendUid,
+                                bakeryName: friend.bakeryName,
+                                tagCode: friend.tagCode,
+                                fullTag: friend.fullTag,
+                                cityCode: friend.cityCode,
+                                level: friend.level,
+                              });
+                            }}
+                            className="flex min-h-[32px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#d99b43] bg-[#fff5e2] px-2.5 py-1 text-[11px] font-extrabold text-[#6b3410] transition-colors hover:bg-[#ffe8bf]"
+                            title={isEn ? 'Challenge friend to Chef Duel' : 'Retar a Duelo Chef'}
+                          >
+                            <Swords className="h-3.5 w-3.5 text-[#b45309]" />
+                            <span>{isEn ? 'Duel' : 'Retar'}</span>
+                          </button>
                         )}
-                        <span className="hidden sm:inline">{isEn ? 'Remove' : 'Quitar'}</span>
-                      </button>
+
+                        <button
+                          type="button"
+                          disabled={isRemovingThis}
+                          onClick={() => void handleRemoveFriend(friend)}
+                          className="flex min-h-[32px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#e05b4f]/45 bg-[#fff5f5] px-2.5 py-1 text-[11px] font-bold text-[#b42c22] transition-colors hover:bg-[#ffe4e1] disabled:opacity-50"
+                          title={isEn ? 'Remove from contacts' : 'Quitar de mis contactos'}
+                        >
+                          {isRemovingThis ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                          <span className="hidden sm:inline">{isEn ? 'Remove' : 'Quitar'}</span>
+                        </button>
+                      </div>
                     </div>
                   );
                 })

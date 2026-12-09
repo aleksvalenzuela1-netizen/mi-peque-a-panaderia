@@ -208,6 +208,90 @@ service cloud.firestore {
         && data.addedAt is timestamp;
     }
 
+    // Validation blueprint: ChefDuelResult (matches firebase-blueprint.json)
+    function isValidChefDuelResult(data, userId, duelId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'duelId',
+          'playerFullTag',
+          'rivalName',
+          'outcome',
+          'playerTotalScore',
+          'rivalTotalScore',
+          'playerSpeedScore',
+          'playerAccuracyScore',
+          'playerPenaltyPoints',
+          'playerAccuracyPct',
+          'playerElapsedSec',
+          'rivalAccuracyPct',
+          'rivalElapsedSec',
+          'reputationEarned',
+          'totalReputationAfter',
+          'cityCode',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'duelId',
+          'playerFullTag',
+          'rivalName',
+          'outcome',
+          'playerTotalScore',
+          'rivalTotalScore',
+          'playerSpeedScore',
+          'playerAccuracyScore',
+          'playerPenaltyPoints',
+          'playerAccuracyPct',
+          'playerElapsedSec',
+          'rivalAccuracyPct',
+          'rivalElapsedSec',
+          'reputationEarned',
+          'totalReputationAfter',
+          'cityCode',
+          'createdAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.duelId is string
+        && data.duelId.size() >= 1 && data.duelId.size() <= 128
+        && data.duelId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.duelId == duelId
+        && data.playerFullTag is string
+        && data.playerFullTag.size() >= 1 && data.playerFullTag.size() <= 70
+        && data.rivalName is string
+        && data.rivalName.size() >= 1 && data.rivalName.size() <= 70
+        && (data.outcome == 'win' || data.outcome == 'loss' || data.outcome == 'tie')
+        && data.playerTotalScore is int
+        && data.playerTotalScore >= 0 && data.playerTotalScore <= 1000000
+        && data.rivalTotalScore is int
+        && data.rivalTotalScore >= 0 && data.rivalTotalScore <= 1000000
+        && data.playerSpeedScore is int
+        && data.playerSpeedScore >= 0 && data.playerSpeedScore <= 500000
+        && data.playerAccuracyScore is int
+        && data.playerAccuracyScore >= 0 && data.playerAccuracyScore <= 500000
+        && data.playerPenaltyPoints is int
+        && data.playerPenaltyPoints >= 0 && data.playerPenaltyPoints <= 500000
+        && data.playerAccuracyPct is int
+        && data.playerAccuracyPct >= 0 && data.playerAccuracyPct <= 100
+        && data.playerElapsedSec is number
+        && data.playerElapsedSec >= 0 && data.playerElapsedSec <= 3600
+        && data.rivalAccuracyPct is int
+        && data.rivalAccuracyPct >= 0 && data.rivalAccuracyPct <= 100
+        && data.rivalElapsedSec is number
+        && data.rivalElapsedSec >= 0 && data.rivalElapsedSec <= 3600
+        && data.reputationEarned is int
+        && data.reputationEarned >= -100 && data.reputationEarned <= 500
+        && data.totalReputationAfter is int
+        && data.totalReputationAfter >= 0 && data.totalReputationAfter <= 1000000
+        && data.cityCode is string
+        && data.cityCode.size() >= 2 && data.cityCode.size() <= 16
+        && data.cityCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp;
+    }
+
     // Private per-user profile (contains PII: email -> strictly owner-only, no list)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
@@ -249,6 +333,24 @@ service cloud.firestore {
           && isValidId(userId)
           && isValidId(friendId)
           && isOwner(userId);
+      }
+
+      // Private per-user Chef-vs-Chef duel results and reputation breakdown
+      match /duelResults/{duelId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(duelId) && isOwner(userId);
+        allow list: if isSignedIn()
+          && isValidId(userId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && request.query.limit <= 30;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(duelId)
+          && isOwner(userId)
+          && isValidChefDuelResult(incoming(), userId, duelId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if false;
       }
     }
 
