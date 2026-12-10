@@ -57,6 +57,13 @@ import {
   loadLocalEquippedFrame,
   saveLocalEquippedFrame,
 } from './seasonRewardsService';
+import {
+  ChefOutfitId,
+  DEFAULT_CHEF_OUTFIT,
+  isValidChefOutfitId,
+  loadLocalEquippedChefOutfit,
+  saveLocalEquippedChefOutfit,
+} from './chefStyleService';
 
 export interface BakeryIdentityProfile {
   uid: string;
@@ -82,6 +89,7 @@ export interface BakeryIdentityProfile {
   avatarPreset?: BakeryAvatarPreset;
   equippedTitle?: BakeryTitleId;
   equippedFrame?: BakeryAvatarFrameId;
+  equippedOutfit?: ChefOutfitId;
   updatedAt: number;
 }
 
@@ -94,6 +102,17 @@ export interface BakeryFriendContact {
   cityCode: string;
   level: number;
   addedAt: number;
+}
+
+export interface IncomingFriendRequest {
+  friendshipId: string;
+  fromUid: string;
+  fromBakeryName: string;
+  fromTagCode: string;
+  fromFullTag: string;
+  fromCityCode: string;
+  fromLevel: number;
+  createdAt: number;
 }
 
 export interface RegisterBakeryIdentityResult {
@@ -565,6 +584,9 @@ function docToIdentityProfile(id: string, data: Record<string, unknown>): Bakery
   const equippedFrame: BakeryAvatarFrameId = isValidAvatarFrameId(data.equippedFrame)
     ? data.equippedFrame
     : DEFAULT_EQUIPPED_FRAME;
+  const equippedOutfit: ChefOutfitId = isValidChefOutfitId(data.equippedOutfit)
+    ? data.equippedOutfit
+    : DEFAULT_CHEF_OUTFIT;
 
   return {
     uid,
@@ -590,6 +612,7 @@ function docToIdentityProfile(id: string, data: Record<string, unknown>): Bakery
     avatarPreset,
     equippedTitle,
     equippedFrame,
+    equippedOutfit,
     updatedAt: updatedAtMs,
   };
 }
@@ -805,6 +828,7 @@ export const bakeryDirectoryService = {
       avatarPreset: localAvatar.avatarPreset,
       equippedTitle: localTitle,
       equippedFrame: localFrame,
+      equippedOutfit: loadLocalEquippedChefOutfit(fbUid || params.accountId),
       updatedAt: nowMs,
     };
 
@@ -843,6 +867,10 @@ export const bakeryDirectoryService = {
         const mergedFrame: BakeryAvatarFrameId = isValidAvatarFrameId(existingData?.equippedFrame)
           ? existingData.equippedFrame
           : localFrame;
+        const localOutfit = loadLocalEquippedChefOutfit(fbUid || params.accountId);
+        const mergedOutfit: ChefOutfitId = isValidChefOutfitId(existingData?.equippedOutfit)
+          ? existingData.equippedOutfit
+          : localOutfit;
 
         const payload = {
           uid: fbUid,
@@ -868,6 +896,7 @@ export const bakeryDirectoryService = {
           avatarPreset: mergedAvatarPreset,
           equippedTitle: mergedTitle,
           equippedFrame: mergedFrame,
+          equippedOutfit: mergedOutfit,
         };
 
         if (existingSnap.exists()) {
@@ -897,6 +926,7 @@ export const bakeryDirectoryService = {
             avatarPreset: mergedAvatarPreset,
             equippedTitle: mergedTitle,
             equippedFrame: mergedFrame,
+            equippedOutfit: mergedOutfit,
           },
           syncedToCloud: true,
         };
@@ -1314,7 +1344,7 @@ export const bakeryDirectoryService = {
 
       // Sincronizar también la relación bidireccional en `/friendships/{uidA__uidB}` para que el otro jugador lo vea en tiempo real
       const selfLocal = loadLocalIdentityProfile(fbUid) ?? loadLocalIdentityProfile(accountId);
-      if (selfLocal && !target.uid.startsWith('community_')) {
+      if (selfLocal && !target.uid.startsWith('community_') && !target.uid.startsWith('tag_')) {
         void multiplayerDuelService.createBidirectionalFriendship({
           self: {
             uid: fbUid,
@@ -1363,7 +1393,7 @@ export const bakeryDirectoryService = {
       const path = `users/${fbUid}/friends/${friendUid}`;
       try {
         await withTimeout(deleteDoc(doc(db, 'users', fbUid, 'friends', friendUid)), 'remove_friend');
-        if (!friendUid.startsWith('community_')) {
+        if (!friendUid.startsWith('community_') && !friendUid.startsWith('tag_')) {
           void multiplayerDuelService.removeBidirectionalFriendship(friendUid);
         }
       } catch (err) {
@@ -1384,33 +1414,141 @@ export const bakeryDirectoryService = {
   },
 
   /**
+   * Acepta una solicitud de amistad entrante guardando al remitente en `/users/{uid}/friends/{fromUid}`.
+   */
+  async acceptIncomingFriendRequest(
+    accountId: string | null,
+    request: IncomingFriendRequest,
+  ): Promise<{ ok: boolean; contact?: BakeryFriendContact; syncedToCloud: boolean }> {
+    const cleanName = cleanBakeryName(request.fromBakeryName) || 'Panadería';
+    const cleanTag = formatTagCodeInput(request.fromTagCode).padStart(4, '0');
+    const lowerName = normalizeLowerText(cleanName);
+    const normName = normalizeSearchText(cleanName);
+    const derivedRanked = deriveRivalRankedStats(request.fromLevel, cleanTag.charCodeAt(0) || 2);
+    const targetProfile: BakeryIdentityProfile = {
+      uid: request.fromUid,
+      bakeryName: cleanName,
+      tagCode: cleanTag,
+      fullTag: request.fromFullTag || `${cleanName}#${cleanTag}`,
+      bakeryNameLower: lowerName,
+      fullTagLower: `${lowerName}#${cleanTag}`,
+      normalizedName: normName,
+      normalizedFullTag: `${normName}#${cleanTag}`,
+      cityCode: request.fromCityCode || 'mx',
+      level: Math.max(1, request.fromLevel || 1),
+      visibility: 'public',
+      rankTier: derivedRanked.rankTier,
+      rankDivision: derivedRanked.rankDivision,
+      lp: derivedRanked.lp,
+      eloRating: derivedRanked.eloRating,
+      wins: derivedRanked.wins,
+      losses: derivedRanked.losses,
+      presenceStatus: 'online',
+      lastActiveAt: Date.now(),
+      avatarPreset: deriveDefaultAvatarPreset(request.fromFullTag || cleanName),
+      updatedAt: Date.now(),
+    };
+    const res = await this.addFriend(accountId, targetProfile);
+    return {
+      ok: res.ok,
+      contact: res.contact,
+      syncedToCloud: Boolean(res.syncedToCloud),
+    };
+  },
+
+  /**
+   * Rechaza una solicitud de amistad entrante eliminando el enlace pendiente en `/friendships/{friendshipId}`.
+   */
+  async declineIncomingFriendRequest(fromUid: string): Promise<boolean> {
+    if (!fromUid || !SAFE_ID_PATTERN.test(fromUid)) return false;
+    await multiplayerDuelService.removeBidirectionalFriendship(fromUid);
+    return true;
+  },
+
+  /**
    * Suscripción en tiempo real (`onSnapshot`) a la lista de amigos combinando la subcolección privada
    * `/users/{uid}/friends` y las amistades bidireccionales `/friendships`.
+   * Detecta automáticamente solicitudes de amistad entrantes (`createdBy !== uid` aún no confirmadas
+   * en `/users/{uid}/friends`) sin abrir listeners adicionales.
    */
   subscribeToFriendsRealtime(
     accountId: string | null,
     onFriendsChange: (friends: BakeryFriendContact[]) => void,
+    onIncomingRequestsChange?: (requests: IncomingFriendRequest[]) => void,
   ): Unsubscribe {
     const signedInUid = getActiveSignedInFirebaseUid();
     const safeAccount = signedInUid || accountId || 'guest';
 
     // Emisión inicial desde caché local para 0ms de espera
     onFriendsChange(readLocalFriends(safeAccount));
+    onIncomingRequestsChange?.([]);
 
     if (!signedInUid || !isNavigatorOnline()) {
       return () => {};
     }
 
     const privateMap = new Map<string, BakeryFriendContact>();
-    const biMap = new Map<string, BakeryFriendContact>();
+    const biRecordsMap = new Map<string, BidirectionalFriendshipRecord>();
+    let privateSnapReady = false;
 
-    const emitMerged = () => {
+    const emitMerged = (): void => {
       const merged = new Map<string, BakeryFriendContact>();
-      for (const [k, v] of biMap.entries()) merged.set(k, v);
-      for (const [k, v] of privateMap.entries()) merged.set(k, v);
+      const pendingRequests: IncomingFriendRequest[] = [];
+
+      for (const rec of biRecordsMap.values()) {
+        const isSelfA: boolean = rec.userA === signedInUid;
+        const friendUid: string = isSelfA ? rec.userB : rec.userA;
+        if (!friendUid || friendUid === signedInUid) continue;
+
+        const fromBakeryName: string = isSelfA ? rec.userBBakeryName : rec.userABakeryName;
+        const fromTagCode: string = isSelfA ? rec.userBTagCode : rec.userATagCode;
+        const fromFullTag: string = isSelfA ? rec.userBFullTag : rec.userAFullTag;
+        const fromCityCode: string = isSelfA ? rec.userBCityCode : rec.userACityCode;
+        const fromLevel: number = isSelfA ? rec.userBLevel : rec.userALevel;
+
+        const isIncomingPending: boolean =
+          privateSnapReady &&
+          Boolean(rec.createdBy) &&
+          rec.createdBy !== signedInUid &&
+          !privateMap.has(friendUid);
+
+        if (isIncomingPending) {
+          pendingRequests.push({
+            friendshipId: rec.friendshipId,
+            fromUid: friendUid,
+            fromBakeryName,
+            fromTagCode,
+            fromFullTag,
+            fromCityCode,
+            fromLevel,
+            createdAt: rec.createdAt,
+          });
+        } else if (privateMap.has(friendUid) || rec.createdBy === signedInUid || !rec.createdBy) {
+          merged.set(friendUid, {
+            ownerId: signedInUid,
+            friendUid,
+            bakeryName: fromBakeryName,
+            tagCode: fromTagCode,
+            fullTag: fromFullTag,
+            cityCode: fromCityCode,
+            level: fromLevel,
+            addedAt: rec.createdAt,
+          });
+        }
+      }
+
+      for (const [k, v] of privateMap.entries()) {
+        merged.set(k, v);
+      }
+
       const list = Array.from(merged.values()).sort((a, b) => b.addedAt - a.addedAt);
       writeLocalFriends(signedInUid, list);
       onFriendsChange(list);
+
+      if (onIncomingRequestsChange && privateSnapReady) {
+        pendingRequests.sort((a, b) => b.createdAt - a.createdAt);
+        onIncomingRequestsChange(pendingRequests);
+      }
     };
 
     const qPrivate = query(
@@ -1421,6 +1559,7 @@ export const bakeryDirectoryService = {
     const unsubPrivate = onSnapshot(
       qPrivate,
       (snap) => {
+        privateSnapReady = true;
         privateMap.clear();
         for (const docSnap of snap.docs) {
           const data = docSnap.data();
@@ -1466,24 +1605,13 @@ export const bakeryDirectoryService = {
 
     const unsubBi = multiplayerDuelService.subscribeToBidirectionalFriendships(
       (records: BidirectionalFriendshipRecord[]) => {
-        biMap.clear();
+        biRecordsMap.clear();
         for (const rec of records) {
-          const isSelfA: boolean = rec.userA === signedInUid;
-          const friendUid: string = isSelfA ? rec.userB : rec.userA;
-        if (!friendUid || friendUid === signedInUid) continue;
-        biMap.set(friendUid, {
-          ownerId: signedInUid,
-          friendUid,
-          bakeryName: isSelfA ? rec.userBBakeryName : rec.userABakeryName,
-          tagCode: isSelfA ? rec.userBTagCode : rec.userATagCode,
-          fullTag: isSelfA ? rec.userBFullTag : rec.userAFullTag,
-          cityCode: isSelfA ? rec.userBCityCode : rec.userACityCode,
-          level: isSelfA ? rec.userBLevel : rec.userALevel,
-          addedAt: rec.createdAt,
-        });
-      }
-      emitMerged();
-    });
+          biRecordsMap.set(rec.friendshipId, rec);
+        }
+        emitMerged();
+      },
+    );
 
     return () => {
       unsubPrivate();
@@ -1704,6 +1832,63 @@ export const bakeryDirectoryService = {
             updatedAt: serverTimestamp(),
           }),
           'frame_profile_update',
+        );
+        return { ok: true, syncedToCloud: true };
+      }
+      return { ok: true, syncedToCloud: false };
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        try {
+          handleFirestoreError(err, OperationType.UPDATE, path);
+        } catch {
+          // Seguir con respaldo local
+        }
+      }
+      return { ok: false, syncedToCloud: false };
+    }
+  },
+
+  /**
+   * Actualiza el atuendo 3D del Chef en Firestore (`/bakeryProfiles/{uid}`)
+   * y en respaldo local para lucirlo tanto en la panadería como en los pedestales de la Sala Competitiva.
+   */
+  async updateEquippedOutfit(
+    accountId: string | null,
+    outfitId: ChefOutfitId,
+  ): Promise<{ ok: boolean; syncedToCloud: boolean }> {
+    const cleanOutfit: ChefOutfitId = isValidChefOutfitId(outfitId)
+      ? outfitId
+      : DEFAULT_CHEF_OUTFIT;
+
+    saveLocalEquippedChefOutfit(accountId, cleanOutfit);
+    const fbUid = getActiveVerifiedFirebaseUid();
+    if (fbUid && fbUid !== accountId) {
+      saveLocalEquippedChefOutfit(fbUid, cleanOutfit);
+    }
+
+    const localProfile = loadLocalIdentityProfile(fbUid || accountId);
+    if (localProfile) {
+      saveLocalIdentityProfile(fbUid || accountId || 'guest', {
+        ...localProfile,
+        equippedOutfit: cleanOutfit,
+      });
+    }
+
+    if (!fbUid || !isNavigatorOnline()) {
+      return { ok: true, syncedToCloud: false };
+    }
+
+    const path = `bakeryProfiles/${fbUid}`;
+    const ref = doc(db, 'bakeryProfiles', fbUid);
+    try {
+      const snap = await withTimeout(getDoc(ref), 'outfit_profile_check');
+      if (snap.exists()) {
+        await withTimeout(
+          updateDoc(ref, {
+            equippedOutfit: cleanOutfit,
+            updatedAt: serverTimestamp(),
+          }),
+          'outfit_profile_update',
         );
         return { ok: true, syncedToCloud: true };
       }

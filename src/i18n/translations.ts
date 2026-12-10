@@ -65,6 +65,10 @@ export const PRODUCTS_TRANSLATIONS: Record<
     matcha_latte: { name: 'Matcha Latte', shortName: 'Matcha' },
     pan_chocolate: { name: 'Pan de Chocolate', shortName: 'Chocolatín' },
     pretzel_artesanal: { name: 'Pretzel Salado', shortName: 'Pretzel' },
+    league_masa_madre: { name: 'Pan de Masa Madre Rústico', shortName: 'Masa Madre' },
+    league_croissant_oro: { name: 'Croissant de Mantequilla Dorada', shortName: 'Croissant Oro' },
+    league_milhojas_vainilla: { name: 'Milhojas de Vainilla', shortName: 'Milhojas' },
+    league_pastel_opera: { name: 'Pastel Ópera de Oro', shortName: 'Pastel Ópera' },
   },
   en: {
     baguette: { name: 'Classic Baguette', shortName: 'Baguette' },
@@ -98,6 +102,10 @@ export const PRODUCTS_TRANSLATIONS: Record<
     matcha_latte: { name: 'Matcha Latte', shortName: 'Matcha' },
     pan_chocolate: { name: 'Chocolate Bread', shortName: 'Chocolatine' },
     pretzel_artesanal: { name: 'Artisan Pretzel', shortName: 'Pretzel' },
+    league_masa_madre: { name: 'Rustic Sourdough Boule', shortName: 'Rustic Sourdough' },
+    league_croissant_oro: { name: 'Golden Butter Croissant', shortName: 'Golden Croissant' },
+    league_milhojas_vainilla: { name: 'Vanilla Mille-Feuille', shortName: 'Mille-Feuille' },
+    league_pastel_opera: { name: 'Golden Opera Cake', shortName: 'Opera Cake' },
   },
 };
 
@@ -492,6 +500,22 @@ export const SHOP_ITEMS_TRANSLATIONS: Record<
       name: 'Pared con Ventanal / Mostrador',
       description: 'Muro 3D con barra pasaplatos de mármol y ventanal acristalado de madera: +3 pts Valor de Venta.',
     },
+    vipWallBlackMarbleGold: {
+      name: 'Pared de Mármol Negro con Vetas de Oro',
+      description: 'Muro VIP en mármol negro pulido con vetas doradas y moldura de latón (Exclusivo Boutique VIP).',
+    },
+    vipOvenCrystalCopper: {
+      name: 'Horno de Cristal y Cobre Pulido',
+      description: 'Horno decorativo VIP en cobre martillado, arcos de latón y cristal panorámico (Exclusivo Boutique VIP).',
+    },
+    vipGalaDisplayCase: {
+      name: 'Vitrina Iluminada de Gala',
+      description: 'Vitrina VIP de alta repostería con mármol negro, marco dorado y focos cálidos (Exclusivo Boutique VIP).',
+    },
+    vipNeonSign: {
+      name: 'Letrero Neón VIP',
+      description: 'Tótem luminoso VIP en nogal oscuro, latón y neón dorado artesanal (Exclusivo Boutique VIP).',
+    },
   },
   en: {
     toolPrecisionScale: {
@@ -805,6 +829,22 @@ export const SHOP_ITEMS_TRANSLATIONS: Record<
     wallWindowCounter: {
       name: 'Window & Counter Wall',
       description: '3D partition wall with marble pass-through counter and mullioned glass window: +3 Sale Value pts.',
+    },
+    vipWallBlackMarbleGold: {
+      name: 'Black Marble & Gold Veins Wall',
+      description: 'VIP architectural wall in polished obsidian marble with gold veining and brass trim (VIP Boutique Exclusive).',
+    },
+    vipOvenCrystalCopper: {
+      name: 'Crystal & Polished Copper Oven',
+      description: 'VIP centerpiece decorative oven crafted in mirror copper, brass arch, and panoramic glass (VIP Boutique Exclusive).',
+    },
+    vipGalaDisplayCase: {
+      name: 'Illuminated Gala Display Case',
+      description: 'VIP patisserie showcase with black marble plinth, brushed gold frame, and gallery spotlights (VIP Boutique Exclusive).',
+    },
+    vipNeonSign: {
+      name: 'VIP Neon Sign',
+      description: 'VIP walnut-and-brass floor marquee with crisp golden neon lettering (VIP Boutique Exclusive).',
     },
   },
 };

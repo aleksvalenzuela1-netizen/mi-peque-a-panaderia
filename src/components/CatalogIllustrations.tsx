@@ -690,6 +690,61 @@ export const ShopItemIllustration: React.FC<ShopIllustrationProps> = ({
     );
   }
 
+  if (id === 'vipWallBlackMarbleGold') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#18120F" stroke="#F59E0B" strokeWidth="1.5" />
+        <rect x="7" y="10" width="34" height="3" rx="1" fill="#FBBF24" />
+        <rect x="8" y="13" width="32" height="22" rx="1.5" fill="#1F1B1A" stroke="#D97706" strokeWidth="1.2" />
+        <path d="M10 31C16 25 22 28 28 20C32 16 36 17 39 14" stroke="#FDE047" strokeWidth="1.4" strokeLinecap="round" />
+        <path d="M11 20C17 19 21 23 29 29C33 32 36 31 39 33" stroke="#D97706" strokeWidth="1.1" strokeLinecap="round" />
+        <rect x="7" y="35" width="34" height="3.5" rx="1" fill="#D97706" />
+      </svg>
+    );
+  }
+
+  if (id === 'vipOvenCrystalCopper') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#23140E" stroke="#F59E0B" strokeWidth="1.5" />
+        <path d="M10 26C10 15 16 10 24 10C32 10 38 15 38 26V37H10V26Z" fill="#C26A38" stroke="#FDE047" strokeWidth="1.6" />
+        <path d="M15 27C15 20 19 17 24 17C29 17 33 20 33 27V33H15V27Z" fill="#38BDF8" fillOpacity="0.28" stroke="#FBBF24" strokeWidth="1.5" />
+        <path d="M19 31C20 26 22 25 24 23C26 25 28 26 29 31H19Z" fill="#FB923C" />
+        <ellipse cx="24" cy="31" rx="4" ry="1.8" fill="#FEF08A" />
+      </svg>
+    );
+  }
+
+  if (id === 'vipGalaDisplayCase') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#1C1410" stroke="#F59E0B" strokeWidth="1.5" />
+        <rect x="9" y="11" width="30" height="17" rx="2" fill="#E0F2FE" fillOpacity="0.22" stroke="#FBBF24" strokeWidth="1.6" />
+        <line x1="10" y1="20" x2="38" y2="20" stroke="#FDE047" strokeWidth="1.2" />
+        <circle cx="17" cy="17" r="2.2" fill="#F59E0B" />
+        <circle cx="24" cy="17" r="2.5" fill="#FDE047" />
+        <circle cx="31" cy="17" r="2.2" fill="#FB7185" />
+        <circle cx="18" cy="25" r="2.2" fill="#FBBF24" />
+        <circle cx="30" cy="25" r="2.2" fill="#F59E0B" />
+        <rect x="8" y="28" width="32" height="10" rx="2" fill="#18181B" stroke="#D97706" strokeWidth="1.4" />
+      </svg>
+    );
+  }
+
+  if (id === 'vipNeonSign') {
+    return (
+      <svg viewBox="0 0 48 48" className={className} fill="none">
+        <rect x="2" y="2" width="44" height="44" rx="11" fill="#170E14" stroke="#F59E0B" strokeWidth="1.5" />
+        <rect x="9" y="12" width="30" height="18" rx="4" fill="#2A1520" stroke="#FDE047" strokeWidth="1.8" />
+        <text x="24" y="24.5" textAnchor="middle" fill="#FEF08A" fontSize="11" fontWeight="900" fontFamily="sans-serif">
+          VIP
+        </text>
+        <rect x="22" y="30" width="4" height="7" fill="#D97706" />
+        <rect x="14" y="36" width="20" height="3.5" rx="1.5" fill="#78350F" stroke="#FBBF24" strokeWidth="1" />
+      </svg>
+    );
+  }
+
   // Adorno / Cuadro general (ornArtisanPaintingFrame y especiales VIP)
   return (
     <svg viewBox="0 0 48 48" className={className} fill="none">

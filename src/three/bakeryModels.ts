@@ -27,6 +27,12 @@ import {
   CityVegetationStyle,
 } from '../data/worldCities';
 import {
+  ChefOutfitConfig,
+  FacadePlanterStyleConfig,
+  FacadeSignStyleConfig,
+  getFacadeSignStyleConfig,
+} from '../services/chefStyleService';
+import {
   create3DTitleTexture,
   createAwningTexture,
   createBakeryCeramicWallNormalTexture,
@@ -148,6 +154,7 @@ export interface BakerySceneRefs {
   bakerApronMat: THREE.MeshStandardMaterial;
   bakerHatMat: THREE.MeshStandardMaterial;
   bakerScarfMat: THREE.MeshStandardMaterial;
+  bakerVipAuraGroup: THREE.Group;
   panBotGroup: THREE.Group;
   panBotHeadGroup: THREE.Group;
   panBotLeftArm: THREE.Object3D;
@@ -214,6 +221,13 @@ export interface BakerySceneRefs {
   setOutdoorZones: (patioLeft: boolean, patioRight: boolean, parking: boolean) => void;
   setFloorStyleMap: (tex: THREE.CanvasTexture) => void;
   setAwningStyle: (style: AwningStyleConfig, bakeryName: string, lang?: 'es' | 'en') => void;
+  setChefOutfit: (outfit: ChefOutfitConfig) => void;
+  setFacadeSignStyle: (
+    signStyle: FacadeSignStyleConfig,
+    bakeryName: string,
+    lang?: 'es' | 'en',
+  ) => void;
+  setFacadePlanterStyle: (style: FacadePlanterStyleConfig) => void;
   setFrontWallCutaway: (cutaway: boolean) => void;
   setPerimeterWallFinish: (wallItemId: ShopItemId | null) => void;
   floorGrimeSpots: THREE.Object3D[];
@@ -1490,18 +1504,20 @@ export function buildBakeryWorld(
   facadeSignFrame.castShadow = true;
   const facadeSignBrass = new THREE.Mesh(new THREE.BoxGeometry(3.86, 1.0, 0.1), brassMat);
   facadeSignBrass.position.z = -0.03;
+  const facadeSignMat = new THREE.MeshStandardMaterial({
+    map: facadeSignTex,
+    emissiveMap: facadeSignTex,
+    emissive: 0xffd78c,
+    emissiveIntensity: 0.68,
+    roughness: 0.3,
+  });
   const facadeSignFace = new THREE.Mesh(
     new THREE.PlaneGeometry(3.58, 0.78),
-    new THREE.MeshStandardMaterial({
-      map: facadeSignTex,
-      emissiveMap: facadeSignTex,
-      emissive: 0xffd78c,
-      emissiveIntensity: 0.68,
-      roughness: 0.3,
-    }),
+    facadeSignMat,
   );
   facadeSignFace.position.z = 0.09;
   facadeSignGroup.add(facadeSignBrass, facadeSignFrame, facadeSignFace);
+  let activeFacadeSignStyle: FacadeSignStyleConfig = getFacadeSignStyleConfig('artisan_warm');
 
   for (let b = -4; b <= 4; b++) {
     const bulbTop = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), marqueeBulbMat);
@@ -1653,22 +1669,27 @@ export function buildBakeryWorld(
     plasterMat.needsUpdate = true;
   };
 
-  // Jardineras exteriores con arbustos frondosos y flores de colores vivos (separadas de la puerta ancha)
+  // Jardineras exteriores con arbustos frondosos y flores de colores vivos (personalizables en Apariencia y Estilo)
   const planterPositions: Array<[number, number]> = [
     [-2.95, 4.9],
     [2.95, 4.9],
     [-4.8, 4.9],
     [4.8, 4.9],
   ];
+  const entrancePlanterBoxMat = oakMat.clone();
+  const entrancePlanterTrimMat = darkWoodMat.clone();
   const leafMat = new THREE.MeshStandardMaterial({ color: 0x3eb44c, roughness: 0.72 });
   const leafLightMat = new THREE.MeshStandardMaterial({ color: 0x5ed166, roughness: 0.72 });
   const flowerPalette = [0xff5e73, 0xffcf40, 0x38d9c8, 0xc084fc];
+  const entranceFlowerMats: THREE.MeshStandardMaterial[] = flowerPalette.map(
+    (col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.48 }),
+  );
   planterPositions.forEach(([px, pz], pIdx) => {
-    const box = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.44, 0.5), oakMat);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.44, 0.5), entrancePlanterBoxMat);
     box.position.set(px, 0.22, pz);
     box.castShadow = true;
     box.receiveShadow = true;
-    const boxTrim = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.07, 0.55), darkWoodMat);
+    const boxTrim = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.07, 0.55), entrancePlanterTrimMat);
     boxTrim.position.set(px, 0.42, pz);
     wallGroup.add(box, boxTrim);
     for (let k = -1; k <= 1; k++) {
@@ -1679,10 +1700,7 @@ export function buildBakeryWorld(
       bush.position.set(px + k * 0.32, 0.56 + (k === 0 ? 0.06 : 0), pz);
       bush.castShadow = true;
       wallGroup.add(bush);
-      const flMat = new THREE.MeshStandardMaterial({
-        color: flowerPalette[(pIdx + k + 4) % flowerPalette.length],
-        roughness: 0.5,
-      });
+      const flMat = entranceFlowerMats[(pIdx + k + 4) % entranceFlowerMats.length];
       const fl = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), flMat);
       fl.position.set(px + k * 0.32 + 0.06, 0.74 + (k === 0 ? 0.07 : 0), pz + 0.14);
       wallGroup.add(fl);
@@ -2456,7 +2474,8 @@ export function buildBakeryWorld(
   bakerToque.position.set(0, 0.108, -0.01);
   bakerToque.rotation.x = -0.08;
   bakerToque.castShadow = true;
-  const bakerHatRibbon = new THREE.Mesh(CHAR_HAT_RIBBON_GEO, bakerScarfMat);
+  const bakerHatRibbonMat = bakerScarfMat.clone();
+  const bakerHatRibbon = new THREE.Mesh(CHAR_HAT_RIBBON_GEO, bakerHatRibbonMat);
   bakerHatRibbon.position.set(0, 0.135, -0.008);
   bakerHatRibbon.scale.set(0.94, 0.78, 0.96);
   const bakerPuffL = new THREE.Mesh(CHAR_HAIR_PUFF_GEO, bakerHatMat);
@@ -2503,6 +2522,29 @@ export function buildBakeryWorld(
     bakerTrayStackMeshes.push(loaf);
   }
 
+  // Aura orbital dorada 3D para skins VIP con partículas (p. ej. Chef Imperial)
+  const bakerVipAuraGroup = new THREE.Group();
+  bakerVipAuraGroup.position.set(0, 1.05, 0);
+  const vipSparkMat = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 1.5,
+    roughness: 0.15,
+    metalness: 0.85,
+  });
+  const vipSparkGeo = new THREE.OctahedronGeometry(0.042, 0);
+  for (let spIdx = 0; spIdx < 8; spIdx++) {
+    const angle = (spIdx / 8) * Math.PI * 2;
+    const spark = new THREE.Mesh(vipSparkGeo, vipSparkMat);
+    spark.position.set(
+      Math.cos(angle) * 0.44,
+      Math.sin(spIdx * 1.4) * 0.28,
+      Math.sin(angle) * 0.44,
+    );
+    bakerVipAuraGroup.add(spark);
+  }
+  bakerVipAuraGroup.visible = false;
+
   bakerGroup.add(
     bakerShadow,
     bakerLeftLeg,
@@ -2517,6 +2559,7 @@ export function buildBakeryWorld(
     bakerLeftArm,
     bakerRightArm,
     bakerTrayGroup,
+    bakerVipAuraGroup,
   );
   bakerGroup.visible = false;
   scene.add(bakerGroup);
@@ -6183,6 +6226,7 @@ export function buildBakeryWorld(
     bakerApronMat,
     bakerHatMat,
     bakerScarfMat,
+    bakerVipAuraGroup,
     panBotGroup,
     panBotHeadGroup,
     panBotLeftArm,
@@ -6260,13 +6304,107 @@ export function buildBakeryWorld(
         paintAwningCanvas(awningTex.image, style);
         awningTex.needsUpdate = true;
       }
-      facadeSignFrameMat.color.setHex(style.signFrameHexNum);
+      // Si el letrero está en modo clásico, sincronizar con el toldo; si tiene estilo propio, mantener estilo propio
+      if (activeFacadeSignStyle.id === 'artisan_warm') {
+        facadeSignFrameMat.color.setHex(style.signFrameHexNum);
+        const displayTitle = (bakeryName.trim() || 'Miga Mía').toUpperCase();
+        const facadeSubtitle =
+          lang === 'en' ? '★ ARTISAN BAKERY ★' : '★ HORNO ARTESANAL ★';
+        if (facadeSignTex.image instanceof HTMLCanvasElement) {
+          paintGlowingSignCanvas(facadeSignTex.image, displayTitle, facadeSubtitle, style);
+          facadeSignTex.needsUpdate = true;
+        }
+      }
+    },
+    setChefOutfit: (outfit: ChefOutfitConfig) => {
+      bakerApronMat.color.setHex(outfit.jacketHex);
+      bakerApronMat.roughness = outfit.jacketRoughness;
+      bakerApronMat.needsUpdate = true;
+
+      bakerBibTintMat.color.setHex(outfit.apronHex);
+      bakerBibTintMat.roughness = outfit.apronRoughness;
+      bakerBibTintMat.metalness = outfit.apronMetalness;
+      bakerBibTintMat.needsUpdate = true;
+
+      bakerScarfMat.color.setHex(outfit.scarfHex);
+      if (outfit.emissiveHex !== undefined && outfit.emissiveIntensity) {
+        bakerScarfMat.emissive.setHex(outfit.emissiveHex);
+        bakerScarfMat.emissiveIntensity = outfit.emissiveIntensity * 0.7;
+      } else {
+        bakerScarfMat.emissive.setHex(0x000000);
+        bakerScarfMat.emissiveIntensity = 0;
+      }
+      bakerScarfMat.needsUpdate = true;
+
+      bakerHatMat.color.setHex(outfit.hatHex);
+      bakerHatMat.metalness = outfit.hatMetalness;
+      bakerHatMat.roughness = outfit.hatRoughness;
+      if (outfit.emissiveHex !== undefined && outfit.emissiveIntensity) {
+        bakerHatMat.emissive.setHex(outfit.emissiveHex);
+        bakerHatMat.emissiveIntensity = outfit.emissiveIntensity;
+      } else {
+        bakerHatMat.emissive.setHex(0x000000);
+        bakerHatMat.emissiveIntensity = 0;
+      }
+      bakerHatMat.needsUpdate = true;
+
+      bakerHatRibbonMat.color.setHex(outfit.hatBandHex);
+      bakerHatRibbonMat.needsUpdate = true;
+
+      pantsMat.color.setHex(outfit.pantsHex);
+      pantsMat.needsUpdate = true;
+
+      bakerVipAuraGroup.visible = Boolean(outfit.hasParticles);
+    },
+    setFacadeSignStyle: (
+      signStyle: FacadeSignStyleConfig,
+      bakeryName: string,
+      lang: 'es' | 'en' = 'es',
+    ) => {
+      activeFacadeSignStyle = signStyle;
+      facadeSignFrameMat.color.setHex(
+        signStyle.id === 'artisan_warm'
+          ? activeAwningStyle.signFrameHexNum
+          : signStyle.frameHexNum,
+      );
+      facadeSignFrameMat.needsUpdate = true;
+      facadeSignMat.emissive.setHex(signStyle.emissiveHexNum);
+      facadeSignMat.emissiveIntensity = signStyle.emissiveIntensity;
+      facadeSignMat.needsUpdate = true;
+      marqueeBulbMat.color.set(signStyle.bulbHex);
+      marqueeBulbMat.emissive.set(signStyle.bulbHex);
+      marqueeBulbMat.needsUpdate = true;
+
       const displayTitle = (bakeryName.trim() || 'Miga Mía').toUpperCase();
       const facadeSubtitle =
         lang === 'en' ? '★ ARTISAN BAKERY ★' : '★ HORNO ARTESANAL ★';
       if (facadeSignTex.image instanceof HTMLCanvasElement) {
-        paintGlowingSignCanvas(facadeSignTex.image, displayTitle, facadeSubtitle, style);
+        const palette =
+          signStyle.id === 'artisan_warm'
+            ? activeAwningStyle
+            : {
+                signBgTopHex: signStyle.bgTopHex,
+                signBgBottomHex: signStyle.bgBottomHex,
+                signBorderHex: signStyle.borderHex,
+                signSubtitleHex: signStyle.subtitleHex,
+                signTextHex: signStyle.textHex,
+              };
+        paintGlowingSignCanvas(facadeSignTex.image, displayTitle, facadeSubtitle, palette);
         facadeSignTex.needsUpdate = true;
+      }
+    },
+    setFacadePlanterStyle: (style: FacadePlanterStyleConfig) => {
+      entrancePlanterBoxMat.color.setHex(style.boxHex);
+      entrancePlanterBoxMat.needsUpdate = true;
+      entrancePlanterTrimMat.color.setHex(style.trimHex);
+      entrancePlanterTrimMat.needsUpdate = true;
+      leafMat.color.setHex(style.leafDarkHex);
+      leafMat.needsUpdate = true;
+      leafLightMat.color.setHex(style.leafLightHex);
+      leafLightMat.needsUpdate = true;
+      for (let i = 0; i < entranceFlowerMats.length; i++) {
+        entranceFlowerMats[i].color.setHex(style.flowerPalette[i % style.flowerPalette.length]);
+        entranceFlowerMats[i].needsUpdate = true;
       }
     },
     setFrontWallCutaway,
@@ -6282,7 +6420,17 @@ export function buildBakeryWorld(
           : ['Baguette · Croissant', 'Hogaza Masa Madre', 'Horneado Cada Día'];
 
       if (facadeSignTex.image instanceof HTMLCanvasElement) {
-        paintGlowingSignCanvas(facadeSignTex.image, displayTitle, facadeSubtitle, activeAwningStyle);
+        const palette =
+          activeFacadeSignStyle.id === 'artisan_warm'
+            ? activeAwningStyle
+            : {
+                signBgTopHex: activeFacadeSignStyle.bgTopHex,
+                signBgBottomHex: activeFacadeSignStyle.bgBottomHex,
+                signBorderHex: activeFacadeSignStyle.borderHex,
+                signSubtitleHex: activeFacadeSignStyle.subtitleHex,
+                signTextHex: activeFacadeSignStyle.textHex,
+              };
+        paintGlowingSignCanvas(facadeSignTex.image, displayTitle, facadeSubtitle, palette);
         facadeSignTex.needsUpdate = true;
       }
       if (menuTex.image instanceof HTMLCanvasElement) {

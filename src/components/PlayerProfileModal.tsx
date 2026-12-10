@@ -18,6 +18,8 @@ import {
   History,
   Loader2,
   Lock,
+  ShieldCheck,
+  Shirt,
   Sparkles,
   Swords,
   Target,
@@ -30,6 +32,7 @@ import {
 import { soundEngine } from '../audio/soundEngine';
 import { getWorldCityByCode } from '../data/worldCities';
 import { useLanguage } from '../i18n/LanguageContext';
+import { loadLocalPremiumInventory } from '../services/paymentService';
 import {
   DuelHistoryEntry,
   duelHistoryService,
@@ -60,6 +63,12 @@ import {
   evaluatePlayerFrames,
   isValidAvatarFrameId,
 } from '../services/seasonRewardsService';
+import { hasUnlockedWeekendCupFrameLocal } from '../services/weekendCupEventService';
+import {
+  ChefOutfitId,
+  DEFAULT_CHEF_OUTFIT,
+  getChefOutfitConfig,
+} from '../services/chefStyleService';
 import { BakeryAvatar, BakeryAvatarArtwork } from './BakeryAvatar';
 import { RankProgressStrip } from './RankBadge';
 
@@ -68,6 +77,9 @@ interface PlayerProfileModalProps {
   isSelf: boolean;
   accountId?: string | null;
   isAlreadyFriend?: boolean;
+  ownEquippedOutfit?: ChefOutfitId;
+  onOpenAppearanceStyle?: () => void;
+  onOpenPrivacyPolicy?: () => void;
   onSaveOwnAvatar?: (next: PlayerAvatarConfig) => Promise<boolean>;
   onSaveOwnTitle?: (titleId: BakeryTitleId) => Promise<boolean>;
   onSaveOwnFrame?: (frameId: BakeryAvatarFrameId) => Promise<boolean>;
@@ -117,6 +129,9 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   isSelf,
   accountId,
   isAlreadyFriend = false,
+  ownEquippedOutfit = DEFAULT_CHEF_OUTFIT,
+  onOpenAppearanceStyle,
+  onOpenPrivacyPolicy,
   onSaveOwnAvatar,
   onSaveOwnTitle,
   onSaveOwnFrame,
@@ -190,10 +205,30 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   const achievements = useMemo(() => computePlayerAchievements(profile), [profile]);
   const unlockedCount = achievements.filter((a) => a.unlocked).length;
   const evaluatedTitles = useMemo(() => evaluatePlayerTitles(profile), [profile]);
-  const evaluatedFrames = useMemo(
-    () => evaluatePlayerFrames(profile.rankTier, profile.peakRankTier),
-    [profile.rankTier, profile.peakRankTier],
-  );
+  const evaluatedFrames = useMemo(() => {
+    const unlockedEventFrames: string[] = [];
+    if (isSelf && hasUnlockedWeekendCupFrameLocal(accountId ?? null)) {
+      unlockedEventFrames.push('event_copa_horno_dorado');
+    } else if (profile.equippedFrame === 'event_copa_horno_dorado') {
+      unlockedEventFrames.push('event_copa_horno_dorado');
+    }
+    if (isSelf) {
+      const prem = loadLocalPremiumInventory(accountId ?? null);
+      if (prem.ownedItemIds.includes('vip_frame_solar_gold')) {
+        unlockedEventFrames.push('vip_solar_gold');
+      }
+      if (prem.ownedItemIds.includes('vip_frame_imperial_aurora')) {
+        unlockedEventFrames.push('vip_imperial_aurora');
+      }
+    }
+    if (
+      profile.equippedFrame === 'vip_solar_gold' ||
+      profile.equippedFrame === 'vip_imperial_aurora'
+    ) {
+      unlockedEventFrames.push(profile.equippedFrame);
+    }
+    return evaluatePlayerFrames(profile.rankTier, profile.peakRankTier, unlockedEventFrames);
+  }, [profile.rankTier, profile.peakRankTier, profile.equippedFrame, isSelf, accountId]);
   const activeTitleMeta = getBakeryTitleMeta(equippedTitle);
 
   const totalMatches = profile.wins + profile.losses;
@@ -584,6 +619,51 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Acceso directo a Apariencia y Estilo del Chef 3D y Fachada (solo en tu propio perfil) */}
+                {isSelf && (
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#e6be86] bg-gradient-to-r from-[#fff8ea] to-[#fef1d8] p-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg border border-black/15 bg-[#2d1308] p-1">
+                        <span
+                          className="h-2.5 w-4 rounded-t-full"
+                          style={{
+                            backgroundColor: getChefOutfitConfig(ownEquippedOutfit).swatchHat,
+                          }}
+                        />
+                        <span
+                          className="mt-0.5 h-3.5 w-5 rounded-t-sm"
+                          style={{
+                            backgroundColor: getChefOutfitConfig(ownEquippedOutfit).swatchApron,
+                          }}
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-[10.5px] font-bold uppercase tracking-wider text-[#92400e]">
+                          {isEn ? '3D Chef Outfit & Facade' : 'Atuendo 3D del Chef y Fachada'}
+                        </span>
+                        <span className="block truncate text-xs font-extrabold text-[#361c10]">
+                          {isEn
+                            ? getChefOutfitConfig(ownEquippedOutfit).nameEn
+                            : getChefOutfitConfig(ownEquippedOutfit).nameEs}
+                        </span>
+                      </div>
+                    </div>
+                    {onOpenAppearanceStyle && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenAppearanceStyle();
+                        }}
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-b from-[#d97706] to-[#b45309] px-3 py-1.5 text-xs font-extrabold text-white shadow-2xs transition-colors hover:brightness-105"
+                      >
+                        <Shirt className="h-3.5 w-3.5" />
+                        <span>{isEn ? 'Appearance & Style' : 'Apariencia y Estilo'}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Marcos de Foto de Temporada 1 (solo en tu propio perfil) */}
                 {isSelf && (
@@ -996,6 +1076,26 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                   <span>{isEn ? 'Challenge to Duel' : 'Retar a duelo'}</span>
                 </button>
               )}
+            </div>
+          )}
+          {/* Enlace discreto de Política de Privacidad en el propio perfil */}
+          {isSelf && onOpenPrivacyPolicy && (
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#ead0a8] bg-[#fdf5e6] px-4 py-2">
+              <span className="text-[10.5px] font-semibold text-[#7a4b2a]">
+                {isEn ? 'Profile synced with Firestore' : 'Perfil sincronizado en Firestore'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playUiTap();
+                  onClose();
+                  onOpenPrivacyPolicy();
+                }}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#d6b384] bg-white px-2.5 py-1 text-[11px] font-bold text-[#5a3219] transition-colors hover:bg-[#ffeed2]"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-[#0d9488]" />
+                <span>{isEn ? 'Privacy Policy' : 'Política de Privacidad'}</span>
+              </button>
             </div>
           )}
         </div>

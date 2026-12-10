@@ -91,11 +91,32 @@ service cloud.firestore {
         || frame == 's1_hornero'
         || frame == 's1_artesanal'
         || frame == 's1_pastelero'
-        || frame == 's1_gran_maestro';
+        || frame == 's1_gran_maestro'
+        || frame == 'event_copa_horno_dorado'
+        || frame == 'vip_solar_gold'
+        || frame == 'vip_imperial_aurora';
     }
 
     function isValidSeasonId(seasonId) {
       return seasonId == 's1_horno_dorado';
+    }
+
+    function isValidWeekendCupEventId(eventId) {
+      return eventId is string
+        && eventId.size() == 19
+        && eventId.matches('^copa_horno_[0-9]{4}_w[0-9]{2}$');
+    }
+
+    function isValidWeekendCupMilestoneId(id) {
+      return id == 'cup_m1' || id == 'cup_m2' || id == 'cup_m3';
+    }
+
+    function isValidClaimedCupMilestones(ids) {
+      return ids is list
+        && ids.size() <= 3
+        && (ids.size() == 0 || isValidWeekendCupMilestoneId(ids[0]))
+        && (ids.size() <= 1 || isValidWeekendCupMilestoneId(ids[1]))
+        && (ids.size() <= 2 || isValidWeekendCupMilestoneId(ids[2]));
     }
 
     function isValidClaimedSeasonTiers(tiers) {
@@ -114,7 +135,11 @@ service cloud.firestore {
         || emoteId == 'hurry'
         || emoteId == 'golden_point'
         || emoteId == 'fire_icon'
-        || emoteId == 'croissant_icon';
+        || emoteId == 'croissant_icon'
+        || emoteId == 'vip_crown'
+        || emoteId == 'vip_champagne'
+        || emoteId == 'vip_diamond'
+        || emoteId == 'vip_star_chef';
     }
 
     function isValidDateKey(dateKey) {
@@ -139,6 +164,215 @@ service cloud.firestore {
 
     function isValidMatchmakingStatus(status) {
       return status == 'searching' || status == 'matched';
+    }
+
+    function isValidChefOutfit(outfit) {
+      return outfit == 'classic_white'
+        || outfit == 'artisan_leather'
+        || outfit == 'master_noir'
+        || outfit == 'champion_gold'
+        || outfit == 'vip_royal_chocolatier'
+        || outfit == 'vip_cyber_neon'
+        || outfit == 'vip_golden_oven_emperor'
+        || outfit == 'vip_imperial_chef';
+    }
+
+    function isValidVipCategory(cat) {
+      return cat == 'skins' || cat == 'decor' || cat == 'profile_duel' || cat == 'season_pass';
+    }
+
+    function isValidVipProvider(provider) {
+      return provider == 'google_play_billing'
+        || provider == 'stripe_web'
+        || provider == 'mercadopago_web'
+        || provider == 'sandbox_test';
+    }
+
+    function isValidVipSkuPriceMatch(skuId, priceMxn, priceUsd) {
+      return (
+        ((skuId == 'vip_decor_neon_vip_sign' || skuId == 'vip_frame_solar_gold' || skuId == 'vip_emotes_royal_pack')
+          && priceMxn == 19 && priceUsd == 0.99)
+        || ((skuId == 'vip_skin_royal_chocolatier' || skuId == 'vip_skin_cyber_neon' || skuId == 'vip_decor_marble_gold_wall' || skuId == 'vip_frame_imperial_aurora' || skuId == 'vip_fx_golden_confetti')
+          && priceMxn == 49 && priceUsd == 2.99)
+        || ((skuId == 'vip_skin_golden_emperor' || skuId == 'vip_decor_crystal_copper_oven' || skuId == 'vip_decor_gala_display')
+          && priceMxn == 99 && priceUsd == 4.99)
+        || ((skuId == 'vip_skin_imperial_particles' || skuId == 'vip_season_pass_s1')
+          && priceMxn == 149 && priceUsd == 7.99)
+      );
+    }
+
+    function isValidVipOwnedSkuList(ids) {
+      return ids is list
+        && ids.size() >= 1
+        && ids.size() <= 13
+        && ids.hasOnly([
+          'vip_skin_royal_chocolatier',
+          'vip_skin_cyber_neon',
+          'vip_skin_golden_emperor',
+          'vip_skin_imperial_particles',
+          'vip_decor_marble_gold_wall',
+          'vip_decor_crystal_copper_oven',
+          'vip_decor_gala_display',
+          'vip_decor_neon_vip_sign',
+          'vip_frame_solar_gold',
+          'vip_frame_imperial_aurora',
+          'vip_fx_golden_confetti',
+          'vip_emotes_royal_pack',
+          'vip_season_pass_s1'
+        ]);
+    }
+
+    function isValidVipDuelEffectId(effectId, ownedItemIds) {
+      return effectId == 'none'
+        || (effectId == 'vip_fx_golden_confetti' && ('vip_fx_golden_confetti' in ownedItemIds));
+    }
+
+    // Validation blueprint: PurchaseReceipt (matches firebase-blueprint.json)
+    function isValidPurchaseReceipt(data, receiptId) {
+      return data.keys().hasAll([
+          'receiptId',
+          'ownerId',
+          'skuId',
+          'category',
+          'priceMxn',
+          'priceUsd',
+          'currency',
+          'provider',
+          'environment',
+          'transactionToken',
+          'status',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'receiptId',
+          'ownerId',
+          'skuId',
+          'category',
+          'priceMxn',
+          'priceUsd',
+          'currency',
+          'provider',
+          'environment',
+          'transactionToken',
+          'status',
+          'createdAt'
+        ])
+        && isValidId(data.receiptId)
+        && data.receiptId == receiptId
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.skuId is string
+        && isValidVipCategory(data.category)
+        && data.priceMxn is int
+        && data.priceUsd is number
+        && isValidVipSkuPriceMatch(data.skuId, data.priceMxn, data.priceUsd)
+        && (data.currency == 'MXN' || data.currency == 'USD')
+        && isValidVipProvider(data.provider)
+        && (data.environment == 'production' || data.environment == 'sandbox')
+        && data.transactionToken is string
+        && data.transactionToken.size() >= 12 && data.transactionToken.size() <= 52
+        && data.transactionToken.matches('^VIP-[A-Z0-9]{8,48}$')
+        && data.status == 'verified'
+        && data.createdAt is timestamp;
+    }
+
+    // Validation blueprint: PremiumInventory (matches firebase-blueprint.json)
+    function isValidPremiumInventory(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'ownedItemIds',
+          'equippedDuelEffectId',
+          'seasonPassActive',
+          'seasonPassId',
+          'claimedVipPassTiers',
+          'lastReceiptId',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'ownedItemIds',
+          'equippedDuelEffectId',
+          'seasonPassActive',
+          'seasonPassId',
+          'claimedVipPassTiers',
+          'lastReceiptId',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidVipOwnedSkuList(data.ownedItemIds)
+        && isValidVipDuelEffectId(data.equippedDuelEffectId, data.ownedItemIds)
+        && data.seasonPassActive is bool
+        && data.seasonPassActive == ('vip_season_pass_s1' in data.ownedItemIds)
+        && isValidSeasonId(data.seasonPassId)
+        && isValidClaimedSeasonTiers(data.claimedVipPassTiers)
+        && (data.seasonPassActive || data.claimedVipPassTiers.size() == 0)
+        && isValidId(data.lastReceiptId)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendGiftType(giftType) {
+      return giftType == 'coins_box' || giftType == 'artisan_ingredients';
+    }
+
+    function isValidFriendGiftStatus(status) {
+      return status == 'pending' || status == 'claimed';
+    }
+
+    // Validation blueprint: DailyFriendGift (matches firebase-blueprint.json)
+    function isValidDailyFriendGift(data, giftId) {
+      return data.keys().hasAll([
+          'giftId',
+          'senderUid',
+          'senderBakeryName',
+          'senderTagCode',
+          'senderFullTag',
+          'recipientUid',
+          'dateKey',
+          'giftType',
+          'rewardCoins',
+          'rewardFlour',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'giftId',
+          'senderUid',
+          'senderBakeryName',
+          'senderTagCode',
+          'senderFullTag',
+          'recipientUid',
+          'dateKey',
+          'giftType',
+          'rewardCoins',
+          'rewardFlour',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.giftId)
+        && data.giftId == giftId
+        && isValidId(data.senderUid)
+        && isValidId(data.recipientUid)
+        && data.senderUid != data.recipientUid
+        && data.senderBakeryName is string
+        && data.senderBakeryName.size() >= 1 && data.senderBakeryName.size() <= 64
+        && data.senderTagCode is string
+        && data.senderTagCode.size() == 4
+        && data.senderTagCode.matches('^[0-9]{4}$')
+        && data.senderFullTag is string
+        && data.senderFullTag.size() >= 6 && data.senderFullTag.size() <= 70
+        && isValidDateKey(data.dateKey)
+        && isValidFriendGiftType(data.giftType)
+        && data.rewardCoins is int
+        && data.rewardCoins >= 0 && data.rewardCoins <= 500
+        && data.rewardFlour is int
+        && data.rewardFlour >= 0 && data.rewardFlour <= 20
+        && isValidFriendGiftStatus(data.status)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // Validation blueprint: SeasonProgressState (matches firebase-blueprint.json)
@@ -167,6 +401,41 @@ service cloud.firestore {
         && isValidRankTier(data.peakRankTier)
         && isValidRankDivision(data.peakRankDivision)
         && isValidClaimedSeasonTiers(data.claimedTiers)
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: WeekendCupEventProgress (matches firebase-blueprint.json)
+    function isValidWeekendCupEvent(data, userId, eventId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'eventId',
+          'cupPoints',
+          'duelsPlayed',
+          'duelsWon',
+          'claimedMilestones',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'eventId',
+          'cupPoints',
+          'duelsPlayed',
+          'duelsWon',
+          'claimedMilestones',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidWeekendCupEventId(data.eventId)
+        && data.eventId == eventId
+        && data.cupPoints is int
+        && data.cupPoints >= 0 && data.cupPoints <= 99999
+        && data.duelsPlayed is int
+        && data.duelsPlayed >= 0 && data.duelsPlayed <= 9999
+        && data.duelsWon is int
+        && data.duelsWon >= 0 && data.duelsWon <= data.duelsPlayed
+        && isValidClaimedCupMilestones(data.claimedMilestones)
         && data.updatedAt is timestamp;
     }
 
@@ -448,6 +717,7 @@ service cloud.firestore {
           'avatarPreset',
           'equippedTitle',
           'equippedFrame',
+          'equippedOutfit',
           'createdAt',
           'updatedAt'
         ])
@@ -489,6 +759,7 @@ service cloud.firestore {
         && (!('avatarPreset' in data) || isValidAvatarPreset(data.avatarPreset))
         && (!('equippedTitle' in data) || isValidEquippedTitle(data.equippedTitle))
         && (!('equippedFrame' in data) || isValidAvatarFrame(data.equippedFrame))
+        && (!('equippedOutfit' in data) || isValidChefOutfit(data.equippedOutfit))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1038,6 +1309,87 @@ service cloud.firestore {
           ]);
         allow delete: if false;
       }
+
+      // Private per-user Weekend Cup ('Copa del Horno Dorado') Cup Points & milestone rewards
+      match /weekendEvents/{eventId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidWeekendCupEventId(eventId) && isOwner(userId);
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidWeekendCupEventId(eventId)
+          && isOwner(userId)
+          && isValidWeekendCupEvent(incoming(), userId, eventId)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidWeekendCupEventId(eventId)
+          && isOwner(userId)
+          && isValidWeekendCupEvent(incoming(), userId, eventId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().eventId == existing().eventId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'cupPoints',
+            'duelsPlayed',
+            'duelsWon',
+            'claimedMilestones',
+            'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      // Private per-user VIP Boutique entitlements (strictly gated by atomic verified purchase receipts)
+      match /premiumInventory/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && docId == 'main' && isOwner(userId);
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && docId == 'main'
+          && isOwner(userId)
+          && isValidPremiumInventory(incoming(), userId)
+          && incoming().ownedItemIds.size() == 1
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/purchaseReceipts/$(incoming().lastReceiptId))
+          && getAfter(/databases/$(database)/documents/purchaseReceipts/$(incoming().lastReceiptId)).data.ownerId == request.auth.uid
+          && getAfter(/databases/$(database)/documents/purchaseReceipts/$(incoming().lastReceiptId)).data.status == 'verified'
+          && incoming().ownedItemIds[0] == getAfter(/databases/$(database)/documents/purchaseReceipts/$(incoming().lastReceiptId)).data.skuId;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && docId == 'main'
+          && isOwner(userId)
+          && isValidPremiumInventory(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().seasonPassId == existing().seasonPassId
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Verified VIP purchase unlock linked atomically to a brand-new purchaseReceipt
+            (
+              incoming().lastReceiptId != existing().lastReceiptId
+              && incoming().ownedItemIds.size() == existing().ownedItemIds.size() + 1
+              && incoming().ownedItemIds.hasAll(existing().ownedItemIds)
+              && existsAfter(/databases/$(database)/documents/purchaseReceipts/$(incoming().lastReceiptId))
+              && getAfter(/databases/$(database)/documents/purchaseReceipts/$(incoming().lastReceiptId)).data.ownerId == request.auth.uid
+              && getAfter(/databases/$(database)/documents/purchaseReceipts/$(incoming().lastReceiptId)).data.status == 'verified'
+              && getAfter(/databases/$(database)/documents/purchaseReceipts/$(incoming().lastReceiptId)).data.skuId in incoming().ownedItemIds
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'ownedItemIds',
+                'equippedDuelEffectId',
+                'seasonPassActive',
+                'lastReceiptId',
+                'updatedAt'
+              ])
+            )
+            // Action 2: Cosmetic preference toggle or claiming unlocked VIP Pass tier (cannot alter ownedItemIds or seasonPassActive)
+            || (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'equippedDuelEffectId',
+                'claimedVipPassTiers',
+                'updatedAt'
+              ])
+            )
+          );
+        allow delete: if false;
+      }
     }
 
     // Private per-user cloud bakery save (strictly owner-only, no list)
@@ -1118,6 +1470,7 @@ service cloud.firestore {
             'avatarPreset',
             'equippedTitle',
             'equippedFrame',
+            'equippedOutfit',
             'updatedAt'
           ])
           // Action 2: Competitive rank / LP update after duel
@@ -1150,6 +1503,11 @@ service cloud.firestore {
           // Action 6: Equippable Season 1 profile photo frame update
           || incoming().diff(existing()).affectedKeys().hasOnly([
             'equippedFrame',
+            'updatedAt'
+          ])
+          // Action 7: Equippable 3D Chef outfit update
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'equippedOutfit',
             'updatedAt'
           ])
         );
@@ -1393,6 +1751,63 @@ service cloud.firestore {
       allow delete: if isVerifiedUser()
         && isValidId(ticketUid)
         && isOwner(ticketUid);
+    }
+
+    // Daily social gifts between friends (1x/day per friend, zero cost to sender)
+    match /friendGifts/{giftId} {
+      allow get: if isSignedIn()
+        && isValidId(giftId)
+        && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid)
+        && request.query.limit <= 50;
+      allow create: if isVerifiedUser()
+        && isValidId(giftId)
+        && isValidDailyFriendGift(incoming(), giftId)
+        && incoming().senderUid == request.auth.uid
+        && incoming().recipientUid != request.auth.uid
+        && incoming().status == 'pending'
+        && giftId == (incoming().senderUid + '__' + incoming().recipientUid + '__' + incoming().dateKey)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(giftId)
+        && isValidDailyFriendGift(incoming(), giftId)
+        && existing().recipientUid == request.auth.uid
+        && existing().status == 'pending'
+        && incoming().status == 'claimed'
+        && incoming().giftId == existing().giftId
+        && incoming().senderUid == existing().senderUid
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().dateKey == existing().dateKey
+        && incoming().giftType == existing().giftType
+        && incoming().rewardCoins == existing().rewardCoins
+        && incoming().rewardFlour == existing().rewardFlour
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Immutable verified VIP Boutique purchase receipts (owner-only read, atomic create with premiumInventory, zero update/delete)
+    match /purchaseReceipts/{receiptId} {
+      allow get: if isSignedIn()
+        && isValidId(receiptId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn()
+        && existing().ownerId == request.auth.uid
+        && request.query.limit <= 30;
+      allow create: if isVerifiedUser()
+        && isValidId(receiptId)
+        && isValidPurchaseReceipt(incoming(), receiptId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/premiumInventory/main);
+      allow update: if false;
+      allow delete: if false;
     }
   }
 }

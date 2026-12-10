@@ -100,8 +100,10 @@ import {
   getPricingTierFromRatio,
   getStationStarRecipeForProduct,
   hasOwnedShopBaseItem,
+  isLeagueRecipeId,
   isProductEligibleForOrders,
   isProductInSeason,
+  LEAGUE_PRODUCT_IDS,
   MAX_HELPER_SKILL_LEVEL,
   MAX_MOVABLE_ITEM_LEVEL,
   MovableObjectId,
@@ -172,6 +174,7 @@ interface ManagementDockProps {
   onMaintainEquipment?: (station: EquipmentStationKey) => void;
   onMaintainAllEquipment?: () => void;
   onOpenDailySpecialBoard?: () => void;
+  onOpenLeague?: () => void;
 }
 
 export const ManagementDock: React.FC<ManagementDockProps> = ({
@@ -219,6 +222,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
   onMaintainEquipment,
   onMaintainAllEquipment,
   onOpenDailySpecialBoard,
+  onOpenLeague,
 }) => {
   const { lang, text } = useLanguage();
   const t = text.dock;
@@ -257,6 +261,15 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
     `${c.day} ${snapshot.economy.dayNumber}`;
 
   const rawBakeProductIds: ProductId[] = [
+    ...LEAGUE_PRODUCT_IDS.filter((lid) =>
+      isProductEligibleForOrders(
+        lid,
+        snapshot.level,
+        snapshot.products[lid],
+        snapshot.ownedShopItems,
+        snapshot.currentCountryCode,
+      ),
+    ),
     ...COUNTRY_RECIPE_IDS.filter((rid) =>
       isProductEligibleForOrders(
         rid,
@@ -1019,6 +1032,7 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                   snapshot.seasonalTheme.theme,
                   snapshot.currentCountryCode,
                 );
+                const isLeagueRecipe = isLeagueRecipeId(pid);
                 const starCfg = getStationStarRecipeForProduct(pid, snapshot.unlockedFloorZones);
                 const isPriority = snapshot.priorityRecommendation?.productId === pid;
                 const urgentCount = snapshot.urgentProductCounts?.[pid] ?? 0;
@@ -1033,23 +1047,27 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                     className={`flex flex-col justify-between rounded-lg border p-1 shadow-2xs sm:p-1.5 ${
                       isUrgentNeed
                         ? 'border-[#ef4444]/80 bg-gradient-to-b from-[#fff5f5] to-[#fee2e2]/45 ring-1 ring-[#ef4444]/35'
-                        : isFeatured
-                          ? 'border-[#eab308] bg-gradient-to-b from-[#fffbeb] to-[#fef3c7] ring-1 ring-[#facc15]/50'
-                          : isPriority
-                            ? 'border-[#d97706] bg-gradient-to-b from-[#fffdf4] to-[#fef3c7]/60 ring-1 ring-[#f59e0b]/40'
-                            : urgentCount > 0
-                              ? 'border-[#f59e0b]/75 bg-[#fffaf0]'
-                              : inSeason
-                                ? 'border-[#d97706]/55 bg-[#fffaf2]'
-                                : originCountry
-                                  ? 'border-[#f59e0b]/50 bg-[#fff9e2]'
-                                  : 'border-[#ecc38b]/55 bg-[#fffaf1]'
+                        : isLeagueRecipe
+                          ? 'border-[#d97706] bg-gradient-to-b from-[#fff9e6] to-[#fef0c7] ring-1 ring-[#f59e0b]/45'
+                          : isFeatured
+                            ? 'border-[#eab308] bg-gradient-to-b from-[#fffbeb] to-[#fef3c7] ring-1 ring-[#facc15]/50'
+                            : isPriority
+                              ? 'border-[#d97706] bg-gradient-to-b from-[#fffdf4] to-[#fef3c7]/60 ring-1 ring-[#f59e0b]/40'
+                              : urgentCount > 0
+                                ? 'border-[#f59e0b]/75 bg-[#fffaf0]'
+                                : inSeason
+                                  ? 'border-[#d97706]/55 bg-[#fffaf2]'
+                                  : originCountry
+                                    ? 'border-[#f59e0b]/50 bg-[#fff9e2]'
+                                    : 'border-[#ecc38b]/55 bg-[#fffaf1]'
                     }`}
                   >
                     <div>
                       <div className="flex items-start justify-between gap-1">
                         <span className="flex min-w-0 flex-1 items-start gap-1 text-[11px] leading-tight font-bold text-[#361c10]">
-                          {isFeatured ? (
+                          {isLeagueRecipe ? (
+                            <Trophy strokeWidth={2.2} className="mt-0.5 h-3 w-3 shrink-0 text-[#b45309]" />
+                          ) : isFeatured ? (
                             <ArtisanStarIcon filled strokeWidth={2} className="mt-0.5 h-3 w-3 shrink-0 text-[#d97706]" />
                           ) : (
                             originCountry && (
@@ -1059,6 +1077,11 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
                           <span className="break-words">{pText.name}</span>
                         </span>
                         <div className="flex shrink-0 items-center gap-0.5">
+                          {isLeagueRecipe && cfg.bonusXpPerSale && (
+                            <span className="font-mono-tabular text-[8.5px] font-black whitespace-nowrap text-[#92400e]">
+                              +{cfg.bonusXpPerSale} XP
+                            </span>
+                          )}
                           {urgentCount > 0 && (
                             <span
                               className={`font-mono-tabular rounded px-1 text-[8px] font-extrabold ${
@@ -3220,7 +3243,127 @@ export const ManagementDock: React.FC<ManagementDockProps> = ({
           })()}
 
           {activeTab === 'recipes' && (
-            <div className="flex flex-col gap-1.5 p-1">
+            <div className="flex flex-col gap-2 p-1">
+              {/* Bloque 1: Recetas Exclusivas de Liga Competitiva */}
+              <div className="rounded-xl border border-[#e3b052] bg-gradient-to-b from-[#fff8ea] to-[#fff2d6] p-2">
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 border-b border-[#e5c290] pb-1">
+                  <div className="min-w-0">
+                    <h4 className="flex items-center gap-1 text-[11px] font-black text-[#4a2010]">
+                      <Trophy className="h-3.5 w-3.5 shrink-0 text-[#b45309]" />
+                      <span>
+                        {lang === 'es'
+                          ? 'Recetas Exclusivas de Liga'
+                          : 'League-Exclusive Artisan Recipes'}
+                      </span>
+                    </h4>
+                    <p className="text-[9.5px] font-semibold text-[#784625]">
+                      {lang === 'es'
+                        ? 'Sube en Clasificatoria para hornear piezas premium de mayor precio ($), XP y reputación.'
+                        : 'Climb Ranked Leagues to bake premium pastries with higher cash ($), XP & reputation.'}
+                    </p>
+                  </div>
+                  {onOpenLeague && (
+                    <button
+                      type="button"
+                      onClick={onOpenLeague}
+                      className="inline-flex min-h-[26px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-2 py-0.5 text-[10px] font-black text-[#2a1106] shadow-2xs transition hover:brightness-105"
+                    >
+                      <Trophy className="h-3 w-3" />
+                      <span>{lang === 'es' ? 'Ir a Liga' : 'Open League'}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 md:grid-cols-4">
+                  {LEAGUE_PRODUCT_IDS.map((pid) => {
+                    const cfg = PRODUCTS_CATALOG[pid];
+                    const pState = snapshot.products[pid];
+                    if (!cfg) return null;
+                    const pText = getProductText(pid, lang);
+                    const unlocked = Boolean(pState?.unlocked);
+                    const tierLabelMap: Record<string, { es: string; en: string }> = {
+                      masa_madre: { es: 'Masa Madre', en: 'Sourdough' },
+                      hornero: { es: 'Hornero', en: 'Oven Master' },
+                      panadero_artesanal: { es: 'Panadero Artesanal', en: 'Artisan Baker' },
+                      maestro_pastelero: { es: 'Maestro Pastelero', en: 'Master Patissier' },
+                      gran_maestro: { es: 'Gran Maestro', en: 'Grandmaster' },
+                    };
+                    const reqTierName = cfg.requiredRankTier
+                      ? tierLabelMap[cfg.requiredRankTier]?.[lang] ?? cfg.requiredRankTier
+                      : '';
+                    return (
+                      <div
+                        key={pid}
+                        className={`flex flex-col justify-between rounded-lg border p-1.5 shadow-2xs ${
+                          unlocked
+                            ? 'border-[#10b981]/55 bg-gradient-to-b from-[#ecfdf5] to-white'
+                            : 'border-dashed border-[#d99b43]/70 bg-[#fffaf0]/90'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-1">
+                            <span className="min-w-0 flex-1 text-[10.5px] leading-tight font-extrabold text-[#361c10]">
+                              {pText.name}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded px-1 py-0.5 text-[8.5px] font-black whitespace-nowrap ${
+                                unlocked
+                                  ? 'bg-[#dcfce7] text-[#15803d]'
+                                  : 'bg-[#fef3c7] text-[#92400e]'
+                              }`}
+                            >
+                              {reqTierName}
+                            </span>
+                          </div>
+                          <div className="font-mono-tabular mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[9.5px] font-bold text-[#5c3116]">
+                            <span className="font-black text-[#047857]">
+                              ${(pState?.price ?? cfg.fairPrice).toFixed(2)}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#b45309]">+{cfg.bonusXpPerSale ?? 6} XP</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#7c2d12]">
+                              +{Math.round((cfg.bonusRatingPerSale ?? 0.03) * 100)}% Rep
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="mt-1.5 border-t border-[#e5c290]/60 pt-1">
+                          {unlocked ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onStartBake(pid);
+                                onChangeTab('bake');
+                              }}
+                              className="flex w-full cursor-pointer items-center justify-center gap-1 rounded-md bg-gradient-to-b from-[#16be7e] to-[#047857] py-1 text-[10px] font-black text-white shadow-2xs transition hover:brightness-105"
+                            >
+                              <Flame className="h-3 w-3" />
+                              <span>
+                                {lang === 'es'
+                                  ? `Hornear (${pState?.stock ?? 0} en vitrina)`
+                                  : `Bake (${pState?.stock ?? 0} in stock)`}
+                              </span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onOpenLeague?.()}
+                              className="flex w-full cursor-pointer items-center justify-center gap-1 rounded-md border border-[#d99b43]/70 bg-[#fff3d6] py-1 text-[9.5px] font-extrabold text-[#78350f] transition hover:bg-[#ffe8b3]"
+                            >
+                              <Lock className="h-3 w-3" />
+                              <span>
+                                {lang === 'es' ? `Liga ${reqTierName}` : `${reqTierName} League`}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="flex items-center justify-between border-b border-[#dfb580]/40 pb-1">
                 <div>
                   <h4 className="text-[11px] font-extrabold text-[#4a2010]">{t.recipesTitle}</h4>

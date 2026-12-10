@@ -13,6 +13,12 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { BakeryRankTier } from '../services/rankedEloService';
 import {
+  ChefOutfitId,
+  DEFAULT_CHEF_OUTFIT,
+  getChefOutfitConfig,
+} from '../services/chefStyleService';
+import { GraphicsQuality } from '../types/bakery';
+import {
   createNextGenPostPipeline,
   createVolumetricFireMaterial,
   createVolumetricGodRayMaterial,
@@ -24,9 +30,12 @@ import {
 export interface ColiseumLobbySceneProps {
   hostTier: BakeryRankTier;
   guestTier: BakeryRankTier;
+  hostOutfitId?: ChefOutfitId;
+  guestOutfitId?: ChefOutfitId;
   hostReady: boolean;
   guestReady: boolean;
   countdownActive: boolean;
+  graphicsQuality?: GraphicsQuality;
 }
 
 interface TierVisualSpec {
@@ -111,16 +120,19 @@ interface ChefHeroRig {
   shockRing: THREE.Mesh;
   shockRingMat: THREE.MeshBasicMaterial;
   plasmaFireMat: THREE.ShaderMaterial | null;
+  vipAuraGroup: THREE.Group | null;
   readyBurst: number;
 }
 
 function buildChefHeroRig(
   side: 'host' | 'guest',
   tier: BakeryRankTier,
+  outfitId: ChefOutfitId,
   maxAnisotropy: number,
   isSoftwareGl: boolean,
 ): ChefHeroRig {
   const spec = TIER_VISUAL_MAP[tier];
+  const outfit = getChefOutfitConfig(outfitId);
   const root = new THREE.Group();
   const isHost = side === 'host';
 
@@ -219,21 +231,24 @@ function buildChefHeroRig(
   root.add(bodyGroup);
 
   const bootMat = new THREE.MeshStandardMaterial({ color: 0x261710, roughness: 0.52, metalness: 0.15 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2a2730, roughness: 0.78 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: outfit.pantsHex, roughness: 0.78 });
   const jacketMat = new THREE.MeshStandardMaterial({
-    color: isHost ? 0xfaf3e6 : 0x232028,
-    roughness: 0.58,
+    color: outfit.jacketHex,
+    roughness: outfit.jacketRoughness,
     metalness: 0.04,
   });
   const apronMat = new THREE.MeshStandardMaterial({
-    color: isHost ? 0x7c2d12 : 0x1e3a5f,
-    roughness: 0.68,
+    color: outfit.apronHex,
+    roughness: outfit.apronRoughness,
+    metalness: outfit.apronMetalness,
     side: THREE.DoubleSide,
   });
   const scarfMat = new THREE.MeshStandardMaterial({
-    color: spec.trimColor,
+    color: outfit.scarfHex,
     roughness: 0.45,
     metalness: 0.25,
+    emissive: outfit.emissiveHex !== undefined ? new THREE.Color(outfit.emissiveHex) : new THREE.Color(0x000000),
+    emissiveIntensity: outfit.emissiveIntensity ? outfit.emissiveIntensity * 0.7 : 0,
     side: THREE.DoubleSide,
   });
   const skinMat = new THREE.MeshStandardMaterial({
@@ -339,9 +354,32 @@ function buildChefHeroRig(
   mouthMesh.rotation.z = Math.PI;
   headGroup.add(mouthMesh);
 
-  // Gorro de chef (Toque plisado con banda metálica de rango)
-  const toqueMat = new THREE.MeshStandardMaterial({ color: 0xfffcf5, roughness: 0.72 });
-  const toqueBand = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.245, 0.14, 18), trimMat);
+  // Gorro de chef (Toque plisado con acabado PBR del atuendo y banda de campeonato)
+  const hatEmissiveColor =
+    outfit.emissiveHex !== undefined
+      ? new THREE.Color(outfit.emissiveHex)
+      : outfit.id === 'champion_gold'
+        ? new THREE.Color(0x5a3e08)
+        : new THREE.Color(0x000000);
+  const hatEmissiveIntensity =
+    outfit.emissiveIntensity !== undefined
+      ? outfit.emissiveIntensity
+      : outfit.id === 'champion_gold'
+        ? 0.35
+        : 0;
+  const toqueMat = new THREE.MeshStandardMaterial({
+    color: outfit.hatHex,
+    roughness: outfit.hatRoughness,
+    metalness: outfit.hatMetalness,
+    emissive: hatEmissiveColor,
+    emissiveIntensity: hatEmissiveIntensity,
+  });
+  const toqueBandMat = new THREE.MeshStandardMaterial({
+    color: outfit.hatBandHex,
+    metalness: 0.65,
+    roughness: 0.28,
+  });
+  const toqueBand = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.245, 0.14, 18), toqueBandMat);
   toqueBand.position.y = 0.24;
   headGroup.add(toqueBand);
 
@@ -446,6 +484,28 @@ function buildChefHeroRig(
     rightArm.rotation.set(-0.22, 0, -0.28);
   }
 
+  // Partículas doradas orbitales para skins VIP (p. ej. Chef Imperial con Partículas)
+  let vipAuraGroup: THREE.Group | null = null;
+  if (outfit.hasParticles) {
+    vipAuraGroup = new THREE.Group();
+    vipAuraGroup.position.set(0, 1.35, 0);
+    const sparkGeo = new THREE.OctahedronGeometry(0.055, 0);
+    const sparkMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.65,
+      metalness: 0.85,
+      roughness: 0.15,
+    });
+    for (let s = 0; s < 10; s++) {
+      const ang = (s / 10) * Math.PI * 2;
+      const m = new THREE.Mesh(sparkGeo, sparkMat);
+      m.position.set(Math.cos(ang) * 0.62, Math.sin(s * 1.3) * 0.42, Math.sin(ang) * 0.62);
+      vipAuraGroup.add(m);
+    }
+    bodyGroup.add(vipAuraGroup);
+  }
+
   // Luz de contorno (Rim light) dedicada al chef
   const rimLight = new THREE.PointLight(spec.rimColor, 5.2, 7.5, 1.6);
   rimLight.position.set(isHost ? -1.15 : 1.15, 2.8, -1.1);
@@ -469,6 +529,7 @@ function buildChefHeroRig(
     shockRing,
     shockRingMat,
     plasmaFireMat,
+    vipAuraGroup,
     readyBurst: 0,
   };
 }
@@ -476,9 +537,12 @@ function buildChefHeroRig(
 export const ColiseumLobbyScene: React.FC<ColiseumLobbySceneProps> = ({
   hostTier,
   guestTier,
+  hostOutfitId = DEFAULT_CHEF_OUTFIT,
+  guestOutfitId = DEFAULT_CHEF_OUTFIT,
   hostReady,
   guestReady,
   countdownActive,
+  graphicsQuality = 'high',
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef({
@@ -500,6 +564,7 @@ export const ColiseumLobbyScene: React.FC<ColiseumLobbySceneProps> = ({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareWebGL();
+    const isBalancedMode = graphicsQuality !== 'high';
     const width = Math.max(320, container.clientWidth || 760);
     const height = Math.max(240, container.clientHeight || 560);
 
@@ -507,17 +572,18 @@ export const ColiseumLobbyScene: React.FC<ColiseumLobbySceneProps> = ({
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: !isSoftwareGl,
-        powerPreference: 'high-performance',
+        powerPreference: isBalancedMode ? 'default' : 'high-performance',
         alpha: false,
       });
     } catch {
       return;
     }
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1 : 2));
+    const dprCap = isSoftwareGl ? 1 : isBalancedMode ? 1.25 : 2;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
     renderer.setSize(width, height, false);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.16;
+    renderer.toneMappingExposure = 1.14;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -526,7 +592,7 @@ export const ColiseumLobbyScene: React.FC<ColiseumLobbySceneProps> = ({
     renderer.domElement.style.display = 'block';
     container.appendChild(renderer.domElement);
 
-    const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+    const maxAnisotropy = Math.min(isBalancedMode ? 4 : 8, renderer.capabilities.getMaxAnisotropy() || 1);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x130905);
@@ -540,17 +606,17 @@ export const ColiseumLobbyScene: React.FC<ColiseumLobbySceneProps> = ({
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.72;
+    scene.environmentIntensity = isBalancedMode ? 0.58 : 0.72;
     pmrem.dispose();
 
     // --- Iluminación cinematográfica del Coliseo ---
-    const hemi = new THREE.HemisphereLight(0xffdcb0, 0x261209, 0.75);
+    const hemi = new THREE.HemisphereLight(0xffdcb0, 0x261209, 0.78);
     scene.add(hemi);
 
     const keyDir = new THREE.DirectionalLight(0xffe1b5, 2.2);
     keyDir.position.set(4.5, 9.5, 6.2);
     keyDir.castShadow = !isSoftwareGl;
-    keyDir.shadow.mapSize.set(1024, 1024);
+    keyDir.shadow.mapSize.set(isBalancedMode ? 512 : 1024, isBalancedMode ? 512 : 1024);
     keyDir.shadow.bias = -0.0005;
     keyDir.shadow.camera.near = 1;
     keyDir.shadow.camera.far = 24;
@@ -564,7 +630,7 @@ export const ColiseumLobbyScene: React.FC<ColiseumLobbySceneProps> = ({
     furnaceGlowLight.position.set(0, 2.4, -4.6);
     scene.add(furnaceGlowLight);
 
-    if (!isSoftwareGl) {
+    if (!isSoftwareGl && !isBalancedMode) {
       RectAreaLightUniformsLib.init();
       const arenaSoftboxWarm = new THREE.RectAreaLight(0xffcf87, 3.2, 6.5, 2.2);
       arenaSoftboxWarm.position.set(-2.5, 5.4, 2.2);
@@ -811,27 +877,40 @@ export const ColiseumLobbyScene: React.FC<ColiseumLobbySceneProps> = ({
     if (particlesMesh.instanceColor) particlesMesh.instanceColor.needsUpdate = true;
     scene.add(particlesMesh);
 
-    // --- Dos Chefs Heroicos 3D sobre pedestales de rango ---
-    const hostRig = buildChefHeroRig('host', hostTier, maxAnisotropy, isSoftwareGl);
+    // --- Dos Chefs Heroicos 3D sobre pedestales de rango (con atuendos equipados) ---
+    const hostRig = buildChefHeroRig(
+      'host',
+      hostTier,
+      hostOutfitId,
+      maxAnisotropy,
+      isSoftwareGl,
+    );
     hostRig.root.position.set(-2.15, 0, 0.35);
     hostRig.root.rotation.y = 0.36;
     scene.add(hostRig.root);
 
-    const guestRig = buildChefHeroRig('guest', guestTier, maxAnisotropy, isSoftwareGl);
+    const guestRig = buildChefHeroRig(
+      'guest',
+      guestTier,
+      guestOutfitId,
+      maxAnisotropy,
+      isSoftwareGl,
+    );
     guestRig.root.position.set(2.15, 0, 0.35);
     guestRig.root.rotation.y = -0.36;
     scene.add(guestRig.root);
 
-    // --- Post-procesamiento cinematográfico (Bloom + Lens Flare + ACES) ---
-    const postPipeline: NextGenPostPipeline | null = isSoftwareGl
-      ? null
-      : createNextGenPostPipeline(renderer, scene, camera, width, height, {
-          enableSsao: false,
-          enableDof: false,
-          bloomStrength: 0.38,
-          bloomRadius: 0.42,
-          bloomThreshold: 0.88,
-        });
+    // --- Post-procesamiento cinematográfico (Bloom + ACES solo en Ultra Next-Gen) ---
+    const postPipeline: NextGenPostPipeline | null =
+      isSoftwareGl || isBalancedMode
+        ? null
+        : createNextGenPostPipeline(renderer, scene, camera, width, height, {
+            enableSsao: false,
+            enableDof: false,
+            bloomStrength: 0.34,
+            bloomRadius: 0.4,
+            bloomThreshold: 0.88,
+          });
 
     const handleResize = () => {
       if (!container) return;
@@ -902,6 +981,10 @@ export const ColiseumLobbyScene: React.FC<ColiseumLobbySceneProps> = ({
       if (rig.plasmaFireMat) {
         rig.plasmaFireMat.uniforms.uTime.value = t;
         rig.plasmaFireMat.uniforms.uIntensity.value = isReady ? 1.55 : 1.05;
+      }
+      if (rig.vipAuraGroup) {
+        rig.vipAuraGroup.rotation.y = t * 1.45;
+        rig.vipAuraGroup.position.y = 1.35 + Math.sin(t * 2.8) * 0.08;
       }
 
       // Onda expansiva de celebración al pulsar Listo
@@ -1041,7 +1124,7 @@ export const ColiseumLobbyScene: React.FC<ColiseumLobbySceneProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [hostTier, guestTier]);
+  }, [hostTier, guestTier, hostOutfitId, guestOutfitId, graphicsQuality]);
 
   return (
     <div

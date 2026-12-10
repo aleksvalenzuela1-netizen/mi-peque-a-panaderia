@@ -24,7 +24,10 @@ export type BakeryAvatarFrameId =
   | 's1_hornero'
   | 's1_artesanal'
   | 's1_pastelero'
-  | 's1_gran_maestro';
+  | 's1_gran_maestro'
+  | 'event_copa_horno_dorado'
+  | 'vip_solar_gold'
+  | 'vip_imperial_aurora';
 
 export const VALID_AVATAR_FRAMES: readonly BakeryAvatarFrameId[] = [
   'classic',
@@ -33,6 +36,9 @@ export const VALID_AVATAR_FRAMES: readonly BakeryAvatarFrameId[] = [
   's1_artesanal',
   's1_pastelero',
   's1_gran_maestro',
+  'event_copa_horno_dorado',
+  'vip_solar_gold',
+  'vip_imperial_aurora',
 ] as const;
 
 export const DEFAULT_EQUIPPED_FRAME: BakeryAvatarFrameId = 'classic';
@@ -48,6 +54,9 @@ export interface AvatarFrameMeta {
   outerGlow: string;
   accentHex: string;
   ornament: 'none' | 'bronze' | 'steel' | 'gold' | 'emerald' | 'imperial';
+  animated?: boolean;
+  vipExclusive?: boolean;
+  vipSkuId?: string;
 }
 
 export const AVATAR_FRAMES_CATALOG: readonly AvatarFrameMeta[] = [
@@ -122,6 +131,50 @@ export const AVATAR_FRAMES_CATALOG: readonly AvatarFrameMeta[] = [
     outerGlow: 'rgba(239, 68, 68, 0.58)',
     accentHex: '#f59e0b',
     ornament: 'imperial',
+  },
+  {
+    id: 'event_copa_horno_dorado',
+    requiredTier: null,
+    nameEs: 'Copa Horno Dorado',
+    nameEn: 'Golden Hearth Cup',
+    unlockHintEs: 'Evento Fin de Semana · Completa el Hito 3 de la Copa.',
+    unlockHintEn: 'Weekend Event · Claim Milestone 3 of the Golden Hearth Cup.',
+    ringGradient: 'linear-gradient(135deg, #fef9c3 0%, #f59e0b 42%, #b45309 78%, #fde047 100%)',
+    outerGlow: 'rgba(245, 158, 11, 0.65)',
+    accentHex: '#fbbf24',
+    ornament: 'imperial',
+  },
+  {
+    id: 'vip_solar_gold',
+    requiredTier: null,
+    nameEs: 'Halo Solar Dorado (VIP)',
+    nameEn: 'Solar Gold Halo (VIP)',
+    unlockHintEs: 'Exclusivo VIP · Boutique Premium.',
+    unlockHintEn: 'VIP Exclusive · Premium Boutique.',
+    ringGradient:
+      'conic-gradient(from 0deg, #fef08a 0deg, #f59e0b 90deg, #fffbeb 180deg, #d97706 270deg, #fef08a 360deg)',
+    outerGlow: 'rgba(250, 204, 21, 0.78)',
+    accentHex: '#fde047',
+    ornament: 'gold',
+    animated: true,
+    vipExclusive: true,
+    vipSkuId: 'vip_frame_solar_gold',
+  },
+  {
+    id: 'vip_imperial_aurora',
+    requiredTier: null,
+    nameEs: 'Corona Imperial Animada (VIP)',
+    nameEn: 'Animated Imperial Crown (VIP)',
+    unlockHintEs: 'Exclusivo VIP · Boutique Premium.',
+    unlockHintEn: 'VIP Exclusive · Premium Boutique.',
+    ringGradient:
+      'conic-gradient(from 0deg, #fde047 0deg, #e11d48 110deg, #fff7ed 180deg, #7c3aed 265deg, #fde047 360deg)',
+    outerGlow: 'rgba(225, 29, 72, 0.72)',
+    accentHex: '#fbbf24',
+    ornament: 'imperial',
+    animated: true,
+    vipExclusive: true,
+    vipSkuId: 'vip_frame_imperial_aurora',
   },
 ] as const;
 
@@ -366,12 +419,20 @@ export function evaluateSeasonRewards(
 export function evaluatePlayerFrames(
   currentTier: BakeryRankTier,
   peakTier?: BakeryRankTier,
+  unlockedEventFrames?: ReadonlyArray<string>,
 ): EvaluatedAvatarFrame[] {
   const highestIdx = Math.max(
     getTierOrderIndex(currentTier),
     peakTier ? getTierOrderIndex(peakTier) : 0,
   );
+  const eventSet = new Set(unlockedEventFrames ?? []);
   return AVATAR_FRAMES_CATALOG.map((frame) => {
+    if (frame.id === 'event_copa_horno_dorado' || frame.vipExclusive) {
+      return {
+        ...frame,
+        unlocked: eventSet.has(frame.id) || Boolean(frame.vipSkuId && eventSet.has(frame.vipSkuId)),
+      };
+    }
     const unlocked =
       frame.requiredTier === null || highestIdx >= getTierOrderIndex(frame.requiredTier);
     return { ...frame, unlocked };

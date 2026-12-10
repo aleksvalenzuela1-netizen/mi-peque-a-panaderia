@@ -16,6 +16,7 @@ import {
   Cloud,
   CloudOff,
   Copy,
+  Crown,
   Eye,
   EyeOff,
   Gift,
@@ -94,6 +95,8 @@ interface TitleScreenProps {
   onUserChange: (user: AuthUser | null) => void;
   onPlay: () => void;
   onNewGame?: () => void;
+  onOpenVipBoutique?: () => void;
+  onOpenFullPrivacyPage?: () => void;
 }
 
 const TITLE_COVER_IMAGE_URL =
@@ -132,6 +135,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onUserChange,
   onPlay,
   onNewGame,
+  onOpenVipBoutique,
+  onOpenFullPrivacyPage,
 }) => {
   const isCrazyGamesPortal = AdManager.isCrazyGamesPortal();
   const [titleSettingsOpen, setTitleSettingsOpen] = useState(false);
@@ -918,6 +923,24 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <Settings className="h-3.5 w-3.5 shrink-0" />
           <span className="hidden lg:inline">{text.performance.titleSettingsBtn}</span>
         </button>
+
+        {onOpenVipBoutique && (
+          <>
+            <span aria-hidden="true" className="h-3.5 w-px bg-[#dfaf68]/45" />
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiStart();
+                onOpenVipBoutique();
+              }}
+              className="flex h-6 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-full border border-[#fde047] bg-gradient-to-b from-[#331909] to-[#1f0f06] px-2 text-[10px] font-black text-[#fef08a] shadow-sm transition-transform hover:scale-105 whitespace-nowrap"
+              title={lang === 'en' ? 'Open VIP Boutique' : 'Abrir Boutique VIP'}
+            >
+              <Crown className="h-3 w-3 shrink-0 text-[#fde047]" />
+              <span>{lang === 'en' ? 'VIP Boutique' : 'Boutique VIP'}</span>
+            </button>
+          </>
+        )}
         </div>
       </div>
 
@@ -1899,8 +1922,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
       )}
 
-      {/* Modal de Política de Privacidad e Información (AdSense & Créditos) */}
-      <PrivacyAboutModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
+      {/* Modal de Política de Privacidad e Información (Firestore, AdSense y Play Store) */}
+      <PrivacyAboutModal
+        open={privacyOpen}
+        onClose={() => setPrivacyOpen(false)}
+        onOpenFullPage={onOpenFullPrivacyPage}
+      />
     </div>
   );
 };

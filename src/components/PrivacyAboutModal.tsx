@@ -1,39 +1,67 @@
 /**
  * @file PrivacyAboutModal.tsx
- * @description Modal compacto y desplazable de Política de Privacidad, Cookies/Anuncios
- * (cumplimiento Google AdSense / H5 Games) y Créditos para Miga Mía.
- * Respeta estrictamente 100dvh (max-w-[92vw] max-h-[78dvh]) sin backdrop-filter.
+ * @description Modal compacto y desplazable de Política de Privacidad (Firestore,
+ * perfil de jugador, amigos, guardado local, anuncios opcionales y URL pública
+ * lista para Web / Google Play Console).
  */
 
-import React from 'react';
-import { Cookie, Database, Info, ShieldCheck, X } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  Check,
+  Cloud,
+  Cookie,
+  Copy,
+  Database,
+  ExternalLink,
+  Info,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { getPublicPrivacyPolicyUrl } from './PrivacyPolicyPage';
 
 interface PrivacyAboutModalProps {
   open: boolean;
   onClose: () => void;
+  onOpenFullPage?: () => void;
 }
 
-export const PrivacyAboutModal: React.FC<PrivacyAboutModalProps> = ({ open, onClose }) => {
+export const PrivacyAboutModal: React.FC<PrivacyAboutModalProps> = ({
+  open,
+  onClose,
+  onOpenFullPage,
+}) => {
   const { lang, text } = useLanguage();
+  const [copiedUrl, setCopiedUrl] = useState(false);
+
   if (!open) return null;
 
   const isEn = lang === 'en';
+  const publicUrl = getPublicPrivacyPolicyUrl();
+
+  const handleCopyPublicUrl = () => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(publicUrl).then(() => {
+        setCopiedUrl(true);
+        window.setTimeout(() => setCopiedUrl(false), 2200);
+      });
+    }
+  };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#241108]/74 p-2.5 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#241108]/76 p-2.5 sm:p-4"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="privacy-about-title"
-        className="flex max-h-[78dvh] w-full max-w-[92vw] flex-col overflow-hidden rounded-2xl border-2 border-[#f2b857]/90 bg-[#fffcf5] text-[#361c10] shadow-2xl sm:max-w-[540px]"
+        className="flex max-h-[82dvh] w-full max-w-[94vw] flex-col overflow-hidden rounded-2xl border-2 border-[#f2b857]/90 bg-[#fffcf5] text-[#361c10] shadow-2xl sm:max-w-[560px]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Encabezado fijo */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#4a2c18] via-[#6b3a1c] to-[#4a2c18] px-4 py-2 text-[#fff9ef]">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#4a2c18] via-[#6b3a1c] to-[#4a2c18] px-4 py-2.5 text-[#fff9ef]">
           <div className="flex min-w-0 items-center gap-2">
             <ShieldCheck className="h-4 w-4 shrink-0 text-[#ffd54f]" />
             <div className="min-w-0">
@@ -41,12 +69,12 @@ export const PrivacyAboutModal: React.FC<PrivacyAboutModalProps> = ({ open, onCl
                 id="privacy-about-title"
                 className="font-display truncate text-sm font-bold leading-tight text-[#fff9ef] sm:text-base"
               >
-                {isEn ? 'Privacy Policy & About Miga Mía' : 'Política de Privacidad e Información'}
+                {isEn ? 'Privacy Policy & Info' : 'Política de Privacidad e Información'}
               </h2>
               <p className="truncate text-[10px] font-medium text-[#ffd54f]">
                 {isEn
-                  ? 'Local saves, web advertising disclosure & game credits'
-                  : 'Guardado local, transparencia de anuncios web y créditos'}
+                  ? 'Firestore profile sync, local saves & Play Store disclosure'
+                  : 'Perfil en Firestore, guardado local y transparencia Web/Android'}
               </p>
             </div>
           </div>
@@ -63,76 +91,120 @@ export const PrivacyAboutModal: React.FC<PrivacyAboutModalProps> = ({ open, onCl
         </div>
 
         {/* Cuerpo desplazable */}
-        <div className="bakery-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3 text-[11px] leading-relaxed text-[#5c361c] sm:p-3.5">
-          {/* 1. Almacenamiento local */}
-          <section className="rounded-xl border border-[#e3be8a] bg-[#fffaf0] p-2.5">
+        <div className="bakery-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3 text-[11.5px] leading-relaxed text-[#5c361c] sm:p-4">
+          {/* 1. Perfil y datos sincronizados en Firestore */}
+          <section className="rounded-xl border border-[#e3be8a] bg-[#fffaf0] p-3">
             <h3 className="flex items-center gap-1.5 text-xs font-extrabold text-[#361c10]">
-              <Database className="h-3.5 w-3.5 shrink-0 text-[#0d9488]" />
+              <Cloud className="h-3.5 w-3.5 shrink-0 text-[#0d9488]" />
               <span>
                 {isEn
-                  ? '1. Local Game Saves (localStorage & Offline Cache)'
-                  : '1. Guardado Local de Partidas (localStorage y Caché Offline)'}
+                  ? '1. Player Profile & Competitive Sync (Firestore)'
+                  : '1. Perfil de Jugador y Liga en la Nube (Firestore)'}
               </span>
             </h3>
             <p className="mt-1">
               {isEn
-                ? 'Miga Mía stores your bakery progress, unlocked cities, placed ovens/furniture, staff hires, upgrade levels, audio preferences, and language selection directly in your browser using localStorage and an offline Service Worker cache. Your saved data remains on your device and is never sold to third parties. You may erase your saved progress at any time from in-game Settings or your browser site settings.'
-                : 'Miga Mía guarda el progreso de tu panadería, ciudades desbloqueadas, hornos y mobiliario colocado, personal contratado, niveles de mejora, ajustes de audio e idioma directamente en tu navegador mediante localStorage y caché offline (Service Worker). Tus datos guardados permanecen en tu dispositivo y nunca se venden a terceros. Puedes borrar tu progreso en cualquier momento desde Ajustes del juego o la configuración del navegador.'}
+                ? 'When you play signed in, we sync only gameplay fields in Google Cloud Firestore: your bakery name (bakeryName), 4-digit tag (#0000), chosen avatar, competitive rank/LP/ELO, equipped chef outfit/title/frame, recent duel history, friends list, active duel rooms, and daily zero-cost friend gifts. Your email stays strictly private to your own account and is never shown publicly or sold.'
+                : 'Al jugar con tu cuenta sincronizamos únicamente datos de partida en Google Cloud Firestore: nombre de panadería (bakeryName), código (#0000), avatar elegido, rango/LP/ELO, estilo equipado, historial reciente de duelos, amigos, salas de duelo y regalos diarios sin costo. Tu correo permanece estrictamente privado en tu cuenta y nunca se muestra a otros ni se vende.'}
             </p>
           </section>
 
-          {/* 2. Cookies y Publicidad Web (Google AdSense / H5 Games) */}
-          <section className="rounded-xl border border-[#e3be8a] bg-[#fffaf0] p-2.5">
+          {/* 2. Almacenamiento local */}
+          <section className="rounded-xl border border-[#e3be8a] bg-[#fffaf0] p-3">
+            <h3 className="flex items-center gap-1.5 text-xs font-extrabold text-[#361c10]">
+              <Database className="h-3.5 w-3.5 shrink-0 text-[#b45309]" />
+              <span>
+                {isEn
+                  ? '2. Local Saves & Device Preferences'
+                  : '2. Guardado Local y Preferencias del Dispositivo'}
+              </span>
+            </h3>
+            <p className="mt-1">
+              {isEn
+                ? 'Offline bakery progress, furniture placement, audio settings, language, and graphics quality (Ultra Next-Gen / Balanced) are saved locally via localStorage and PWA cache. You can reset local data at any time in Settings.'
+                : 'El progreso offline de tu panadería, muebles colocados, audio, idioma y calidad gráfica (Ultra Next-Gen / Equilibrado) se guardan en localStorage y caché PWA. Puedes restablecerlos cuando quieras desde Ajustes.'}
+            </p>
+          </section>
+
+          {/* 3. Anuncios opcionales y control */}
+          <section className="rounded-xl border border-[#e3be8a] bg-[#fffaf0] p-3">
             <h3 className="flex items-center gap-1.5 text-xs font-extrabold text-[#361c10]">
               <Cookie className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
               <span>
                 {isEn
-                  ? '2. Cookies & Third-Party Web Advertising (Google AdSense)'
-                  : '2. Cookies y Publicidad Web de Terceros (Google AdSense)'}
+                  ? '3. Optional Rewarded Ads & User Control'
+                  : '3. Anuncios Opcionales y Control del Jugador'}
               </span>
             </h3>
             <p className="mt-1">
               {isEn
-                ? 'Miga Mía is free to play and may display optional rewarded video advertisements triggered only when you choose a bonus (such as 2× revenue, free tickets, bonus flour, or duel rematch). When served through third-party ad partners including Google AdSense / Google H5 Games Ads, Google and its partners may use cookies or device identifiers to serve ads based on your prior visits to this or other websites.'
-                : 'Miga Mía es gratuito y puede mostrar anuncios recompensados opcionales que solo se activan cuando eliges una bonificación (como 2× ganancias, tickets gratis, harina extra o revancha de duelo). Cuando se muestran mediante socios publicitarios externos como Google AdSense / Google H5 Games Ads, Google y sus socios pueden utilizar cookies o identificadores del dispositivo para mostrar anuncios basados en tus visitas previas a este u otros sitios web.'}
-            </p>
-            <p className="mt-1 text-[10.5px] font-medium text-[#6b4228]">
-              {isEn
-                ? 'You can manage or opt out of personalized advertising at any time via Google Ads Settings (adssettings.google.com) or aboutads.info.'
-                : 'Puedes gestionar o desactivar la publicidad personalizada en cualquier momento en Configuración de Anuncios de Google (adssettings.google.com) o en aboutads.info.'}
+                ? 'Optional rewarded ads only run when you tap a bonus. Third-party ad partners (Google AdSense / AdMob) may use cookies or ad IDs per their policies. We never collect payment cards, precise GPS location, or phone contacts.'
+                : 'Los anuncios recompensados solo aparecen si eliges activar una bonificación voluntaria. Socios como Google AdSense / AdMob pueden usar cookies o identificadores publicitarios según sus políticas. Nunca recopilamos tarjetas de pago, GPS preciso ni contactos.'}
             </p>
           </section>
 
-          {/* 3. Privacidad y Seguridad */}
-          <section className="rounded-xl border border-[#e3be8a] bg-[#fffaf0] p-2.5">
-            <h3 className="flex items-center gap-1.5 text-xs font-extrabold text-[#361c10]">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
-              <span>
-                {isEn ? '3. Data Minimization & User Control' : '3. Minimización de Datos y Control'}
-              </span>
-            </h3>
-            <p className="mt-1">
-              {isEn
-                ? 'We do not collect sensitive personal information, payment card details, or precise GPS location. Optional guest or local profile labels stay strictly in your browser storage. When installed as a Progressive Web App (PWA), the app runs locally in standalone mode with the exact same privacy protections.'
-                : 'No recopilamos datos personales sensibles, tarjetas de pago ni ubicación GPS precisa. Los perfiles locales o de invitado permanecen estrictamente en el almacenamiento de tu navegador. Al instalar el juego como aplicación web (PWA), funciona localmente en modo independiente con las mismas garantías de privacidad.'}
-            </p>
+          {/* 4. URL pública para Web y Google Play Console */}
+          <section className="rounded-xl border border-[#14b8a6]/45 bg-[#f0fdfa] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-xs font-extrabold text-[#115e59]">
+                  {isEn
+                    ? 'Public Privacy Policy URL (Web / Play Console)'
+                    : 'URL Pública de Política de Privacidad (Web / Play Console)'}
+                </h3>
+                <p className="mt-0.5 break-all font-mono text-[10.5px] text-[#0f766e]">
+                  {publicUrl}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleCopyPublicUrl}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#0d9488]/45 bg-white px-2.5 py-1 text-[11px] font-bold text-[#0f766e] hover:bg-[#ccfbf1]/40"
+                >
+                  {copiedUrl ? (
+                    <>
+                      <Check className="h-3 w-3" />
+                      <span>{isEn ? 'Copied' : 'Copiada'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" />
+                      <span>{isEn ? 'Copy URL' : 'Copiar URL'}</span>
+                    </>
+                  )}
+                </button>
+                {onOpenFullPage && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenFullPage();
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0d9488] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#0f766e]"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>{isEn ? 'Full Page' : 'Ver página'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
           </section>
 
-          {/* 4. Acerca del Juego y Créditos */}
+          {/* 5. Acerca y Créditos */}
           <section className="rounded-xl border border-[#e3be8a] bg-[#fff5e2] p-2.5">
             <h3 className="flex items-center gap-1.5 text-xs font-extrabold text-[#361c10]">
               <Info className="h-3.5 w-3.5 shrink-0 text-[#7c3aed]" />
-              <span>{isEn ? '4. About Miga Mía & Credits' : '4. Acerca de Miga Mía y Créditos'}</span>
+              <span>{isEn ? '4. About & Credits' : '4. Acerca del Juego y Créditos'}</span>
             </h3>
             <p className="mt-1">
-              <strong>Miga Mía — {isEn ? 'Artisan 3D Bakery Tycoon' : 'Panadería Artesanal 3D'}</strong>
+              <strong>
+                {isEn
+                  ? 'Mi Pequeña Panadería — 3D Bakery Simulator'
+                  : 'Mi Pequeña Panadería — Simulador de Panadería 3D'}
+              </strong>
               <br />
               {text.title.creatorCredit}
-            </p>
-            <p className="mt-1 text-[10px] text-[#7a4b2a]">
-              {isEn
-                ? 'Built for smooth 60fps desktop & mobile web play (PWA). For privacy inquiries or support, please use the official contact channel listed on our web portal.'
-                : 'Diseñado para jugar fluido a 60fps en web móvil y escritorio (PWA). Para consultas de privacidad o soporte, utiliza el canal de contacto oficial publicado en nuestro portal web.'}
             </p>
           </section>
         </div>
@@ -140,7 +212,7 @@ export const PrivacyAboutModal: React.FC<PrivacyAboutModalProps> = ({ open, onCl
         {/* Pie fijo */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#e5c290] bg-[#fff4de] px-4 py-2">
           <span className="text-[10px] font-semibold text-[#7a4b2a]">
-            {isEn ? 'PWA Web Edition · Miga Mía' : 'Edición Web PWA · Miga Mía'}
+            {isEn ? 'Web PWA & Android · Firestore Protected' : 'Web PWA y Android · Protegido con Firestore'}
           </span>
           <button
             type="button"

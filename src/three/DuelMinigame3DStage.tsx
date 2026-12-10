@@ -109,10 +109,11 @@ export const DuelMinigame3DStage: React.FC<DuelMinigame3DStageProps> = ({
       return;
     }
 
+    const isDarkHearthStage = minigameId === 'oven_temp_bake' || minigameId === 'express_bake_rush';
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1 : 2));
     renderer.setSize(width, height, false);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
+    renderer.toneMappingExposure = isDarkHearthStage ? 0.94 : 1.14;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -124,32 +125,45 @@ export const DuelMinigame3DStage: React.FC<DuelMinigame3DStageProps> = ({
     const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x1b0e08);
-    scene.fog = new THREE.FogExp2(0x1b0e08, 0.06);
+    const stageBgHex = isDarkHearthStage ? 0x0b0503 : 0x1b0e08;
+    scene.background = new THREE.Color(stageBgHex);
+    scene.fog = new THREE.FogExp2(stageBgHex, isDarkHearthStage ? 0.085 : 0.06);
 
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 40);
     camera.position.set(0, 2.35, 4.35);
     camera.lookAt(0, 0.52, 0);
 
-    // GI Studio Reflections
+    // GI Studio Reflections (atenuadas en escenas de horno para evitar velos blanquecinos)
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.85;
+    scene.environmentIntensity = isDarkHearthStage ? 0.24 : 0.8;
     pmrem.dispose();
 
-    // Iluminación de estudio culinario
-    const hemi = new THREE.HemisphereLight(0xffe9c7, 0x2c1409, 0.85);
+    // Iluminación de estudio culinario (alto contraste cálido/oscuro para escenas de horno)
+    const hemi = new THREE.HemisphereLight(
+      isDarkHearthStage ? 0x9ab0cc : 0xffe9c7,
+      isDarkHearthStage ? 0x160904 : 0x2c1409,
+      isDarkHearthStage ? 0.24 : 0.82,
+    );
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff0d4, 2.35);
-    keyLight.position.set(3.2, 5.8, 3.8);
+    const keyLight = new THREE.DirectionalLight(
+      isDarkHearthStage ? 0xffdfad : 0xfff0d4,
+      isDarkHearthStage ? 1.05 : 2.25,
+    );
+    keyLight.position.set(3.2, 5.4, 3.8);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(512, 512);
     keyLight.shadow.bias = -0.0006;
     scene.add(keyLight);
 
-    const rimLight = new THREE.PointLight(0xffa43b, 4.5, 10, 1.5);
+    const rimLight = new THREE.PointLight(
+      0xff9b36,
+      isDarkHearthStage ? 1.8 : 4.2,
+      10,
+      1.6,
+    );
     rimLight.position.set(-2.6, 2.4, -2.2);
     scene.add(rimLight);
 
@@ -157,7 +171,7 @@ export const DuelMinigame3DStage: React.FC<DuelMinigame3DStageProps> = ({
     sweetZoneLight.position.set(0, 2.1, 1.6);
     scene.add(sweetZoneLight);
 
-    // Mesa de mármol Calacatta + borde de cobre martillado
+    // Mesa de mármol Calacatta (o piedra volcánica oscura en minijuegos de horno) + borde de cobre
     const marbleMaps = getNextGenPbrMaps('calacatta_marble', maxAnisotropy, 3, 2);
     const copperMaps = getNextGenPbrMaps('hammered_copper', maxAnisotropy, 2, 1);
     const goldMaps = getNextGenPbrMaps('brushed_gold', maxAnisotropy, 2, 1);
@@ -166,18 +180,24 @@ export const DuelMinigame3DStage: React.FC<DuelMinigame3DStageProps> = ({
     const crustMaps = getNextGenPbrMaps('baked_crust', maxAnisotropy, 2, 2);
     const ironMaps = getNextGenPbrMaps('wrought_iron', maxAnisotropy, 2, 1);
 
-    const tableMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(9.2, 0.36, 4.8),
-      new THREE.MeshStandardMaterial({
-        map: marbleMaps.map,
-        normalMap: marbleMaps.normalMap,
-        normalScale: new THREE.Vector2(0.28, 0.28),
-        roughnessMap: marbleMaps.roughnessMap,
-        aoMap: marbleMaps.aoMap,
-        roughness: 0.28,
-        metalness: 0.06,
-      }),
-    );
+    const tableMat = isDarkHearthStage
+      ? new THREE.MeshStandardMaterial({
+          map: ironMaps.map,
+          roughnessMap: ironMaps.roughnessMap,
+          color: 0x221712,
+          roughness: 0.78,
+          metalness: 0.22,
+        })
+      : new THREE.MeshStandardMaterial({
+          map: marbleMaps.map,
+          normalMap: marbleMaps.normalMap,
+          normalScale: new THREE.Vector2(0.28, 0.28),
+          roughnessMap: marbleMaps.roughnessMap,
+          aoMap: marbleMaps.aoMap,
+          roughness: 0.28,
+          metalness: 0.06,
+        });
+    const tableMesh = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.36, 4.8), tableMat);
     tableMesh.position.y = -0.18;
     tableMesh.receiveShadow = true;
     scene.add(tableMesh);
@@ -472,99 +492,213 @@ export const DuelMinigame3DStage: React.FC<DuelMinigame3DStageProps> = ({
         rollingPin.rotation.x = t * 2 + rollAnim * 8;
       };
     } else if (minigameId === 'oven_temp_bake') {
-      // 4. HORNO DE COBRE CON PUERTA DE VIDRIO ÓPTICO + FUEGO GLSL + DORADO PBR EN TIEMPO REAL
-      camera.position.set(0, 1.55, 4.15);
-      camera.lookAt(0, 0.72, 0);
+      // 4. HORNO ARTESANAL DE BÓVEDA OSCURA + BRASAS + FUEGO GLSL + HOGAZA PBR DE ALTO CONTRASTE
+      camera.position.set(0, 1.38, 3.85);
+      camera.lookAt(0, 0.78, -0.05);
 
-      const ovenShell = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.1, 2.1), ironMat);
-      ovenShell.position.set(0, 1.05, -0.45);
-      scene.add(ovenShell);
+      const ovenGroup = new THREE.Group();
+      scene.add(ovenGroup);
 
-      const archFrame = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.16, 12, 24, Math.PI), copperMat);
-      archFrame.position.set(0, 0.45, 0.62);
-      scene.add(archFrame);
+      // Materiales oscuros de alto contraste (ladrillo refractario ahumado, hierro forjado y bronce envejecido)
+      const sootBrickMat = new THREE.MeshStandardMaterial({
+        color: 0x160c08,
+        roughness: 0.94,
+        metalness: 0.08,
+      });
+      const outerMasonryMat = new THREE.MeshStandardMaterial({
+        map: ironMaps.map,
+        roughnessMap: ironMaps.roughnessMap,
+        color: 0x261812,
+        roughness: 0.84,
+        metalness: 0.24,
+      });
+      const darkBronzeArchMat = new THREE.MeshStandardMaterial({
+        map: copperMaps.map,
+        normalMap: copperMaps.normalMap,
+        roughnessMap: copperMaps.roughnessMap,
+        color: 0x8c471e,
+        metalness: 0.72,
+        roughness: 0.38,
+      });
 
-      const hearthStone = new THREE.Mesh(
-        new THREE.BoxGeometry(2.35, 0.16, 1.65),
-        new THREE.MeshStandardMaterial({ color: 0x57483e, roughness: 0.9 }),
+      // Fondo oscuro detrás de la bóveda para contraste máximo sin reflejos blancos
+      const cavityBackWall = new THREE.Mesh(new THREE.BoxGeometry(2.85, 2.25, 0.2), sootBrickMat);
+      cavityBackWall.position.set(0, 1.12, -1.06);
+      ovenGroup.add(cavityBackWall);
+
+      // Muros laterales internos oscuros de la cámara del horno
+      const cavityLeftWall = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.1, 1.75), sootBrickMat);
+      cavityLeftWall.position.set(-1.26, 1.05, -0.2);
+      ovenGroup.add(cavityLeftWall);
+
+      const cavityRightWall = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.1, 1.75), sootBrickMat);
+      cavityRightWall.position.set(1.26, 1.05, -0.2);
+      ovenGroup.add(cavityRightWall);
+
+      // Bóveda superior interna ahumada
+      const innerVault = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.22, 1.22, 1.75, 24, 1, true, 0, Math.PI),
+        new THREE.MeshStandardMaterial({
+          color: 0x190d08,
+          roughness: 0.95,
+          metalness: 0.05,
+          side: THREE.BackSide,
+        }),
       );
-      hearthStone.position.set(0, 0.26, 0.1);
-      scene.add(hearthStone);
+      innerVault.rotation.z = Math.PI / 2;
+      innerVault.rotation.y = Math.PI / 2;
+      innerVault.position.set(0, 0.52, -0.18);
+      ovenGroup.add(innerVault);
 
-      // Fuego volumétrico GLSL al fondo del horno
+      // Fachada exterior de mampostería oscura (pilares izquierdo, derecho y dintel superior)
+      const leftPillar = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.35, 0.42), outerMasonryMat);
+      leftPillar.position.set(-1.58, 1.16, 0.56);
+      ovenGroup.add(leftPillar);
+
+      const rightPillar = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.35, 0.42), outerMasonryMat);
+      rightPillar.position.set(1.58, 1.16, 0.56);
+      ovenGroup.add(rightPillar);
+
+      const topLintel = new THREE.Mesh(new THREE.BoxGeometry(3.95, 0.68, 0.44), outerMasonryMat);
+      topLintel.position.set(0, 2.02, 0.56);
+      ovenGroup.add(topLintel);
+
+      // Arco frontal de bronce/cobre envejecido enmarcando la boca del horno
+      const archFrame = new THREE.Mesh(
+        new THREE.TorusGeometry(1.18, 0.14, 14, 32, Math.PI),
+        darkBronzeArchMat,
+      );
+      archFrame.position.set(0, 0.46, 0.72);
+      ovenGroup.add(archFrame);
+
+      // Repisa y piedra refractaria oscura de la solera
+      const hearthStone = new THREE.Mesh(
+        new THREE.BoxGeometry(2.55, 0.22, 1.88),
+        new THREE.MeshStandardMaterial({
+          color: 0x2c2019,
+          roughness: 0.92,
+          metalness: 0.05,
+        }),
+      );
+      hearthStone.position.set(0, 0.14, -0.05);
+      hearthStone.receiveShadow = true;
+      ovenGroup.add(hearthStone);
+
+      // Pala/charola de hierro oscuro bajo el pan
+      const bakeTray = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.98, 1.02, 0.05, 24),
+        new THREE.MeshStandardMaterial({
+          color: 0x2a2320,
+          roughness: 0.52,
+          metalness: 0.68,
+        }),
+      );
+      bakeTray.position.set(0, 0.27, 0.16);
+      bakeTray.receiveShadow = true;
+      ovenGroup.add(bakeTray);
+
+      // Cama de brasas incandescentes al fondo del horno
+      const emberMat = new THREE.MeshStandardMaterial({
+        color: 0x2b0a04,
+        emissive: new THREE.Color(0xff4a08),
+        emissiveIntensity: 1.6,
+        roughness: 0.88,
+      });
+      const emberBed = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.12, 0.36), emberMat);
+      emberBed.position.set(0, 0.29, -0.68);
+      ovenGroup.add(emberBed);
+
+      // Fuego volumétrico GLSL profundo y nítido al fondo de la cámara (detrás del pan)
       const volFireMat = createVolumetricFireMaterial(false);
       fireMatToDispose = volFireMat;
-      const firePlane = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.35, 8, 8), volFireMat);
-      firePlane.position.set(0, 0.98, -0.58);
-      firePlane.renderOrder = 6;
-      scene.add(firePlane);
+      const firePlane = new THREE.Mesh(new THREE.PlaneGeometry(2.05, 1.22, 8, 8), volFireMat);
+      firePlane.position.set(0, 0.92, -0.74);
+      firePlane.renderOrder = 4;
+      ovenGroup.add(firePlane);
 
-      // Hogaza PBR con cambio progresivo de color, rugosidad y grietas doradas
+      // Hogaza artesanal esculpida con cortes (greña) y dorado PBR progresivo de alto contraste
+      const loafGroup = new THREE.Group();
+      loafGroup.position.set(0, 0.31, 0.16);
+      ovenGroup.add(loafGroup);
+
+      const ovenRawColor = new THREE.Color(0xebd2a3);
+      const ovenGoldenColor = new THREE.Color(0xc96c16);
+      const ovenCharredColor = new THREE.Color(0x21110b);
+
       const loafMat = new THREE.MeshPhysicalMaterial({
         map: crustMaps.map,
         normalMap: crustMaps.normalMap,
-        normalScale: new THREE.Vector2(0.85, 0.85),
+        normalScale: new THREE.Vector2(0.95, 0.95),
         roughnessMap: crustMaps.roughnessMap,
         aoMap: crustMaps.aoMap,
-        color: rawDoughColor.clone(),
-        emissive: new THREE.Color(0x552100),
-        emissiveIntensity: 0,
-        roughness: 0.82,
-        clearcoat: isSoftwareGl ? 0 : 0.22,
+        color: ovenRawColor.clone(),
+        emissive: new THREE.Color(0x6b2800),
+        emissiveIntensity: 0.04,
+        roughness: 0.78,
+        metalness: 0.02,
+        clearcoat: isSoftwareGl ? 0 : 0.28,
+        clearcoatRoughness: 0.42,
       });
-      const loaf = new THREE.Mesh(new THREE.SphereGeometry(0.78, 22, 18), loafMat);
-      loaf.scale.set(1.38, 0.62, 0.88);
-      loaf.position.set(0, 0.56, 0.18);
-      loaf.castShadow = true;
-      scene.add(loaf);
+      const loafDome = new THREE.Mesh(new THREE.SphereGeometry(0.76, 26, 20), loafMat);
+      loafDome.scale.set(1.36, 0.62, 0.9);
+      loafDome.position.set(0, 0.28, 0);
+      loafDome.castShadow = true;
+      loafDome.receiveShadow = true;
+      loafGroup.add(loafDome);
 
-      // Ventana de cristal óptico translúcido
-      const glassDoor = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.2, 1.45),
-        new THREE.MeshPhysicalMaterial({
-          color: 0xffe9cc,
-          transparent: true,
-          opacity: 0.14,
-          roughness: 0.06,
-          metalness: 0.1,
-          clearcoat: isSoftwareGl ? 0 : 1,
-        }),
-      );
-      glassDoor.position.set(0, 0.92, 0.72);
-      scene.add(glassDoor);
+      // Cortes artesanales (greña) en la superficie superior del pan para dar volumen y lectura
+      const scoreMat = new THREE.MeshStandardMaterial({
+        color: 0xf7e4be,
+        roughness: 0.9,
+        metalness: 0.0,
+      });
+      for (const zOff of [-0.18, 0.0, 0.18]) {
+        const score = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.045, 0.075), scoreMat);
+        score.position.set(0, 0.71 - Math.abs(zOff) * 0.18, zOff);
+        score.rotation.y = 0.24;
+        loafGroup.add(score);
+      }
 
-      const ovenInnerLight = new THREE.PointLight(0xff6b1a, 7, 7, 1.5);
-      ovenInnerLight.position.set(0, 1.15, -0.1);
-      scene.add(ovenInnerLight);
+      // Luz interior cálida del fuego (calibrada para realzar el dorado sin blanquear)
+      const ovenInnerLight = new THREE.PointLight(0xff6b14, 3.6, 5.5, 1.8);
+      ovenInnerLight.position.set(0, 1.05, -0.35);
+      ovenGroup.add(ovenInnerLight);
+
+      const frontRimWarm = new THREE.PointLight(0xffb55a, 1.45, 4.5, 1.8);
+      frontRimWarm.position.set(0.75, 1.12, 1.35);
+      ovenGroup.add(frontRimWarm);
 
       updateStage = (t) => {
         const heat = Math.max(0, Math.min(100, liveRef.current.heatPct)) / 100;
         const tempNorm = Math.max(0, Math.min(1, (liveRef.current.tempC - 140) / 115));
 
         volFireMat.uniforms.uTime.value = t;
-        volFireMat.uniforms.uIntensity.value = 0.55 + tempNorm * 1.25;
-        ovenInnerLight.intensity = 4 + tempNorm * 9 + Math.sin(t * 11) * 1.2;
+        volFireMat.uniforms.uIntensity.value = 0.65 + tempNorm * 1.15;
+        emberMat.emissiveIntensity = 0.9 + tempNorm * 2.1 + Math.sin(t * 7.5) * 0.22;
+        ovenInnerLight.intensity = 2.4 + tempNorm * 4.2 + Math.sin(t * 10.5) * 0.45;
+        frontRimWarm.intensity = liveRef.current.inSweetZone ? 2.15 : 1.35;
 
-        // Interpolación PBR realista: masa cruda pálida → dorado caramelo → carbonizado
+        // Interpolación PBR realista: masa cruda → dorado caramelo profundo → corteza carbonizada
         if (heat < 0.82) {
           const u = heat / 0.82;
-          loafMat.color.copy(rawDoughColor).lerp(goldenCrustColor, u);
-          loafMat.roughness = 0.84 - u * 0.34;
-          loafMat.emissiveIntensity = u * 0.38;
+          loafMat.color.copy(ovenRawColor).lerp(ovenGoldenColor, u);
+          loafMat.roughness = 0.8 - u * 0.34;
+          loafMat.emissiveIntensity = 0.03 + u * 0.22;
+          scoreMat.color.setHex(0xf8e7c7).lerp(new THREE.Color(0xe6a64c), u * 0.85);
         } else {
           const u = (heat - 0.82) / 0.18;
-          loafMat.color.copy(goldenCrustColor).lerp(charredCrustColor, u);
-          loafMat.roughness = 0.5 + u * 0.45;
-          loafMat.emissiveIntensity = Math.max(0.05, 0.38 - u * 0.35);
+          loafMat.color.copy(ovenGoldenColor).lerp(ovenCharredColor, u);
+          loafMat.roughness = 0.46 + u * 0.46;
+          loafMat.emissiveIntensity = Math.max(0.02, 0.25 - u * 0.22);
+          scoreMat.color.setHex(0xe6a64c).lerp(new THREE.Color(0x3a2016), u);
         }
 
         // Levado real del pan al hornear (oven spring!)
         const spring = 1 + Math.sin(Math.min(1, heat * 1.35) * Math.PI * 0.5) * 0.24;
-        loaf.scale.set(1.38 * (0.94 + heat * 0.08), 0.62 * spring, 0.88 * (0.95 + heat * 0.08));
-        loaf.position.y = 0.52 + (spring - 1) * 0.28;
+        loafGroup.scale.set(0.95 + heat * 0.08, spring, 0.95 + heat * 0.08);
 
-        if (tempNorm > 0.72 && Math.random() < 0.22) {
-          spawnBurst((Math.random() - 0.5) * 1.2, 0.65, 0.2, 1, 0xff8a2b, 1.4);
+        if (tempNorm > 0.62 && Math.random() < 0.26) {
+          spawnBurst((Math.random() - 0.5) * 1.25, 0.46, -0.45, 1, 0xff8a2b, 1.35);
         }
       };
     } else if (minigameId === 'whip_meringue') {
@@ -1033,16 +1167,24 @@ export const DuelMinigame3DStage: React.FC<DuelMinigame3DStageProps> = ({
     };
   }, [minigameId]);
 
+  const isOvenView = minigameId === 'oven_temp_bake' || minigameId === 'express_bake_rush';
+
   return (
-    <div className="relative h-[150px] w-full overflow-hidden rounded-xl border border-[#d4a353]/60 bg-[#160b06] shadow-[inset_0_0_24px_rgba(0,0,0,0.65)] sm:h-[176px]">
+    <div
+      className={`relative w-full overflow-hidden rounded-xl border shadow-[inset_0_0_28px_rgba(0,0,0,0.82)] ${
+        isOvenView
+          ? 'h-[138px] border-[#b45309]/80 bg-[#0b0503] sm:h-[162px]'
+          : 'h-[150px] border-[#d4a353]/60 bg-[#160b06] sm:h-[176px]'
+      }`}
+    >
       <div ref={mountRef} className="h-full w-full" />
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-[#120804]/80 to-transparent px-2.5 py-1.5">
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-[#090402]/88 via-[#090402]/45 to-transparent px-2.5 py-1.5">
         <span className="text-[9.5px] font-black uppercase tracking-[0.14em] text-[#ffd54f]">
           {label ?? '3D PBR PHYSICS'}
         </span>
         {inSweetZone && (
-          <span className="rounded bg-[#059669]/90 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#ecfdf5] shadow">
-            OPTIMAL
+          <span className="rounded bg-[#059669] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#ecfdf5] shadow">
+            {isOvenView ? 'PUNTO DORADO' : 'OPTIMAL'}
           </span>
         )}
       </div>

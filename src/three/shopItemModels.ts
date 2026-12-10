@@ -1140,6 +1140,214 @@ export function createExtraShopItemModels(
     );
   });
 
+  // --- 4 ARTÍCULOS EXCLUSIVOS DE BOUTIQUE VIP (100% DECORATIVOS) ---
+  const createBlackMarbleGoldTexture = (): THREE.CanvasTexture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const bg = ctx.createLinearGradient(0, 0, 256, 256);
+      bg.addColorStop(0, '#141214');
+      bg.addColorStop(0.5, '#1d191b');
+      bg.addColorStop(1, '#100e10');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 256, 256);
+
+      // Vetas orgánicas doradas con ligero resplandor cálido
+      const veins = [
+        [
+          [8, 220],
+          [66, 175],
+          [124, 152],
+          [190, 92],
+          [248, 36],
+        ],
+        [
+          [0, 96],
+          [58, 112],
+          [128, 168],
+          [196, 198],
+          [256, 232],
+        ],
+        [
+          [34, 18],
+          [94, 62],
+          [148, 84],
+          [214, 144],
+        ],
+      ];
+      veins.forEach((pts, idx) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i][0], pts[i][1]);
+        }
+        ctx.strokeStyle = idx === 0 ? 'rgba(250, 204, 21, 0.85)' : 'rgba(217, 155, 42, 0.62)';
+        ctx.lineWidth = idx === 0 ? 3.2 : 1.9;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(254, 240, 138, 0.35)';
+        ctx.lineWidth = idx === 0 ? 7 : 4;
+        ctx.stroke();
+        ctx.restore();
+      });
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+  };
+
+  const createVipNeonSignTexture = (): THREE.CanvasTexture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#180e16';
+      ctx.fillRect(0, 0, 256, 128);
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(10, 10, 236, 108);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = '900 54px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = '#f59e0b';
+      ctx.shadowBlur = 16;
+      ctx.fillText('VIP', 128, 56);
+      ctx.shadowBlur = 6;
+      ctx.fillStyle = '#fde68a';
+      ctx.font = '800 18px sans-serif';
+      ctx.fillText('★ BOUTIQUE ★', 128, 98);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+
+  const blackMarbleGoldTex = createBlackMarbleGoldTexture();
+  const vipBlackMarbleMat = new THREE.MeshStandardMaterial({
+    map: blackMarbleGoldTex,
+    roughness: 0.2,
+    metalness: 0.25,
+  });
+  const vipGoldTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xf4c430,
+    roughness: 0.22,
+    metalness: 0.88,
+    emissive: 0x422a04,
+    emissiveIntensity: 0.25,
+  });
+  const vipPolishedCopperMat = new THREE.MeshStandardMaterial({
+    color: 0xd97742,
+    roughness: 0.18,
+    metalness: 0.9,
+    emissive: 0x3b1706,
+    emissiveIntensity: 0.22,
+  });
+  const vipCrystalGlassMat = new THREE.MeshStandardMaterial({
+    color: 0xdcf4ff,
+    roughness: 0.08,
+    metalness: 0.12,
+    transparent: true,
+    opacity: 0.42,
+  });
+  const vipFireGlowMat = new THREE.MeshStandardMaterial({
+    color: 0xffa73b,
+    emissive: 0xff6b00,
+    emissiveIntensity: 1.55,
+    roughness: 0.35,
+  });
+  const vipNeonFaceTex = createVipNeonSignTexture();
+  const vipNeonFaceMat = new THREE.MeshStandardMaterial({
+    map: vipNeonFaceTex,
+    emissiveMap: vipNeonFaceTex,
+    emissive: 0xffc857,
+    emissiveIntensity: 1.25,
+    roughness: 0.25,
+  });
+
+  const vipWallBlackMarbleGold = registerItem('vipWallBlackMarbleGold', (g) => {
+    g.add(
+      // Zócalo dorado-negro de lujo
+      part(box(1.0, 0.11, 0.28), vipBlackMarbleMat, 0, 0.055, 0, true),
+      part(box(1.01, 0.032, 0.295), vipGoldTrimMat, 0, 0.12, 0),
+      // Panel monolítico de mármol negro con vetas de oro
+      part(box(0.98, 1.16, 0.24), vipBlackMarbleMat, 0, 0.71, 0, true),
+      // Filetes verticales de latón dorado
+      part(box(0.035, 1.16, 0.255), vipGoldTrimMat, -0.47, 0.71, 0),
+      part(box(0.035, 1.16, 0.255), vipGoldTrimMat, 0.47, 0.71, 0),
+      // Cornisa superior de oro pulido
+      part(box(1.02, 0.075, 0.295), vipGoldTrimMat, 0, 1.32, 0, true),
+    );
+  });
+
+  const vipOvenCrystalCopper = registerItem('vipOvenCrystalCopper', (g) => {
+    const chimneyRing = part(torus(0.11, 0.02, 8, 16), vipGoldTrimMat, 0, 1.66, -0.06);
+    chimneyRing.rotation.x = Math.PI / 2;
+    g.add(
+      // Base de mármol negro con filo de oro
+      part(box(0.92, 0.56, 0.82), vipBlackMarbleMat, 0, 0.28, 0, true),
+      part(box(0.96, 0.05, 0.86), vipGoldTrimMat, 0, 0.585, 0),
+      // Cúpula escultórica de cobre pulido
+      part(cyl(0.38, 0.42, 0.44, 16), vipPolishedCopperMat, 0, 0.83, -0.02, true),
+      part(sph(0.38, 14, 10), vipPolishedCopperMat, 0, 1.04, -0.02),
+      // Chimenea de cobre y aro dorado
+      part(cyl(0.095, 0.11, 0.44, 12), vipPolishedCopperMat, 0, 1.46, -0.06),
+      chimneyRing,
+      // Arco panorámico de cristal y brass frontal
+      part(box(0.56, 0.38, 0.08), vipCrystalGlassMat, 0, 0.8, 0.34),
+      part(box(0.62, 0.045, 0.12), vipGoldTrimMat, 0, 1.0, 0.35),
+      part(box(0.62, 0.045, 0.12), vipGoldTrimMat, 0, 0.62, 0.35),
+      // Resplandor cálido interior y hogaza dorada de exhibición
+      part(box(0.46, 0.24, 0.36), vipFireGlowMat, 0, 0.76, 0.08),
+      part(sph(0.085, 10, 8), crustGoldMat, 0, 0.71, 0.16),
+    );
+  });
+
+  const vipGalaDisplayCase = registerItem('vipGalaDisplayCase', (g) => {
+    g.add(
+      // Pedestal de mármol negro con zócalo de latón
+      part(box(0.96, 0.52, 0.62), vipBlackMarbleMat, 0, 0.26, 0, true),
+      part(box(0.98, 0.04, 0.64), vipGoldTrimMat, 0, 0.02, 0),
+      part(box(0.98, 0.045, 0.64), vipGoldTrimMat, 0, 0.54, 0),
+      // Caja acristalada panorámica con columnas doradas
+      part(box(0.9, 0.62, 0.54), vipCrystalGlassMat, 0, 0.87, 0),
+      part(box(0.04, 0.64, 0.04), vipGoldTrimMat, -0.45, 0.88, 0.27),
+      part(box(0.04, 0.64, 0.04), vipGoldTrimMat, 0.45, 0.88, 0.27),
+      part(box(0.04, 0.64, 0.04), vipGoldTrimMat, -0.45, 0.88, -0.27),
+      part(box(0.04, 0.64, 0.04), vipGoldTrimMat, 0.45, 0.88, -0.27),
+      // Techo dorado + tira LED de galería
+      part(box(0.96, 0.05, 0.6), vipGoldTrimMat, 0, 1.21, 0, true),
+      part(box(0.76, 0.025, 0.08), mats.lampGlowMat, 0, 1.17, 0.12),
+      // Entrepaño interior y pasteles de gala dorados
+      part(box(0.82, 0.025, 0.44), mats.marbleMat, 0, 0.84, 0),
+      part(cyl(0.09, 0.09, 0.08, 12), vipGoldTrimMat, -0.24, 0.9, 0),
+      part(cyl(0.11, 0.11, 0.11, 12), crustGoldMat, 0, 0.91, 0),
+      part(cyl(0.09, 0.09, 0.08, 12), roseMat, 0.24, 0.9, 0),
+    );
+  });
+
+  const vipNeonSign = registerItem('vipNeonSign', (g) => {
+    const baseGoldRing = part(torus(0.28, 0.022, 8, 18), vipGoldTrimMat, 0, 0.11, 0);
+    baseGoldRing.rotation.x = Math.PI / 2;
+    g.add(
+      // Base pesada de mármol negro y aro dorado
+      part(cyl(0.28, 0.32, 0.1, 14), vipBlackMarbleMat, 0, 0.05, 0, true),
+      baseGoldRing,
+      // Poste elegante de latón cepillado
+      part(cyl(0.045, 0.055, 0.92, 12), vipGoldTrimMat, 0, 0.56, 0, true),
+      // Caja luminosa de nogal oscuro con borde dorado y frente neón VIP
+      part(box(0.84, 0.46, 0.12), mats.darkWoodMat, 0, 1.22, 0, true),
+      part(box(0.88, 0.5, 0.09), vipGoldTrimMat, 0, 1.22, -0.01),
+      part(box(0.78, 0.4, 0.02), vipNeonFaceMat, 0, 1.22, 0.068),
+      part(box(0.78, 0.4, 0.02), vipNeonFaceMat, 0, 1.22, -0.068),
+    );
+  });
+
   return {
     objPaddedChair,
     objOakBistroTable,
@@ -1204,5 +1412,9 @@ export function createExtraShopItemModels(
     wallWarmStucco,
     wallBakeryTile,
     wallWindowCounter,
+    vipWallBlackMarbleGold,
+    vipOvenCrystalCopper,
+    vipGalaDisplayCase,
+    vipNeonSign,
   };
 }

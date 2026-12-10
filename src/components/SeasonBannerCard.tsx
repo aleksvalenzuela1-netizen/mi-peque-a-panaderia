@@ -19,6 +19,9 @@ import {
 } from '../services/seasonRewardsService';
 import { BakeryAvatar } from './BakeryAvatar';
 import { RankCrestSvg } from './RankBadge';
+import { VIP_SEASON_1_PREMIUM_TRACK } from '../data/vipCatalog';
+import { LEAGUE_PRODUCT_IDS, PRODUCTS_CATALOG } from '../types/bakery';
+import { getProductText } from '../i18n/translations';
 
 interface SeasonBannerCardProps {
   seasonProgress: SeasonProgressRecord;
@@ -28,7 +31,11 @@ interface SeasonBannerCardProps {
   avatarPreset?: BakeryAvatarPreset;
   equippedFrame: BakeryAvatarFrameId;
   lang: 'es' | 'en';
+  vipSeasonPassActive?: boolean;
+  claimedVipPassTiers?: BakeryRankTier[];
   onClaimTierReward: (tier: BakeryRankTier) => Promise<void>;
+  onClaimVipPassTier?: (tier: BakeryRankTier) => Promise<void> | void;
+  onOpenVipBoutique?: () => void;
   onEquipFrame?: (frameId: BakeryAvatarFrameId) => Promise<void>;
 }
 
@@ -40,7 +47,11 @@ export const SeasonBannerCard: React.FC<SeasonBannerCardProps> = ({
   avatarPreset,
   equippedFrame,
   lang,
+  vipSeasonPassActive = false,
+  claimedVipPassTiers = [],
   onClaimTierReward,
+  onClaimVipPassTier,
+  onOpenVipBoutique,
   onEquipFrame,
 }) => {
   const isEn = lang === 'en';
@@ -107,8 +118,8 @@ export const SeasonBannerCard: React.FC<SeasonBannerCardProps> = ({
             </div>
             <p className="truncate text-[10.5px] text-[#e6c8a0]">
               {isEn
-                ? 'Frames, exclusive titles & coins by league'
-                : 'Marcos de foto, títulos exclusivos y monedas por liga'}
+                ? 'League recipes, photo frames, titles & coins by tier'
+                : 'Recetas exclusivas de panadería, marcos, títulos y monedas por liga'}
             </p>
           </div>
         </div>
@@ -187,6 +198,28 @@ export const SeasonBannerCard: React.FC<SeasonBannerCardProps> = ({
                           <Coins className="h-3 w-3" />+{item.rewardCoins.toLocaleString()}
                         </span>
                       </div>
+                      {(() => {
+                        const tierRecipeId = LEAGUE_PRODUCT_IDS.find(
+                          (pid) => PRODUCTS_CATALOG[pid]?.requiredRankTier === item.tier,
+                        );
+                        if (!tierRecipeId) return null;
+                        const recipeCfg = PRODUCTS_CATALOG[tierRecipeId];
+                        const recipeTxt = getProductText(tierRecipeId, lang);
+                        return (
+                          <div className="font-mono-tabular mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[10px] font-bold text-[#fde68a]">
+                            <span>
+                              {isEn ? 'Bakery Recipe:' : 'Receta exclusiva:'}{' '}
+                              <strong className="text-white">{recipeTxt.name}</strong>
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#6ee7b7]">
+                              ${recipeCfg.fairPrice.toFixed(2)}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>+{recipeCfg.bonusXpPerSale ?? 6} XP</span>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -249,6 +282,85 @@ export const SeasonBannerCard: React.FC<SeasonBannerCardProps> = ({
                 </div>
               );
             })}
+          </div>
+
+          {/* Fila Dorada VIP (Pase Dorado de Temporada 1) */}
+          <div className="mt-3 rounded-xl border border-[#fbbf24]/60 bg-gradient-to-r from-[#2e1608] via-[#3c1d0a] to-[#2e1608] p-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Crown className="h-4 w-4 text-[#fde047]" />
+                <span className="text-xs font-black text-[#fef08a]">
+                  {isEn ? 'Golden Pass VIP Track' : 'Fila Dorada · Pase Dorado VIP'}
+                </span>
+                {vipSeasonPassActive && (
+                  <span className="rounded bg-[#065f46] px-1.5 py-0.5 text-[9.5px] font-black text-[#a7f3d0]">
+                    {isEn ? 'ACTIVE' : 'ACTIVO'}
+                  </span>
+                )}
+              </div>
+              {!vipSeasonPassActive && onOpenVipBoutique && (
+                <button
+                  type="button"
+                  onClick={onOpenVipBoutique}
+                  className="inline-flex min-h-[32px] cursor-pointer items-center gap-1 rounded-lg border border-[#fef08a]/70 bg-gradient-to-b from-[#fde047] to-[#d97706] px-2.5 py-1 text-[10.5px] font-black text-[#1c0d04] shadow-xs hover:brightness-105"
+                >
+                  <Crown className="h-3 w-3" />
+                  <span>{isEn ? 'Unlock Golden Pass' : 'Activar Pase Dorado'}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              {VIP_SEASON_1_PREMIUM_TRACK.map((vipTier) => {
+                const matchedFree = rewards.find((r) => r.tier === vipTier.tier);
+                const tierUnlocked = Boolean(matchedFree?.unlocked);
+                const alreadyClaimed = claimedVipPassTiers.includes(vipTier.tier);
+                const canClaimVip =
+                  vipSeasonPassActive &&
+                  tierUnlocked &&
+                  !alreadyClaimed &&
+                  Boolean(onClaimVipPassTier);
+
+                return (
+                  <div
+                    key={vipTier.tier}
+                    className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                      alreadyClaimed
+                        ? 'border-[#34d399]/50 bg-[#0d281f]'
+                        : canClaimVip
+                          ? 'border-[#fde047] bg-[#4a240b]'
+                          : 'border-[#f4ba54]/25 bg-[#1b0c05]/80'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-extrabold text-[#fef08a]">
+                        {isEn ? vipTier.titleEn : vipTier.titleEs}
+                      </p>
+                      <p className="font-mono-tabular truncate text-[10px] text-[#e6c8a0]">
+                        +${vipTier.rewardCoins} · 🎟️ {vipTier.bonusTicketCount}
+                      </p>
+                    </div>
+                    {alreadyClaimed ? (
+                      <span className="shrink-0 text-[10px] font-black text-[#6ee7b7]">
+                        ✓ {isEn ? 'Claimed' : 'Listo'}
+                      </span>
+                    ) : canClaimVip ? (
+                      <button
+                        type="button"
+                        onClick={() => onClaimVipPassTier?.(vipTier.tier)}
+                        className="shrink-0 cursor-pointer rounded-md bg-[#fde047] px-2 py-1 text-[10px] font-black text-[#1c0d04]"
+                      >
+                        {isEn ? 'Claim' : 'Reclamar'}
+                      </button>
+                    ) : (
+                      <span className="shrink-0 text-[10px] font-bold text-[#c7a987]">
+                        {vipSeasonPassActive ? (isEn ? 'Rank up' : 'Sube liga') : 'VIP'}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

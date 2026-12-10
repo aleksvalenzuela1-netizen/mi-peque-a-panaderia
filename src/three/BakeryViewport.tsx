@@ -19,6 +19,11 @@ import {
 import { BakerySimulation } from '../game/BakerySimulation';
 import { platformBridge } from '../services/platformBridge';
 import {
+  getChefOutfitConfig,
+  getFacadePlanterStyleConfig,
+  getFacadeSignStyleConfig,
+} from '../services/chefStyleService';
+import {
   getCityEnvironmentProfile,
   getCityMapInteriorBounds,
   getCityMarketProfile,
@@ -3296,6 +3301,9 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
     let lastAppliedWallColor = '';
     let lastAppliedFloorStyle = '';
     let lastAppliedAwningKey = '';
+    let lastAppliedChefOutfit = '';
+    let lastAppliedFacadeSignKey = '';
+    let lastAppliedPlanterStyle = '';
     let lastGridSignature = '';
     let worldCuesWereVisible = false;
     const floorTexCache = new Map<FloorStyleId, THREE.CanvasTexture>();
@@ -4523,6 +4531,28 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         );
       }
 
+      const chefOutfitKey = sim.chefOutfitId;
+      if (chefOutfitKey !== lastAppliedChefOutfit) {
+        lastAppliedChefOutfit = chefOutfitKey;
+        world.setChefOutfit(getChefOutfitConfig(sim.chefOutfitId));
+      }
+
+      const facadeSignKey = `${sim.facadeSignStyleId}:${sim.awningStyleId}:${sim.bakeryName}:${langRef.current}`;
+      if (facadeSignKey !== lastAppliedFacadeSignKey) {
+        lastAppliedFacadeSignKey = facadeSignKey;
+        world.setFacadeSignStyle(
+          getFacadeSignStyleConfig(sim.facadeSignStyleId),
+          sim.bakeryName,
+          langRef.current,
+        );
+      }
+
+      const planterStyleKey = sim.facadePlanterStyleId;
+      if (planterStyleKey !== lastAppliedPlanterStyle) {
+        lastAppliedPlanterStyle = planterStyleKey;
+        world.setFacadePlanterStyle(getFacadePlanterStyleConfig(sim.facadePlanterStyleId));
+      }
+
       const visibleGrimeCount =
         sim.cleanliness >= 92
           ? 0
@@ -4935,22 +4965,28 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
       const pretzelStock = sim.products.pretzel_artesanal?.stock ?? 0;
       const activeCountryRecipeId = `recipe_${sim.currentCountryCode}` as ProductId;
       const regionalStock = sim.products[activeCountryRecipeId]?.stock ?? 0;
+      const leagueRecipeStock =
+        (sim.products.league_masa_madre?.stock ?? 0) +
+        (sim.products.league_croissant_oro?.stock ?? 0) +
+        (sim.products.league_milhojas_vainilla?.stock ?? 0) +
+        (sim.products.league_pastel_opera?.stock ?? 0);
       const bakeryBreadStock =
         (sim.products.baguette?.stock ?? 0) +
         (sim.products.croissant?.stock ?? 0) +
         (sim.products.hogaza?.stock ?? 0) +
         (sim.products.brioche?.stock ?? 0) +
         (sim.products.tarta?.stock ?? 0) +
-        (sim.products.canela?.stock ?? 0);
+        (sim.products.canela?.stock ?? 0) +
+        leagueRecipeStock;
 
       let counterVisibleNow = 0;
       const counterSlotActive = [
-        (sim.products.croissant?.stock ?? 0) > 0 || bakeryBreadStock >= 4,
-        chocoStock > 0 || bakeryBreadStock >= 8,
-        pretzelStock > 0 || bakeryBreadStock >= 12,
-        regionalStock > 0 || totalStockNow >= 14,
+        (sim.products.croissant?.stock ?? 0) > 0 || (sim.products.league_croissant_oro?.stock ?? 0) > 0 || bakeryBreadStock >= 4,
+        chocoStock > 0 || (sim.products.league_masa_madre?.stock ?? 0) > 0 || bakeryBreadStock >= 8,
+        pretzelStock > 0 || (sim.products.league_milhojas_vainilla?.stock ?? 0) > 0 || bakeryBreadStock >= 12,
+        regionalStock > 0 || leagueRecipeStock > 0 || totalStockNow >= 14,
         (sim.products.brioche?.stock ?? 0) > 0 || totalStockNow >= 6,
-        (sim.products.tarta?.stock ?? 0) > 0 || totalStockNow >= 18,
+        (sim.products.tarta?.stock ?? 0) > 0 || (sim.products.league_pastel_opera?.stock ?? 0) > 0 || totalStockNow >= 18,
       ];
       for (let i = 0; i < world.counterPastryMeshes.length; i++) {
         const showSlot = totalStockNow > 0 && Boolean(counterSlotActive[i]);
@@ -5677,6 +5713,10 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
           world.bakerGroup.scale.set(1 - bp * 0.4, 1 + bp, 1 - bp * 0.4);
         } else {
           world.bakerGroup.scale.set(1, 1, 1);
+        }
+        if (world.bakerVipAuraGroup.visible) {
+          world.bakerVipAuraGroup.rotation.y = nowSec * 1.65;
+          world.bakerVipAuraGroup.position.y = 1.05 + Math.sin(nowSec * 3.2) * 0.06;
         }
         const targetBakerHeadX = isBakingNow
           ? 0.12 + Math.sin(nowSec * 6.5) * 0.08
@@ -6888,7 +6928,7 @@ export const BakeryViewport: React.FC<BakeryViewportProps> = ({
         onSyncHudRef.current();
       }
 
-      if (postPipeline && graphicsSettingsRef.current.quality !== 'low') {
+      if (postPipeline && graphicsSettingsRef.current.quality === 'high') {
         const camMotion = Math.min(1, _prevCamPosForMotion.distanceTo(activeCamera.position) * 2.2);
         _prevCamPosForMotion.copy(activeCamera.position);
         postPipeline.setActiveCamera(activeCamera);

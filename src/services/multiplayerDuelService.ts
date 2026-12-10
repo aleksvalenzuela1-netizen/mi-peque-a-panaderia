@@ -11,6 +11,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -92,13 +93,18 @@ export type DuelEmoteId =
   | 'hurry'
   | 'golden_point'
   | 'fire_icon'
-  | 'croissant_icon';
+  | 'croissant_icon'
+  | 'vip_crown'
+  | 'vip_champagne'
+  | 'vip_diamond'
+  | 'vip_star_chef';
 
 export interface DuelEmoteDefinition {
   id: DuelEmoteId;
   icon: string;
   phraseEs: string;
   phraseEn: string;
+  vipExclusive?: boolean;
 }
 
 export const DUEL_EMOTES_CATALOG: readonly DuelEmoteDefinition[] = [
@@ -108,6 +114,10 @@ export const DUEL_EMOTES_CATALOG: readonly DuelEmoteDefinition[] = [
   { id: 'golden_point', icon: '✨', phraseEs: '¡Punto dorado!', phraseEn: 'Golden point!' },
   { id: 'fire_icon', icon: '🔥', phraseEs: '', phraseEn: '' },
   { id: 'croissant_icon', icon: '🥐', phraseEs: '', phraseEn: '' },
+  { id: 'vip_crown', icon: '👑', phraseEs: '¡Majestuoso!', phraseEn: 'Majestic!', vipExclusive: true },
+  { id: 'vip_champagne', icon: '🥂', phraseEs: '¡Brindis VIP!', phraseEn: 'VIP Toast!', vipExclusive: true },
+  { id: 'vip_diamond', icon: '💎', phraseEs: '¡Obra de arte!', phraseEn: 'Masterpiece!', vipExclusive: true },
+  { id: 'vip_star_chef', icon: '🌟', phraseEs: '¡Nivel Michelin!', phraseEn: 'Michelin Tier!', vipExclusive: true },
 ] as const;
 
 export const VALID_DUEL_EMOTE_IDS: readonly DuelEmoteId[] = DUEL_EMOTES_CATALOG.map((e) => e.id);
@@ -336,6 +346,7 @@ export interface BidirectionalFriendshipRecord {
   friendshipId: string;
   userA: string;
   userB: string;
+  createdBy: string;
   userABakeryName: string;
   userATagCode: string;
   userAFullTag: string;
@@ -544,29 +555,55 @@ function parseDuelRoomDoc(id: string, data: Record<string, unknown>, isLiveCloud
   };
 }
 
+let presenceWriteSeq = 0;
+let lastPresenceUid = '';
+let lastPresenceStatus: BakeryPresenceStatus | null = null;
+let lastPresenceSentAt = 0;
+
 export const multiplayerDuelService = {
   /**
    * Actualiza el estado de presencia del jugador en Firestore (`/bakeryProfiles/{uid}`)
-   * solo en transiciones de estado (`online`, `in_lobby`, `in_duel`, `offline`).
+   * solo en transiciones de estado (`online`, `in_lobby`, `in_duel`, `offline`),
+   * con protección monotónica contra escrituras fuera de orden y sin lecturas extra (`getDoc`).
    */
-  async setPresenceStatus(status: BakeryPresenceStatus): Promise<void> {
+  async setPresenceStatus(
+    status: BakeryPresenceStatus,
+    opts?: { force?: boolean },
+  ): Promise<void> {
     const fbUid = getActiveVerifiedFirebaseUid();
     if (!fbUid || !isNavigatorOnline()) return;
+
+    if (fbUid !== lastPresenceUid) {
+      lastPresenceUid = fbUid;
+      lastPresenceStatus = null;
+      lastPresenceSentAt = 0;
+    }
+
+    const now = Date.now();
+    if (!opts?.force && lastPresenceStatus === status && now - lastPresenceSentAt < 15000) {
+      return;
+    }
+
+    const seq = ++presenceWriteSeq;
+    lastPresenceStatus = status;
+    lastPresenceSentAt = now;
 
     const path = `bakeryProfiles/${fbUid}`;
     const ref = doc(db, 'bakeryProfiles', fbUid);
     try {
-      const snap = await withTimeout(getDoc(ref), 'presence_check');
-      if (!snap.exists()) return;
       await withTimeout(
         updateDoc(ref, {
           presenceStatus: status,
-          lastActiveAt: Date.now(),
+          lastActiveAt: now,
           updatedAt: serverTimestamp(),
         }),
         'presence_update',
       );
     } catch (err) {
+      if (seq === presenceWriteSeq) {
+        lastPresenceStatus = null;
+        lastPresenceSentAt = 0;
+      }
       if (isPermissionDeniedError(err)) {
         try {
           handleFirestoreError(err, OperationType.UPDATE, path);
@@ -713,6 +750,7 @@ export const multiplayerDuelService = {
         friendshipId: String(d.friendshipId || id),
         userA: d.userA,
         userB: d.userB,
+        createdBy: typeof d.createdBy === 'string' ? d.createdBy : '',
         userABakeryName: String(d.userABakeryName || 'Panadería'),
         userATagCode: sanitizeTagCode(String(d.userATagCode || '0000')),
         userAFullTag: String(d.userAFullTag || 'Panadería#0000'),
@@ -824,11 +862,14 @@ export const multiplayerDuelService = {
 
     const stake = previewMatchLpStake(hostRanked.eloRating, guestRanked.eloRating);
     const fbUid = getActiveVerifiedFirebaseUid();
-    const isCommunityRival = params.guest.uid.startsWith('community_');
+    const isLocalSyntheticRival =
+      params.guest.uid.startsWith('community_') ||
+      params.guest.uid.startsWith('tag_') ||
+      params.guest.uid.startsWith('ghost_');
     const canSyncCloud = Boolean(
       fbUid &&
         isNavigatorOnline() &&
-        !isCommunityRival &&
+        !isLocalSyntheticRival &&
         SAFE_ID_PATTERN.test(params.guest.uid) &&
         params.guest.uid !== fbUid,
     );
@@ -1322,6 +1363,73 @@ export const multiplayerDuelService = {
         }
       }
       return null;
+    }
+  },
+
+  /**
+   * Diagnóstico rápido / recuperación manual:
+   * Cancela salas abiertas colgadas (`invited`, `lobby`, `countdown`, `active`) donde el jugador
+   * sea anfitrión o invitado, limpia el puntero local y devuelve su presencia a `online`.
+   */
+  async releaseStuckRoomsAndPresence(accountId: string | null): Promise<{
+    clearedRoomsCount: number;
+    syncedToCloud: boolean;
+  }> {
+    const fbUid = getActiveVerifiedFirebaseUid();
+    clearActiveDuelRoomPointer(accountId);
+    if (fbUid) {
+      clearActiveDuelRoomPointer(fbUid);
+    }
+
+    if (!fbUid || !isNavigatorOnline()) {
+      return { clearedRoomsCount: 0, syncedToCloud: false };
+    }
+
+    let clearedRoomsCount = 0;
+    try {
+      const roomsCol = collection(db, 'duelRooms');
+      const [hostSnap, guestSnap] = await Promise.all([
+        withTimeout(getDocs(query(roomsCol, where('hostUid', '==', fbUid), limit(10))), 'reset_host_rooms'),
+        withTimeout(getDocs(query(roomsCol, where('guestUid', '==', fbUid), limit(10))), 'reset_guest_rooms'),
+      ]);
+
+      const roomIdsToCancel = new Set<string>();
+      for (const docSnap of [...hostSnap.docs, ...guestSnap.docs]) {
+        const status = docSnap.data()?.status;
+        if (status !== 'finished' && status !== 'cancelled') {
+          roomIdsToCancel.add(docSnap.id);
+        }
+      }
+
+      await Promise.all(
+        Array.from(roomIdsToCancel).map(async (roomId) => {
+          try {
+            await withTimeout(
+              updateDoc(doc(db, 'duelRooms', roomId), {
+                status: 'cancelled',
+                updatedAt: serverTimestamp(),
+              }),
+              'cancel_stuck_room',
+            );
+            clearedRoomsCount += 1;
+          } catch {
+            // Si ya cambió de estado, continuar con el resto
+          }
+        }),
+      );
+
+      await this.setPresenceStatus('online');
+      return { clearedRoomsCount, syncedToCloud: true };
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        try {
+          handleFirestoreError(err, OperationType.LIST, 'duelRooms');
+        } catch {
+          // Seguir reportando resultado limpio
+        }
+      }
+      await this.setPresenceStatus('online');
+      return { clearedRoomsCount, syncedToCloud: false };
     }
   },
 

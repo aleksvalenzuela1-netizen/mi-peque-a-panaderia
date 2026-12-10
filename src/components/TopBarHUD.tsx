@@ -91,6 +91,8 @@ interface TopBarHUDProps {
   onOpenDailyStreak: () => void;
   onOpenRenameBakery: () => void;
   onOpenBakeryFriends?: () => void;
+  onOpenVipBoutique?: () => void;
+  pendingFriendGiftsCount?: number;
   onOpenWorldMap: () => void;
   onTravelToCity?: (countryCode: string) => void;
   onOpenGuide: () => void;
@@ -115,6 +117,8 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
   onOpenDailyStreak,
   onOpenRenameBakery,
   onOpenBakeryFriends,
+  onOpenVipBoutique,
+  pendingFriendGiftsCount = 0,
   onOpenWorldMap,
   onTravelToCity,
   onOpenGuide,
@@ -898,6 +902,36 @@ export const TopBarHUD: React.FC<TopBarHUDProps> = ({
           >
             <Trophy strokeWidth={2.2} className="h-3.5 w-3.5 shrink-0 text-[#b45309]" />
             <span>{lang === 'en' ? 'Ranked League' : 'Liga / Clasificatoria'}</span>
+            {pendingFriendGiftsCount > 0 && (
+              <span
+                className="font-mono-tabular inline-flex items-center gap-0.5 rounded-full bg-gradient-to-b from-[#f59e0b] to-[#d97706] px-1.5 py-0.5 text-[10px] font-black leading-none text-white shadow-2xs"
+                title={
+                  lang === 'en'
+                    ? `${pendingFriendGiftsCount} pending friend gift(s)`
+                    : `${pendingFriendGiftsCount} regalo(s) de amigos pendiente(s)`
+                }
+              >
+                <Gift strokeWidth={2.4} className="h-2.5 w-2.5" />
+                {pendingFriendGiftsCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {/* Boutique Premium / Tienda VIP */}
+        {onOpenVipBoutique && (
+          <button
+            type="button"
+            onClick={() => runWithTapGuard('top_open_vip_boutique', onOpenVipBoutique, 260)}
+            className="flex min-h-[32px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border-2 border-[#fde047] bg-gradient-to-b from-[#331909] via-[#4d240b] to-[#241106] px-3 text-[11px] font-black text-[#fef08a] shadow-[0_2px_10px_rgba(245,158,11,0.45)] transition-transform hover:scale-[1.02] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-[#f59e0b] active:scale-95 whitespace-nowrap sm:text-xs"
+            title={
+              lang === 'en'
+                ? 'VIP Boutique — Exclusive 3D Skins, Luxury Decor & Golden Pass'
+                : 'Boutique VIP — Skins 3D exclusivas, decoración de lujo y Pase Dorado'
+            }
+          >
+            <Crown strokeWidth={2.3} className="h-3.5 w-3.5 shrink-0 text-[#fde047]" />
+            <span>{lang === 'en' ? 'VIP Boutique' : 'Boutique VIP'}</span>
           </button>
         )}
 

@@ -15,6 +15,11 @@ import {
   VipCriticOrder,
   VipRewardChestPayload,
 } from '../data/expansionV11';
+import {
+  ChefOutfitId,
+  FacadePlanterStyleId,
+  FacadeSignStyleId,
+} from '../services/chefStyleService';
 
 export type GamePhase = 'title' | 'naming' | 'intro' | 'playing' | 'paused';
 export type SimSpeed = 0 | 1 | 2 | 3;
@@ -66,7 +71,20 @@ export type SpecialtyProductId =
   | 'pan_chocolate'
   | 'pretzel_artesanal';
 
-export type ProductId = CoreProductId | CountryRecipeId | SpecialtyProductId;
+export type LeagueProductId =
+  | 'league_masa_madre'
+  | 'league_croissant_oro'
+  | 'league_milhojas_vainilla'
+  | 'league_pastel_opera';
+
+export type ProductId = CoreProductId | CountryRecipeId | SpecialtyProductId | LeagueProductId;
+
+export const LEAGUE_PRODUCT_IDS: LeagueProductId[] = [
+  'league_masa_madre',
+  'league_croissant_oro',
+  'league_milhojas_vainilla',
+  'league_pastel_opera',
+];
 
 export const SPECIALTY_PRODUCT_IDS: SpecialtyProductId[] = [
   'cafe_espresso',
@@ -112,10 +130,21 @@ export function isCountryRecipeId(pid: ProductId): pid is CountryRecipeId {
   return pid.startsWith('recipe_');
 }
 
+export function isLeagueRecipeId(pid: ProductId): pid is LeagueProductId {
+  return pid.startsWith('league_');
+}
+
 export function getCountryRecipeId(countryCode: string): CountryRecipeId {
   const candidate = `recipe_${countryCode}` as CountryRecipeId;
   return COUNTRY_RECIPE_IDS.includes(candidate) ? candidate : 'recipe_mx';
 }
+
+export type LeagueRecipeRankTier =
+  | 'masa_madre'
+  | 'hornero'
+  | 'panadero_artesanal'
+  | 'maestro_pastelero'
+  | 'gran_maestro';
 
 export interface ProductConfig {
   id: ProductId;
@@ -135,6 +164,9 @@ export interface ProductConfig {
   isBeverage?: boolean;
   researchCost?: number;
   requiredMachineId?: ShopItemId; // máquina requerida en la panadería para preparar/ofrecer
+  requiredRankTier?: LeagueRecipeRankTier; // liga competitiva requerida para desbloquear receta exclusiva
+  bonusXpPerSale?: number; // XP extra por venta en caja
+  bonusRatingPerSale?: number; // reputación/estrella extra al atender clientes
 }
 
 export const SALON_SEATING_UNLOCK_LEVEL = 2;
@@ -673,7 +705,11 @@ export type ShopItemId =
   | 'wallArtisanBrick'
   | 'wallWarmStucco'
   | 'wallBakeryTile'
-  | 'wallWindowCounter';
+  | 'wallWindowCounter'
+  | 'vipWallBlackMarbleGold'
+  | 'vipOvenCrystalCopper'
+  | 'vipGalaDisplayCase'
+  | 'vipNeonSign';
 
 export type PlacementKind = 'floor' | 'tabletop';
 
@@ -690,6 +726,7 @@ export interface ShopItemConfig {
   isSeating?: boolean;
   placementKind?: PlacementKind;
   maxQuantity?: number;
+  vipOnly?: boolean;
 }
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
@@ -1478,6 +1515,10 @@ export function isProductEligibleForOrders(
 ): boolean {
   const cfg = PRODUCTS_CATALOG[pid];
   if (!cfg || !productState || !productState.unlocked) return false;
+  if (cfg.requiredRankTier) {
+    // Recetas exclusivas de Liga: disponibles en horno y vitrina apenas se desbloquea su liga
+    return true;
+  }
   const isSpec = SPECIALTY_PRODUCT_IDS.includes(pid as SpecialtyProductId);
   if (isSpec && !productState.researched) return false;
   const isActiveCityRecipe =
@@ -1723,6 +1764,10 @@ export const DEFAULT_SHOP_ITEM_PLACEMENTS: Record<ShopItemId, PlacedItemTransfor
   wallWarmStucco: { gx: 1, gz: -1, rotSteps: 0 },
   wallBakeryTile: { gx: 2, gz: -1, rotSteps: 0 },
   wallWindowCounter: { gx: 0, gz: 0, rotSteps: 0 },
+  vipWallBlackMarbleGold: { gx: -2, gz: -1, rotSteps: 0 },
+  vipOvenCrystalCopper: { gx: -2, gz: -2, rotSteps: 0 },
+  vipGalaDisplayCase: { gx: 2, gz: 0, rotSteps: 0 },
+  vipNeonSign: { gx: 3, gz: 1, rotSteps: 0 },
 };
 
 export const BASE_SHOP_ITEM_IDS: ShopItemId[] = Object.keys(
@@ -2367,6 +2412,12 @@ export interface BakerySaveData {
   unlockedFloorStyles?: FloorStyleId[];
   awningStyleId?: AwningStyleId;
   unlockedAwningStyles?: AwningStyleId[];
+  chefOutfitId?: ChefOutfitId;
+  unlockedChefOutfits?: ChefOutfitId[];
+  facadeSignStyleId?: FacadeSignStyleId;
+  unlockedFacadeSignStyles?: FacadeSignStyleId[];
+  facadePlanterStyleId?: FacadePlanterStyleId;
+  unlockedFacadePlanterStyles?: FacadePlanterStyleId[];
   shiftMiniGoals?: ShiftMiniGoal[];
   cleanliness?: number;
   isOpen: boolean;
@@ -2618,6 +2669,12 @@ export interface BakerySnapshot {
   unlockedFloorStyles: FloorStyleId[];
   awningStyleId: AwningStyleId;
   unlockedAwningStyles: AwningStyleId[];
+  chefOutfitId: ChefOutfitId;
+  unlockedChefOutfits: ChefOutfitId[];
+  facadeSignStyleId: FacadeSignStyleId;
+  unlockedFacadeSignStyles: FacadeSignStyleId[];
+  facadePlanterStyleId: FacadePlanterStyleId;
+  unlockedFacadePlanterStyles: FacadePlanterStyleId[];
   shiftMiniGoals: ShiftMiniGoal[];
   expressCustomerCount: number;
   dineInCustomerCount: number;
@@ -3385,6 +3442,10 @@ export function getDisplaySpotForProduct(pid: ProductId): { x: number; z: number
   if (pid in BAKERY_LAYOUT.displaySpots) {
     return BAKERY_LAYOUT.displaySpots[pid as CoreProductId];
   }
+  if (pid === 'league_masa_madre') return BAKERY_LAYOUT.displaySpots.hogaza;
+  if (pid === 'league_croissant_oro') return BAKERY_LAYOUT.displaySpots.croissant;
+  if (pid === 'league_milhojas_vainilla') return BAKERY_LAYOUT.displaySpots.brioche;
+  if (pid === 'league_pastel_opera') return BAKERY_LAYOUT.displaySpots.tarta;
   const idx = COUNTRY_RECIPE_IDS.indexOf(pid as CountryRecipeId);
   const coreKey = CORE_PRODUCT_IDS[Math.max(0, idx) % CORE_PRODUCT_IDS.length];
   return BAKERY_LAYOUT.displaySpots[coreKey];
@@ -3569,6 +3630,75 @@ export const PRODUCTS_CATALOG: Record<ProductId, ProductConfig> = {
     unlockLevel: 6,
     isBeverage: false,
     researchCost: 380,
+  },
+  // --- 4 Recetas Artesanales Exclusivas de Liga Competitiva (Alto Margen + XP + Reputación) ---
+  league_masa_madre: {
+    id: 'league_masa_madre',
+    name: 'Pan de Masa Madre Rústico',
+    shortName: 'Masa Madre Rústico',
+    flourCost: 3,
+    batchSize: 4,
+    baseBakeTime: 6.2,
+    fairPrice: 16.5,
+    minPrice: 10.0,
+    maxPrice: 30.0,
+    priceStep: 0.5,
+    colorHex: '#b8682e',
+    unlockedByDefault: false,
+    requiredRankTier: 'masa_madre',
+    bonusXpPerSale: 6,
+    bonusRatingPerSale: 0.03,
+  },
+  league_croissant_oro: {
+    id: 'league_croissant_oro',
+    name: 'Croissant de Mantequilla Dorada',
+    shortName: 'Croissant Oro',
+    flourCost: 3,
+    batchSize: 4,
+    baseBakeTime: 6.6,
+    fairPrice: 22.0,
+    minPrice: 13.0,
+    maxPrice: 38.0,
+    priceStep: 0.5,
+    colorHex: '#eab308',
+    unlockedByDefault: false,
+    requiredRankTier: 'hornero',
+    bonusXpPerSale: 9,
+    bonusRatingPerSale: 0.04,
+  },
+  league_milhojas_vainilla: {
+    id: 'league_milhojas_vainilla',
+    name: 'Milhojas de Vainilla',
+    shortName: 'Milhojas',
+    flourCost: 4,
+    batchSize: 4,
+    baseBakeTime: 7.4,
+    fairPrice: 28.5,
+    minPrice: 17.0,
+    maxPrice: 48.0,
+    priceStep: 0.5,
+    colorHex: '#f59e0b',
+    unlockedByDefault: false,
+    requiredRankTier: 'panadero_artesanal',
+    bonusXpPerSale: 12,
+    bonusRatingPerSale: 0.05,
+  },
+  league_pastel_opera: {
+    id: 'league_pastel_opera',
+    name: 'Pastel Ópera de Oro',
+    shortName: 'Pastel Ópera',
+    flourCost: 4,
+    batchSize: 3,
+    baseBakeTime: 8.2,
+    fairPrice: 36.0,
+    minPrice: 22.0,
+    maxPrice: 62.0,
+    priceStep: 1.0,
+    colorHex: '#d97706',
+    unlockedByDefault: false,
+    requiredRankTier: 'maestro_pastelero',
+    bonusXpPerSale: 16,
+    bonusRatingPerSale: 0.06,
   },
   // --- 20 Recetas Emblemáticas de Alto Margen por País (ordenadas por ruta mundial) ---
   recipe_mx: {
@@ -4659,6 +4789,62 @@ export const SHOP_ITEMS_CATALOG: ShopItemConfig[] = [
     maxQuantity: 12,
     bonusBadgeEs: '🪟 Ventanal + Mostrador · +3 pts Valor Venta',
     bonusBadgeEn: '🪟 Window + Counter · +3 Sale Value pts',
+  },
+  {
+    id: 'vipWallBlackMarbleGold',
+    category: 'wall',
+    name: 'Pared de Mármol Negro con Vetas de Oro',
+    description:
+      'Muro arquitectónico VIP tallado en mármol negro pulido con vetas de oro de 24k y molduras de latón cepillado. Exclusivo Boutique VIP (100% decorativo).',
+    costMoney: 0,
+    requiredLevel: 1,
+    has3DModel: true,
+    maxQuantity: 12,
+    vipOnly: true,
+    bonusBadgeEs: '👑 Exclusivo VIP · Mármol Negro & Oro',
+    bonusBadgeEn: '👑 VIP Exclusive · Black Marble & Gold',
+  },
+  {
+    id: 'vipOvenCrystalCopper',
+    category: 'ornament',
+    name: 'Horno de Cristal y Cobre Pulido',
+    description:
+      'Pieza escultórica VIP de exhibición en cobre martillado a espejo, bóveda de cristal panorámico y hogar cálido. Exclusivo Boutique VIP (100% decorativo).',
+    costMoney: 0,
+    requiredLevel: 1,
+    has3DModel: true,
+    maxQuantity: 2,
+    vipOnly: true,
+    bonusBadgeEs: '👑 Exclusivo VIP · Cobre & Cristal',
+    bonusBadgeEn: '👑 VIP Exclusive · Copper & Crystal',
+  },
+  {
+    id: 'vipGalaDisplayCase',
+    category: 'ornament',
+    name: 'Vitrina Iluminada de Gala',
+    description:
+      'Vitrina de alta repostería sobre pedestal de mármol negro con herrajes dorados e iluminación cálida de galería. Exclusivo Boutique VIP (100% decorativo).',
+    costMoney: 0,
+    requiredLevel: 1,
+    has3DModel: true,
+    maxQuantity: 2,
+    vipOnly: true,
+    bonusBadgeEs: '👑 Exclusivo VIP · Vitrina de Gala',
+    bonusBadgeEn: '👑 VIP Exclusive · Gala Showcase',
+  },
+  {
+    id: 'vipNeonSign',
+    category: 'ornament',
+    name: 'Letrero Neón VIP',
+    description:
+      'Tótem de nogal oscuro y latón dorado con emblema luminoso VIP en neón ámbar de alta nitidez. Exclusivo Boutique VIP (100% decorativo).',
+    costMoney: 0,
+    requiredLevel: 1,
+    has3DModel: true,
+    maxQuantity: 2,
+    vipOnly: true,
+    bonusBadgeEs: '👑 Exclusivo VIP · Neón Dorado',
+    bonusBadgeEn: '👑 VIP Exclusive · Golden Neon',
   },
 ];
 

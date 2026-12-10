@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Política de Privacidad — Mi Pequeña Panadería 3D</title>
+    <meta
+      name="description"
+      content="Política de Privacidad de Mi Pequeña Panadería — Simulador de Panadería 3D (Web y Android): uso de perfil de jugador, rango competitivo, historial y amigos en Firestore."
+    />
+    <style>
+      :root {
+        color-scheme: light;
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        background: #faf6ef;
+        color: #2c180e;
+        line-height: 1.65;
+      }
+      header {
+        border-bottom: 1px solid #e5d2b5;
+        background: #fffaf0;
+        padding: 16px 20px;
+      }
+      .wrap {
+        max-width: 780px;
+        margin: 0 auto;
+        padding: 0 18px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .brand a {
+        display: inline-block;
+        padding: 7px 14px;
+        border-radius: 8px;
+        border: 1px solid #d6b78d;
+        background: #ffffff;
+        color: #4a2614;
+        font-size: 13px;
+        font-weight: 700;
+        text-decoration: none;
+      }
+      main {
+        padding: 36px 0 64px;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: clamp(1.75rem, 3.5vw, 2.35rem);
+        color: #241108;
+      }
+      .meta {
+        font-size: 13px;
+        color: #7a5236;
+        margin: 0 0 28px;
+      }
+      section {
+        padding: 20px 0;
+        border-top: 1px solid #eadac2;
+      }
+      h2 {
+        margin: 0 0 10px;
+        font-size: 1.125rem;
+        color: #241108;
+      }
+      p,
+      li {
+        font-size: 15px;
+        color: #472917;
+      }
+      ul {
+        padding-left: 20px;
+      }
+      li {
+        margin-bottom: 8px;
+      }
+      code {
+        background: #f3e6d0;
+        padding: 1px 5px;
+        border-radius: 4px;
+        font-size: 0.9em;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap brand">
+        <strong>Mi Pequeña Panadería — Simulador de Panadería 3D</strong>
+        <a href="/">Volver al juego</a>
+      </div>
+    </header>
+    <main class="wrap">
+      <h1>Política de Privacidad</h1>
+      <p class="meta">Última actualización: diciembre de 2026 · Aplicación Web (PWA) y Android</p>
+
+      <section>
+        <h2>1. Resumen General</h2>
+        <p>
+          <strong>Mi Pequeña Panadería — Simulador de Panadería 3D</strong> respeta tu privacidad y
+          recopila únicamente los datos mínimos de juego necesarios para guardar el progreso de tu
+          panadería, mostrar tu perfil de jugador, habilitar duelos competitivos y sincronizar tu
+          lista de amigos y liga entre dispositivos.
+        </p>
+      </section>
+
+      <section>
+        <h2>2. Datos de Perfil y Juego en Google Cloud Firestore</h2>
+        <p>
+          Cuando activas el inicio de sesión para guardado en la nube y modo competitivo, el juego
+          almacena en Cloud Firestore la siguiente información:
+        </p>
+        <ul>
+          <li>
+            <strong>Perfil público de panadería:</strong> nombre elegido (<code>bakeryName</code>),
+            código identificador de 4 dígitos (<code>#0000</code>), avatar (foto seleccionada o ícono
+            artesanal), ciudad actual, nivel y cosméticos equipados (título, marco y atuendo 3D).
+          </li>
+          <li>
+            <strong>Liga competitiva e historial:</strong> rango, división, puntos de liga (LP),
+            ELO, victorias/derrotas e historial reciente de duelos de 10 minijuegos
+            (<code>duelHistory</code>).
+          </li>
+          <li>
+            <strong>Amigos, duelos en tiempo real y regalos diarios:</strong> conexiones de amistad
+            (<code>friendships</code>), turno activo en matchmaking rápido
+            (<code>matchmakingQueue</code>), salas sincronizadas de duelo (<code>duelRooms</code>) y
+            regalos diarios sin costo entre amigos (<code>friendGifts</code>).
+          </li>
+          <li>
+            <strong>Datos privados de cuenta:</strong> tu identificador de autenticación y correo de
+            Google permanecen estrictamente privados en tu propio documento de cuenta y nunca se
+            muestran a otros jugadores ni se venden a terceros.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>3. Almacenamiento Local y Modo Offline</h2>
+        <p>
+          El juego guarda localmente en tu dispositivo (<code>localStorage</code> y caché PWA) tu
+          progreso offline, idioma, volumen y calidad gráfica 3D (<em>Ultra Next-Gen</em> o
+          <em>Equilibrado</em>). Puedes restablecer estos datos desde Ajustes dentro del juego o
+          desde la configuración de tu navegador/dispositivo.
+        </p>
+      </section>
+
+      <section>
+        <h2>4. Publicidad Opcional y Terceros</h2>
+        <p>
+          Nunca vendemos datos personales. Cuando eliges activar una recompensa voluntaria mediante
+          anuncios opcionales (Google AdSense / Google AdMob), dichos proveedores pueden utilizar
+          cookies o identificadores publicitarios conforme a sus propias políticas. Puedes gestionar
+          la personalización de anuncios en tu cuenta de Google.
+        </p>
+      </section>
+
+      <section>
+        <h2>5. Seguridad y Eliminación de Datos</h2>
+        <p>
+          La comunicación con Firestore está cifrada (HTTPS/TLS) y protegida con reglas de seguridad
+          que limitan la escritura al titular autenticado y a los participantes de cada duelo. No
+          recopilamos tarjetas de pago, ubicación GPS precisa ni contactos del teléfono. Para
+          solicitar la eliminación total de tus datos en la nube, contáctanos a través del correo de
+          soporte publicado en la ficha oficial de la aplicación.
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

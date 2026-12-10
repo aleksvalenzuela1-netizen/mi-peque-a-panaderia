@@ -283,8 +283,24 @@ export const BakeryAvatar: React.FC<BakeryAvatarProps> = ({
 
   const content = (
     <>
+      {hasSpecialFrame && frameMeta.animated && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl"
+        >
+          <span
+            className="absolute -inset-[55%] animate-[spin_5s_linear_infinite] motion-reduce:animate-none"
+            style={{
+              background:
+                frameMeta.id === 'vip_imperial_aurora'
+                  ? 'conic-gradient(from 0deg, #fde047, #f43f5e, #38bdf8, #fbbf24, #fde047)'
+                  : 'conic-gradient(from 0deg, #fef08a, #f59e0b, #fffbeb, #d97706, #fef08a)',
+            }}
+          />
+        </span>
+      )}
       <span
-        className={`relative block h-full w-full overflow-hidden ${
+        className={`relative z-10 block h-full w-full overflow-hidden ${
           hasSpecialFrame ? 'rounded-[9px] bg-[#261006]' : 'rounded-xl'
         }`}
       >
@@ -300,10 +316,12 @@ export const BakeryAvatar: React.FC<BakeryAvatarProps> = ({
           <BakeryAvatarArtwork preset={effectivePreset} className="h-full w-full" />
         )}
       </span>
-      <FrameCornerOrnament ornament={frameMeta.ornament} size={size} />
+      <span className="relative z-20">
+        <FrameCornerOrnament ornament={frameMeta.ornament} size={size} />
+      </span>
       {showPresenceDot && (
         <span
-          className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full border-2 ${
+          className={`absolute -right-0.5 -bottom-0.5 z-20 h-3 w-3 rounded-full border-2 ${
             darkRing ? 'border-[#261006]' : 'border-white'
           } ${PRESENCE_DOT_COLORS[showPresenceDot]}`}
         />

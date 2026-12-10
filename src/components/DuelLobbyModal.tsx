@@ -63,6 +63,8 @@ import {
   DEFAULT_EQUIPPED_FRAME,
   isValidAvatarFrameId,
 } from '../services/seasonRewardsService';
+import { ChefOutfitId, DEFAULT_CHEF_OUTFIT } from '../services/chefStyleService';
+import { GraphicsQuality } from '../types/bakery';
 import { ColiseumLobbyScene } from '../three/ColiseumLobbyScene';
 import { runWithTapGuard } from '../utils/tapGuard';
 import { BakeryAvatar } from './BakeryAvatar';
@@ -76,6 +78,8 @@ interface DuelLobbyModalProps {
   ownAvatar?: PlayerAvatarConfig;
   ownEquippedTitle?: BakeryTitleId;
   ownEquippedFrame?: BakeryAvatarFrameId;
+  ownEquippedOutfit?: ChefOutfitId;
+  graphicsQuality?: GraphicsQuality;
   onOwnAvatarUpdated?: (next: PlayerAvatarConfig) => Promise<boolean>;
   onOwnTitleUpdated?: (titleId: BakeryTitleId) => Promise<boolean>;
   onOwnFrameUpdated?: (frameId: BakeryAvatarFrameId) => Promise<boolean>;
@@ -94,6 +98,8 @@ export const DuelLobbyModal: React.FC<DuelLobbyModalProps> = ({
   ownAvatar,
   ownEquippedTitle,
   ownEquippedFrame,
+  ownEquippedOutfit = DEFAULT_CHEF_OUTFIT,
+  graphicsQuality = 'high',
   onOwnAvatarUpdated,
   onOwnTitleUpdated,
   onOwnFrameUpdated,
@@ -200,21 +206,30 @@ export const DuelLobbyModal: React.FC<DuelLobbyModalProps> = ({
   // Suscripción en tiempo real (`onSnapshot`) a la sala en Firestore cuando es duelo en vivo
   useEffect(() => {
     if (!room.isLiveCloud) return;
+    let cancelTimer: number | null = null;
     const unsub = multiplayerDuelService.subscribeToDuelRoom(room.roomId, (nextRoom) => {
       if (!nextRoom) return;
       setRoom(nextRoom);
       if (nextRoom.status === 'cancelled') {
         clearActiveDuelRoomPointer(accountId);
+        void multiplayerDuelService.setPresenceStatus('online');
         showNotice(
           'info',
           isEn
             ? 'The duel lobby was closed by the other chef.'
             : 'El otro chef cerró la sala de duelo.',
         );
-        window.setTimeout(() => onCancel(), 900);
+        if (cancelTimer !== null) window.clearTimeout(cancelTimer);
+        cancelTimer = window.setTimeout(() => {
+          cancelTimer = null;
+          onCancel();
+        }, 900);
       }
     });
-    return () => unsub();
+    return () => {
+      if (cancelTimer !== null) window.clearTimeout(cancelTimer);
+      unsub();
+    };
   }, [room.isLiveCloud, room.roomId, accountId, isEn, onCancel, showNotice]);
 
   // Persistencia del puntero de sala activa, latidos de presencia y detección de desconexión (20s de gracia)
@@ -281,6 +296,7 @@ export const DuelLobbyModal: React.FC<DuelLobbyModalProps> = ({
       return;
     }
 
+    let timeoutCloseTimer: number | null = null;
     const checkGrace = () => {
       const evalState = evaluateRoomDisconnectState(room, currentUid, Date.now());
       setRivalDisconnectNotice({
@@ -292,19 +308,27 @@ export const DuelLobbyModal: React.FC<DuelLobbyModalProps> = ({
         lobbyTimeoutClosedRef.current = true;
         clearActiveDuelRoomPointer(accountId);
         void multiplayerDuelService.updateRoomStatus(room.roomId, 'cancelled');
+        void multiplayerDuelService.setPresenceStatus('online');
         showNotice(
           'info',
           isEn
             ? 'Rival disconnected for over 20s. Lobby closed cleanly.'
             : 'El rival se desconectó más de 20s. Sala cerrada sin bloqueo.',
         );
-        window.setTimeout(() => onCancel(), 1400);
+        if (timeoutCloseTimer !== null) window.clearTimeout(timeoutCloseTimer);
+        timeoutCloseTimer = window.setTimeout(() => {
+          timeoutCloseTimer = null;
+          onCancel();
+        }, 1400);
       }
     };
 
     checkGrace();
     const timer = window.setInterval(checkGrace, 1000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      if (timeoutCloseTimer !== null) window.clearTimeout(timeoutCloseTimer);
+    };
   }, [room, currentUid, accountId, isEn, onCancel, showNotice]);
 
   // Para duelos contra panaderías de la comunidad o en modo local, el rival confirma "Listo ✓" automáticamente
@@ -413,6 +437,7 @@ export const DuelLobbyModal: React.FC<DuelLobbyModalProps> = ({
     if (room.isLiveCloud) {
       void multiplayerDuelService.updateRoomStatus(room.roomId, 'cancelled');
     }
+    void multiplayerDuelService.setPresenceStatus('online', { force: true });
     onCancel();
   };
 
@@ -783,9 +808,28 @@ export const DuelLobbyModal: React.FC<DuelLobbyModalProps> = ({
             <ColiseumLobbyScene
               hostTier={room.hostRankTier}
               guestTier={room.guestRankTier}
+              hostOutfitId={
+                isHost
+                  ? ownEquippedOutfit
+                  : liveProfilesMap[room.hostUid]?.equippedOutfit ?? DEFAULT_CHEF_OUTFIT
+              }
+              guestOutfitId={
+                !isHost
+                  ? ownEquippedOutfit
+                  : liveProfilesMap[room.guestUid]?.equippedOutfit ??
+                    (room.guestRankTier === 'gran_maestro' ||
+                    room.guestRankTier === 'maestro_pastelero'
+                      ? 'champion_gold'
+                      : room.guestRankTier === 'panadero_artesanal'
+                        ? 'master_noir'
+                        : room.guestRankTier === 'hornero'
+                          ? 'artisan_leather'
+                          : DEFAULT_CHEF_OUTFIT)
+              }
               hostReady={room.hostReady}
               guestReady={room.guestReady}
               countdownActive={countdownSec !== null}
+              graphicsQuality={graphicsQuality}
             />
 
             {/* Viñeta sutil para legibilidad perfecta sin tapar los Chefs 3D */}

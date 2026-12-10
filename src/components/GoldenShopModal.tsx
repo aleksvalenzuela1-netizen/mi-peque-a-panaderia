@@ -250,18 +250,18 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
     0,
   );
 
-  // 1) Mobiliario: Mesa de Café, mesas, asientos, cabinas y barras
+  // 1) Mobiliario: Mesa de Café, mesas, asientos, cabinas y barras (excluye artículos exclusivos VIP)
   const furnitureItems = SHOP_ITEMS_CATALOG.filter(
-    (item) => item.isSeating || FURNITURE_BAR_IDS.has(item.id),
+    (item) => !item.vipOnly && (item.isSeating || FURNITURE_BAR_IDS.has(item.id)),
   ).sort((a, b) => {
     const ia = FURNITURE_ORDER.indexOf(a.id);
     const ib = FURNITURE_ORDER.indexOf(b.id);
     return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
   });
 
-  // 1b) Paredes: 5 acabados arquitectónicos 3D con costos en dinero ($)
+  // 1b) Paredes: 5 acabados arquitectónicos 3D con costos en dinero ($) (excluye paredes exclusivas VIP)
   const wallItems = SHOP_ITEMS_CATALOG.filter(
-    (item) => item.category === 'wall',
+    (item) => !item.vipOnly && item.category === 'wall',
   );
 
   // Paredes actualmente colocadas en la panadería (para opción de reemplazo en el lugar)
@@ -274,12 +274,13 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
 
   // 2) Máquinas: Hornos, cafeteras, batidoras y vitrinas
   const machineItems = SHOP_ITEMS_CATALOG.filter(
-    (item) => item.category === 'machine' || MACHINE_EXTRA_IDS.has(item.id),
+    (item) => !item.vipOnly && (item.category === 'machine' || MACHINE_EXTRA_IDS.has(item.id)),
   );
 
   // 3) Utensilios: Objetos útiles y herramientas de trabajo
   const toolItems = SHOP_ITEMS_CATALOG.filter(
     (item) =>
+      !item.vipOnly &&
       item.category === 'tool' &&
       !item.isSeating &&
       !FURNITURE_BAR_IDS.has(item.id) &&
@@ -288,7 +289,7 @@ export const GoldenShopModal: React.FC<GoldenShopModalProps> = ({
 
   // 4) Decoración: Adornos, cuadros, plantas y estilos de suelo
   const ornamentItems = SHOP_ITEMS_CATALOG.filter(
-    (item) => item.category === 'ornament',
+    (item) => !item.vipOnly && item.category === 'ornament',
   );
 
   // 5) Especiales: Artículos VIP, tickets y bonos internos del juego

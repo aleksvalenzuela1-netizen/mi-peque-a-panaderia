@@ -59,6 +59,7 @@ interface DuelEmotesBarProps {
   lang: 'es' | 'en';
   cooldownUntilMs: number;
   disabled?: boolean;
+  vipEmotesUnlocked?: boolean;
   onSendEmote: (emoteId: DuelEmoteId) => void;
 }
 
@@ -66,6 +67,7 @@ export const DuelEmotesBar: React.FC<DuelEmotesBarProps> = ({
   lang,
   cooldownUntilMs,
   disabled = false,
+  vipEmotesUnlocked = false,
   onSendEmote,
 }) => {
   const isEn = lang === 'en';
@@ -88,6 +90,9 @@ export const DuelEmotesBar: React.FC<DuelEmotesBarProps> = ({
   }, [cooldownUntilMs]);
 
   const cooldownSecLabel = Math.ceil(remainingMs / 1000);
+  const visibleEmotes = DUEL_EMOTES_CATALOG.filter(
+    (emote) => !emote.vipExclusive || vipEmotesUnlocked,
+  );
 
   return (
     <div
@@ -95,8 +100,9 @@ export const DuelEmotesBar: React.FC<DuelEmotesBarProps> = ({
       aria-label={isEn ? 'Quick bakery duel reactions' : 'Reacciones rápidas de duelo'}
     >
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-        {DUEL_EMOTES_CATALOG.map((emote) => {
+        {visibleEmotes.map((emote) => {
           const phrase = isEn ? emote.phraseEn : emote.phraseEs;
+          const isVip = Boolean(emote.vipExclusive);
           return (
             <button
               key={emote.id}
@@ -104,7 +110,11 @@ export const DuelEmotesBar: React.FC<DuelEmotesBarProps> = ({
               disabled={disabled || isCoolingDown}
               onClick={() => onSendEmote(emote.id)}
               title={phrase ? `${emote.icon} ${phrase}` : emote.icon}
-              className="inline-flex min-h-[28px] cursor-pointer items-center gap-1 rounded-lg border border-[#dfb580]/80 bg-white px-2 py-0.5 text-[10.5px] font-extrabold text-[#4e210e] whitespace-nowrap transition-transform hover:border-[#d97706] hover:bg-[#fff3d6] active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+              className={`inline-flex min-h-[28px] cursor-pointer items-center gap-1 rounded-lg border px-2 py-0.5 text-[10.5px] font-extrabold whitespace-nowrap transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 ${
+                isVip
+                  ? 'border-[#f59e0b] bg-gradient-to-b from-[#2b180c] to-[#1a0e07] text-[#fde047] hover:border-[#fde047]'
+                  : 'border-[#dfb580]/80 bg-white text-[#4e210e] hover:border-[#d97706] hover:bg-[#fff3d6]'
+              }`}
             >
               <span className="text-xs leading-none" aria-hidden="true">
                 {emote.icon}

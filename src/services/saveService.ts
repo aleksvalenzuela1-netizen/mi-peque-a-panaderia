@@ -168,27 +168,6 @@ function decodeUtf8Base64(b64: string): string {
 }
 
 function getDefaultGraphicsSettings(): GraphicsSettings {
-  if (typeof window !== 'undefined') {
-    const ua = navigator.userAgent || '';
-    const isLikelyMobile =
-      /Android|iPhone|iPad|iPod|Mobile/i.test(ua) ||
-      (typeof window.innerWidth === 'number' && window.innerWidth <= 820);
-    const cores =
-      typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0
-        ? navigator.hardwareConcurrency
-        : 8;
-    const navWithMem = navigator as Navigator & { deviceMemory?: number };
-    const mem =
-      typeof navWithMem.deviceMemory === 'number' && navWithMem.deviceMemory > 0
-        ? navWithMem.deviceMemory
-        : 8;
-    if (cores <= 2 || mem <= 2) {
-      return { ...GRAPHICS_QUALITY_PRESETS.low };
-    }
-    if (isLikelyMobile || cores <= 4 || mem <= 4) {
-      return { ...GRAPHICS_QUALITY_PRESETS.medium };
-    }
-  }
   return { ...GRAPHICS_QUALITY_PRESETS.high };
 }
 

@@ -12,10 +12,13 @@ import {
   Clock,
   Coins,
   Flame,
+  Gauge,
   Loader2,
+  Minus,
   Plane,
   Play,
   RotateCcw,
+  Search,
   ShieldAlert,
   Sparkles,
   Swords,
@@ -30,6 +33,7 @@ import {
   Wifi,
   WifiOff,
   X,
+  Zap,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -76,6 +80,10 @@ import {
   BakeryAvatarFrameId,
   seasonRewardsService,
 } from '../services/seasonRewardsService';
+import {
+  MAX_WEEKEND_CUP_POINTS,
+  weekendCupEventService,
+} from '../services/weekendCupEventService';
 import { CityDuelConfig } from '../types/bakery';
 import {
   ActiveEmoteBubble,
@@ -84,6 +92,7 @@ import {
 } from './DuelEmotesBar';
 import {
   DUEL_TEN_MINIGAMES_CATALOG,
+  DuelMinigameId,
   DuelMinigameRoundResult,
   DuelTenMinigameStage,
 } from './DuelTenMinigames';
@@ -132,12 +141,15 @@ interface CulinaryDuelModalProps {
   existingFriendUids?: Set<string>;
   onFriendAdded?: (friendUid: string) => void;
   autoStartFromLobby?: boolean;
+  vipEmotesUnlocked?: boolean;
+  vipDuelEffectId?: string | null;
   onWin: (finalScore: number, reputationEarned?: number) => void;
   onLose: () => void;
   onDefeatContinue?: () => void;
   onAdRetry?: (restartDuel: () => void) => void;
   onVictoryCelebration?: () => void;
   onNewChallenge?: () => void;
+  onFindNewRival?: () => void;
   onReturnToLobby?: () => void;
   onClose: () => void;
 }
@@ -145,6 +157,17 @@ interface CulinaryDuelModalProps {
 type DuelStage = 'briefing' | 'active' | 'finished';
 type RoundKind = 'precision_bake' | 'combo_order' | 'thief_defense';
 type FinishReason = 'goal_reached' | 'beat_rival' | 'defeat' | 'opponent_forfeit';
+
+interface DuelStageBreakdownItem {
+  stageNumber: number;
+  minigameId: DuelMinigameId;
+  playerPoints: number;
+  rivalPoints: number;
+  winner: 'player' | 'rival' | 'tie';
+  reactionSec: number;
+  accuracyPct: number;
+  tone: 'great' | 'ok' | 'bad';
+}
 
 interface DishOption {
   id: 'baguette' | 'croissant' | 'hogaza' | 'brioche' | 'tarta' | 'cafe';
@@ -367,12 +390,15 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
   existingFriendUids,
   onFriendAdded,
   autoStartFromLobby = false,
+  vipEmotesUnlocked = false,
+  vipDuelEffectId = null,
   onWin,
   onLose,
   onDefeatContinue,
   onAdRetry,
   onVictoryCelebration,
   onNewChallenge,
+  onFindNewRival,
   onReturnToLobby,
   onClose,
 }) => {
@@ -428,6 +454,12 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
   const [completedMinigameResults, setCompletedMinigameResults] = useState<
     DuelMinigameRoundResult[]
   >([]);
+  const [minigameBreakdown, setMinigameBreakdown] = useState<DuelStageBreakdownItem[]>([]);
+  const [cupPointsAwarded, setCupPointsAwarded] = useState<{
+    pointsEarned: number;
+    totalCupPoints: number;
+    duelsPlayed: number;
+  } | null>(null);
   const [finalSummary, setFinalSummary] = useState<ChefDuelFinalSummary | null>(null);
   const [rankedDelta, setRankedDelta] = useState<RankedDuelDeltaResult | null>(null);
   const [isAddingRivalFriend, setIsAddingRivalFriend] = useState(false);
@@ -479,6 +511,8 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
     justReconnected: boolean;
   }>({ disconnected: false, graceRemainingSec: 20, justReconnected: false });
 
+  const [goldenFxBurstId, setGoldenFxBurstId] = useState<number>(0);
+  const goldenFxTimerRef = useRef<number | null>(null);
   const heatRef = useRef<number>(0);
   const roundLockedRef = useRef<boolean>(false);
   const nextRoundTimerRef = useRef<number | null>(null);
@@ -809,6 +843,8 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
       setChallengesWon(0);
       setMinigameStageIdx(0);
       setCompletedMinigameResults([]);
+      setMinigameBreakdown([]);
+      setCupPointsAwarded(null);
       setTimeLeft(totalDuration);
       setTimeRatio(1);
       setTimeRemainingAtFinish(0);
@@ -893,6 +929,43 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
       );
       setRivalScore(rivalScoreRef.current);
 
+      const reactionSec = Number(
+        Math.max(
+          0.35,
+          result.elapsedSec / Math.max(1, result.completedSteps || result.totalSteps || 1),
+        ).toFixed(2),
+      );
+      const stageWinner: 'player' | 'rival' | 'tie' =
+        earnedPts > stageTargetShare
+          ? 'player'
+          : earnedPts < stageTargetShare
+            ? 'rival'
+            : 'tie';
+      setMinigameBreakdown((prev) => [
+        ...prev,
+        {
+          stageNumber: result.stageNumber,
+          minigameId: result.minigameId,
+          playerPoints: earnedPts,
+          rivalPoints: stageTargetShare,
+          winner: stageWinner,
+          reactionSec,
+          accuracyPct: Math.round(result.finishingAccuracyPct),
+          tone: result.tone,
+        },
+      ]);
+
+      if (stageWinner === 'player' && vipDuelEffectId === 'vip_fx_golden_confetti') {
+        setGoldenFxBurstId((n) => n + 1);
+        if (goldenFxTimerRef.current !== null) {
+          window.clearTimeout(goldenFxTimerRef.current);
+        }
+        goldenFxTimerRef.current = window.setTimeout(() => {
+          setGoldenFxBurstId(0);
+          goldenFxTimerRef.current = null;
+        }, 1050);
+      }
+
       pushFeedback(
         nextStreak >= 2
           ? `${result.feedbackText} (×${mult.toFixed(2)})`
@@ -931,6 +1004,7 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
       effectiveRivalTargetScore,
       recordOrderDeliverySample,
       pushFeedback,
+      vipDuelEffectId,
     ],
   );
 
@@ -1694,6 +1768,23 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
         // Respaldo seguro sin bloquear resumen
       });
 
+    // Registrar Puntos de Copa del evento semanal "Copa del Horno Dorado"
+    void weekendCupEventService
+      .recordDuelCompletion(accountId ?? null, {
+        won: isVictory,
+        accuracyPct: summary.player.accuracyPct,
+      })
+      .then((cupRes) => {
+        setCupPointsAwarded({
+          pointsEarned: cupRes.pointsEarned,
+          totalCupPoints: cupRes.record.cupPoints,
+          duelsPlayed: cupRes.record.duelsPlayed,
+        });
+      })
+      .catch(() => {
+        // Respaldo seguro sin bloquear resumen
+      });
+
     clearActiveDuelRoomPointer(accountId ?? null);
     if (customRival?.roomId && finishReason !== 'opponent_forfeit') {
       void multiplayerDuelService.updateRoomStatus(customRival.roomId, 'finished');
@@ -2270,12 +2361,38 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                         </div>
                       </div>
                     )}
+
+                    {/* Efecto cosmético VIP: Lluvia de Oro al ganar un minijuego (sin impacto en puntaje) */}
+                    {goldenFxBurstId > 0 && (
+                      <div
+                        key={goldenFxBurstId}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 z-30 overflow-hidden rounded-xl"
+                      >
+                        <div className="absolute inset-0 bg-gradient-to-b from-[#facc15]/25 via-transparent to-transparent" />
+                        {[8, 18, 28, 38, 48, 58, 68, 78, 88].map((leftPct, idx) => (
+                          <span
+                            key={leftPct}
+                            className="absolute top-1 inline-block h-2.5 w-2.5 animate-bounce rounded-sm border border-[#fef08a] bg-gradient-to-br from-[#fef08a] to-[#d97706] shadow-sm motion-reduce:animate-none"
+                            style={{
+                              left: `${leftPct}%`,
+                              animationDelay: `${(idx % 4) * 70}ms`,
+                              transform: `rotate(${idx * 32}deg)`,
+                            }}
+                          />
+                        ))}
+                        <div className="absolute right-2 top-2 rounded-lg border border-[#fde047] bg-[#24130a]/90 px-2 py-0.5 text-[10px] font-black tracking-wide text-[#fde047] shadow-md">
+                          ✨ {lang === 'en' ? 'Golden Rain VIP' : 'Lluvia de Oro VIP'}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Barra compacta de reacciones rápidas en tiempo real (sin tapar minijuegos) */}
                   <DuelEmotesBar
                     lang={lang}
                     cooldownUntilMs={emoteCooldownUntilMs}
+                    vipEmotesUnlocked={vipEmotesUnlocked}
                     onSendEmote={handleSendDuelEmote}
                   />
                 </div>
@@ -2402,6 +2519,182 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                   />
                 </div>
               )}
+
+              {/* Puntos de Copa ganados para el Evento de Fin de Semana ("Copa del Horno Dorado") */}
+              {cupPointsAwarded && (
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-[#f59e0b]/60 bg-gradient-to-r from-[#fff8e1] via-[#fef0c7] to-[#fff8e1] px-2.5 py-1.5 text-left text-[10.5px] text-[#5c2c10]">
+                  <span className="inline-flex items-center gap-1.5 font-extrabold">
+                    <Trophy className="h-3.5 w-3.5 shrink-0 text-[#b45309]" />
+                    <span>
+                      {lang === 'en' ? 'Golden Oven Cup' : 'Copa del Horno Dorado'}
+                    </span>
+                    <span className="font-mono-tabular rounded bg-[#b45309] px-1.5 py-0.5 text-[10px] font-black text-[#fffbeb]">
+                      +{cupPointsAwarded.pointsEarned} {lang === 'en' ? 'Cup Pts' : 'Pts Copa'}
+                    </span>
+                  </span>
+                  <span className="font-mono-tabular text-[10px] font-bold text-[#7c3d12]">
+                    {cupPointsAwarded.totalCupPoints}/{MAX_WEEKEND_CUP_POINTS}{' '}
+                    {lang === 'en' ? 'pts' : 'pts'} · {cupPointsAwarded.duelsPlayed}{' '}
+                    {lang === 'en' ? 'duels' : 'duelos'}
+                  </span>
+                </div>
+              )}
+
+              {/* Resumen Detallado de Rendimiento: los 10 minijuegos, ganador por reto, reacción promedio y mejor minijuego */}
+              {(() => {
+                const breakdownByStage = new Map<number, DuelStageBreakdownItem>();
+                for (const item of minigameBreakdown) {
+                  breakdownByStage.set(item.stageNumber, item);
+                }
+                const playedCount = minigameBreakdown.length;
+                const playerWinsCount = minigameBreakdown.filter((b) => b.winner === 'player').length;
+                const rivalWinsCount = minigameBreakdown.filter((b) => b.winner === 'rival').length;
+                const avgReactionSec =
+                  playedCount > 0
+                    ? (
+                        minigameBreakdown.reduce((acc, b) => acc + b.reactionSec, 0) / playedCount
+                      ).toFixed(2)
+                    : finalSummary
+                      ? finalSummary.player.avgOrderTimeSec.toFixed(2)
+                      : '—';
+                const bestStage =
+                  playedCount > 0
+                    ? minigameBreakdown.reduce((best, cur) =>
+                        cur.playerPoints > best.playerPoints ? cur : best,
+                      )
+                    : null;
+                const bestMeta = bestStage
+                  ? DUEL_TEN_MINIGAMES_CATALOG.find((m) => m.id === bestStage.minigameId)
+                  : null;
+
+                return (
+                  <div className="mt-1.5 rounded-xl border border-[#dfb580] bg-[#fffaf0] p-2 text-left shadow-2xs">
+                    <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#ecd2aa] pb-1">
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-black uppercase tracking-wide text-[#5c2c10]">
+                        <Gauge className="h-3.5 w-3.5 text-[#b45309]" />
+                        <span>
+                          {lang === 'en'
+                            ? '10-Minigame Performance Breakdown'
+                            : 'Desglose de Rendimiento · 10 Minijuegos'}
+                        </span>
+                      </span>
+                      <span className="font-mono-tabular text-[10px] font-extrabold text-[#7c3d12]">
+                        {lang === 'en'
+                          ? `You ${playerWinsCount} · Rival ${rivalWinsCount}`
+                          : `Tú ${playerWinsCount} · Rival ${rivalWinsCount}`}
+                      </span>
+                    </div>
+
+                    {/* 3 métricas clave de rendimiento */}
+                    <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                      <div className="rounded-lg border border-[#e5c290] bg-white px-2 py-1">
+                        <span className="block text-[9px] font-bold uppercase tracking-wide text-[#7c4d2b]">
+                          {lang === 'en' ? 'Won' : 'Retos ganados'}
+                        </span>
+                        <span className="font-mono-tabular text-[12px] font-black text-[#047857]">
+                          {playerWinsCount}/{DUEL_TEN_MINIGAMES_CATALOG.length}
+                        </span>
+                      </div>
+                      <div className="rounded-lg border border-[#e5c290] bg-white px-2 py-1">
+                        <span className="block text-[9px] font-bold uppercase tracking-wide text-[#7c4d2b]">
+                          {lang === 'en' ? 'Avg Reaction' : 'Reacción prom.'}
+                        </span>
+                        <span className="font-mono-tabular inline-flex items-center gap-0.5 text-[12px] font-black text-[#361c10]">
+                          <Zap className="h-3 w-3 text-[#d97706]" />
+                          {avgReactionSec}s
+                        </span>
+                      </div>
+                      <div className="rounded-lg border border-[#e5c290] bg-white px-2 py-1">
+                        <span className="block text-[9px] font-bold uppercase tracking-wide text-[#7c4d2b]">
+                          {lang === 'en' ? 'Best Minigame' : 'Mejor minijuego'}
+                        </span>
+                        <span className="block truncate text-[11px] font-black text-[#b45309]">
+                          {bestMeta && bestStage
+                            ? `${lang === 'en' ? bestMeta.shortEn : bestMeta.shortEs} · ${bestStage.playerPoints}`
+                            : lang === 'en'
+                              ? '—'
+                              : '—'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Cuadrícula compacta de los 10 retos */}
+                    <div className="mt-1.5 grid grid-cols-1 gap-1 sm:grid-cols-2">
+                      {DUEL_TEN_MINIGAMES_CATALOG.map((meta) => {
+                        const row = breakdownByStage.get(meta.index);
+                        const isBest = Boolean(bestStage && row && bestStage.stageNumber === row.stageNumber);
+                        return (
+                          <div
+                            key={meta.id}
+                            className={`flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1 text-[10px] ${
+                              !row
+                                ? 'border-[#ecd7b7] bg-[#fdf6e9]/60 text-[#9a7250]'
+                                : row.winner === 'player'
+                                  ? 'border-[#10b981]/45 bg-[#ecfdf5] text-[#064e3b]'
+                                  : row.winner === 'rival'
+                                    ? 'border-[#f87171]/40 bg-[#fff1f0] text-[#7f1d1d]'
+                                    : 'border-[#f59e0b]/45 bg-[#fffbeb] text-[#78350f]'
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-1">
+                              <span className="font-mono-tabular shrink-0 text-[9.5px] font-black opacity-75">
+                                #{meta.index}
+                              </span>
+                              <span className="truncate font-extrabold">
+                                {lang === 'en' ? meta.shortEn : meta.shortEs}
+                              </span>
+                              {isBest && (
+                                <Sparkles
+                                  className="h-3 w-3 shrink-0 text-[#d97706]"
+                                  aria-label={lang === 'en' ? 'Best minigame' : 'Mejor minijuego'}
+                                />
+                              )}
+                            </div>
+
+                            {row ? (
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <span className="font-mono-tabular text-[9.5px] font-bold opacity-85">
+                                  {row.playerPoints}–{row.rivalPoints} · {row.reactionSec}s
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[9px] font-black ${
+                                    row.winner === 'player'
+                                      ? 'bg-[#059669] text-white'
+                                      : row.winner === 'rival'
+                                        ? 'bg-[#dc2626] text-white'
+                                        : 'bg-[#d97706] text-white'
+                                  }`}
+                                >
+                                  {row.winner === 'player' ? (
+                                    <>
+                                      <Check className="h-2.5 w-2.5" />
+                                      <span>{lang === 'en' ? 'You' : 'Tú'}</span>
+                                    </>
+                                  ) : row.winner === 'rival' ? (
+                                    <>
+                                      <X className="h-2.5 w-2.5" />
+                                      <span>{lang === 'en' ? 'Rival' : 'Rival'}</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Minus className="h-2.5 w-2.5" />
+                                      <span>{lang === 'en' ? 'Tie' : 'Empate'}</span>
+                                    </>
+                                  )}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-[9.5px] font-semibold opacity-70">
+                                {lang === 'en' ? 'Skipped' : 'Sin jugar'}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Tabla comparativa: Tu Panadería vs Rival (Tiempo, Precisión, Puntaje Total y Reputación) */}
               {finalSummary ? (
@@ -2662,30 +2955,32 @@ export const CulinaryDuelModal: React.FC<CulinaryDuelModalProps> = ({
                   )
                 )}
 
-                {/* 1. Jugar revancha */}
+                {/* 1. Jugar otra vez (revancha inmediata sin volver al menú principal) */}
                 <button
                   type="button"
                   onClick={() => launchActiveDuel(true)}
-                  className="flex min-h-[30px] cursor-pointer items-center justify-center gap-1 rounded-xl bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-2.5 py-1 text-[11px] font-extrabold text-[#3f1a06] shadow-2xs transition-colors hover:from-[#ffe277] hover:to-[#f09b1d]"
+                  className="flex min-h-[34px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-3 py-1.5 text-[11.5px] font-extrabold text-[#3f1a06] shadow-2xs transition-colors hover:from-[#ffe277] hover:to-[#f09b1d]"
                 >
-                  <RotateCcw className="h-3 w-3" />
-                  <span>{lang === 'en' ? 'Play Rematch' : 'Jugar revancha'}</span>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>{lang === 'en' ? 'Play Again' : 'Jugar otra vez'}</span>
                 </button>
 
-                {/* 2. Nuevo desafío */}
+                {/* 2. Buscar nuevo rival (encadena búsqueda clasificatoria directa) */}
                 <button
                   type="button"
                   onClick={() => {
-                    if (onNewChallenge) {
+                    if (onFindNewRival) {
+                      onFindNewRival();
+                    } else if (onNewChallenge) {
                       onNewChallenge();
                     } else {
                       launchActiveDuel(true);
                     }
                   }}
-                  className="flex min-h-[30px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#d99b43] bg-[#fff5e2] px-2.5 py-1 text-[11px] font-extrabold text-[#5c2c10] transition-colors hover:bg-[#ffe8bf]"
+                  className="flex min-h-[34px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#b45309] bg-gradient-to-b from-[#fff5e2] to-[#fde4b4] px-3 py-1.5 text-[11.5px] font-extrabold text-[#5c2c10] transition-colors hover:from-[#ffefd1] hover:to-[#fbd692]"
                 >
-                  <Users className="h-3 w-3 text-[#b45309]" />
-                  <span>{lang === 'en' ? 'New Challenge' : 'Nuevo desafío'}</span>
+                  <Search className="h-3.5 w-3.5 text-[#b45309]" />
+                  <span>{lang === 'en' ? 'Find New Rival' : 'Buscar nuevo rival'}</span>
                 </button>
 
                 {!isVictory && onAdRetry && (

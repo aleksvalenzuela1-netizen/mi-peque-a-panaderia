@@ -1200,6 +1200,17 @@ const OvenTempBakeStage: React.FC<DuelMinigameStageProps> = ({
     return () => cancelAnimationFrame(raf);
   }, [disabled, finishStage, getElapsedSec]);
 
+  const holdIntervalRef = useRef<number | null>(null);
+
+  const stopHoldHeat = useCallback(() => {
+    if (holdIntervalRef.current !== null) {
+      window.clearInterval(holdIntervalRef.current);
+      holdIntervalRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => stopHoldHeat, [stopHoldHeat]);
+
   const pulseHeat = useCallback(
     (delta: number) => {
       if (disabled || doneRef.current) return;
@@ -1210,20 +1221,37 @@ const OvenTempBakeStage: React.FC<DuelMinigameStageProps> = ({
     [disabled],
   );
 
+  const startHoldHeat = useCallback(
+    (delta: number) => {
+      stopHoldHeat();
+      pulseHeat(delta);
+      holdIntervalRef.current = window.setInterval(() => {
+        if (doneRef.current) {
+          stopHoldHeat();
+          return;
+        }
+        pulseHeat(delta > 0 ? 7 : -7);
+      }, 120);
+    },
+    [pulseHeat, stopHoldHeat],
+  );
+
   const pullOven = useCallback(() => {
-    if (disabled || doneRef.current || bakeRef.current < 20) return;
+    if (disabled || doneRef.current || bakeRef.current < 15) return;
+    stopHoldHeat();
     soundEngine.playUiStart();
     finishStage(getElapsedSec(), false, false);
-  }, [disabled, finishStage, getElapsedSec]);
+  }, [disabled, finishStage, getElapsedSec, stopHoldHeat]);
 
   useEffect(() => {
     if (disabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (isEditableKeyboardTarget(e.target)) return;
-      if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
+      const lower = e.key.toLowerCase();
+      if (e.key === 'ArrowUp' || e.key === 'ArrowRight' || lower === 'w' || lower === 'd') {
         e.preventDefault();
         pulseHeat(14);
-      } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft' || lower === 's' || lower === 'a') {
         e.preventDefault();
         pulseHeat(-15);
       } else if ((e.code === 'Space' || e.key === 'Enter') && !e.repeat) {
@@ -1236,127 +1264,205 @@ const OvenTempBakeStage: React.FC<DuelMinigameStageProps> = ({
   }, [disabled, pulseHeat, pullOven]);
 
   const goodTempNow = tempC >= 185 && tempC <= 215;
+  const inPerfectNow = bakePct >= perfectMin && bakePct <= perfectMax;
   const inGoldenNow = bakePct >= goldenMin && bakePct <= goldenMax;
+  const liveZoneRatio = clamp(inZoneSeconds / Math.max(0.5, totalTickSecRef.current), 0, 1);
+  const livePreviewPts = Math.max(
+    30,
+    Math.round(
+      (inPerfectNow ? 215 : inGoldenNow ? 175 : bakePct > goldenMax ? 60 : 85) +
+        liveZoneRatio * 45,
+    ),
+  );
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-xl border border-[#e3be8a] bg-[#fffaf1] p-3 select-none">
-      <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#5a2813]">
-          <Thermometer className="h-3.5 w-3.5 text-[#ea580c]" />
-          {isEn ? `Hearth: ${tempC}°C (Ideal 185–215°C)` : `Horno: ${tempC}°C (Ideal 185–215°C)`}
-        </span>
-        <StageTimerPill timeLeftSec={timeLeftSec} ratio={ratio} />
+    <div className="flex flex-col gap-2 rounded-xl border border-[#4a2614] bg-[#1a0d08] p-2.5 text-[#fff7eb] shadow-[inset_0_1px_0_rgba(255,213,79,0.14)] select-none sm:p-3">
+      {/* Cabecera en tiempo real: Temperatura, Puntaje estimado en vivo y Cronómetro */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="inline-flex items-center gap-1 text-xs font-black text-[#fde68a]">
+            <Thermometer className="h-3.5 w-3.5 shrink-0 text-[#fb923c]" />
+            <span className="font-mono-tabular">{tempC}°C</span>
+          </span>
+          <span
+            className={`text-[10.5px] font-bold ${
+              goodTempNow ? 'text-[#6ee7b7]' : 'text-[#fca5a5]'
+            }`}
+          >
+            {goodTempNow
+              ? isEn
+                ? `Ideal 185–215°C · ${inZoneSeconds.toFixed(1)}s`
+                : `Ideal 185–215°C · ${inZoneSeconds.toFixed(1)}s`
+              : tempC < 185
+                ? isEn
+                  ? 'Too cool · Add heat'
+                  : 'Bajo · Aviva brasa'
+                : isEn
+                  ? 'Too hot · Vent now'
+                  : 'Alto · Ventila'}
+          </span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="font-mono-tabular rounded-md border border-[#f59e0b]/45 bg-[#36180a] px-2 py-0.5 text-[10.5px] font-black text-[#ffd54f]">
+            {isEn ? `Est. +${livePreviewPts} pts` : `Puntaje +${livePreviewPts} pts`}
+          </span>
+          <StageTimerPill timeLeftSec={timeLeftSec} ratio={ratio} />
+        </div>
       </div>
 
-      {/* Horno 3D de vidrio óptico con fuego volumétrico GLSL y dorado PBR progresivo */}
+      {/* Horno 3D de bóveda oscura, fuego volumétrico GLSL y dorado PBR progresivo */}
       <DuelMinigame3DStage
         minigameId="oven_temp_bake"
         progress={bakePct / 100}
         heatPct={bakePct}
         tempC={tempC}
-        inSweetZone={inGoldenNow && goodTempNow}
-        label={isEn ? '3D OPTICAL HEARTH & PBR CRUST' : 'HORNO 3D · DORADO PBR EN VIVO'}
+        inSweetZone={inGoldenNow}
+        label={isEn ? '3D ARTISAN HEARTH · LIVE CRUST' : 'HORNO 3D · DORADO EN VIVO'}
       />
 
-      {/* Termómetro de temperatura */}
-      <div className="space-y-1">
-        <div className="relative h-5 w-full overflow-hidden rounded-lg border border-[#d99b43] bg-[#f5e7cf]">
-          <div
-            className="absolute inset-y-0 bg-[#10b981]/35"
-            style={{ left: `${((185 - 140) / 115) * 100}%`, width: `${(30 / 115) * 100}%` }}
-          />
-          <div
-            className={`absolute top-0.5 bottom-0.5 w-2.5 -translate-x-1/2 rounded-full ${
-              goodTempNow ? 'bg-[#047857]' : 'bg-[#dc2626]'
-            }`}
-            style={{ left: `${clamp(((tempC - 140) / 115) * 100, 2, 98)}%` }}
-          />
+      {/* Barras duales de alto contraste: Termómetro + Cocción / Punto Dorado */}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {/* Termómetro */}
+        <div className="space-y-1 rounded-lg border border-[#5c3018] bg-[#120805] px-2.5 py-1.5">
+          <div className="flex items-center justify-between text-[10px] font-extrabold">
+            <span className="text-[#f5d0a1]">
+              {isEn ? 'Temperature (185–215°C)' : 'Temperatura (185–215°C)'}
+            </span>
+            <span className={`font-mono-tabular ${goodTempNow ? 'text-[#34d399]' : 'text-[#fb7185]'}`}>
+              {tempC}°C
+            </span>
+          </div>
+          <div className="relative h-4 w-full overflow-hidden rounded-md border border-[#7c4522] bg-[#24120a]">
+            <div
+              className="absolute inset-y-0 border-x border-[#34d399]/70 bg-[#10b981]/45"
+              style={{ left: `${((185 - 140) / 115) * 100}%`, width: `${(30 / 115) * 100}%` }}
+            />
+            <div
+              className={`absolute top-0 bottom-0 w-2.5 -translate-x-1/2 rounded-sm shadow ${
+                goodTempNow ? 'bg-[#6ee7b7]' : 'bg-[#f87171]'
+              }`}
+              style={{ left: `${clamp(((tempC - 140) / 115) * 100, 3, 97)}%` }}
+            />
+          </div>
         </div>
-        <div className="flex justify-between text-[10px] font-bold text-[#7a4b2a]">
-          <span>140°C</span>
-          <span className={goodTempNow ? 'text-[#047857]' : 'text-[#b91c1c]'}>
-            {goodTempNow
-              ? isEn
-                ? `Ideal heat (${inZoneSeconds.toFixed(1)}s)`
-                : `Calor ideal (${inZoneSeconds.toFixed(1)}s)`
-              : tempC < 185
+
+        {/* Progreso de horneado + Punto Dorado */}
+        <div className="space-y-1 rounded-lg border border-[#5c3018] bg-[#120805] px-2.5 py-1.5">
+          <div className="flex items-center justify-between text-[10px] font-extrabold">
+            <span className={inGoldenNow ? 'text-[#6ee7b7]' : 'text-[#fde68a]'}>
+              {inPerfectNow
                 ? isEn
-                  ? 'Too cool — Add heat!'
-                  : 'Muy frío — ¡Aviva brasa!'
-                : isEn
-                  ? 'Too hot — Vent!'
-                  : 'Muy caliente — ¡Ventila!'}
-          </span>
-          <span>255°C</span>
+                  ? 'MASTER GOLDEN POINT!'
+                  : '¡PUNTO MAESTRO!'
+                : inGoldenNow
+                  ? isEn
+                    ? 'GOLDEN ZONE — PULL!'
+                    : '¡PUNTO DORADO — RETIRA!'
+                  : bakePct > goldenMax
+                    ? isEn
+                      ? 'BURNING!'
+                      : '¡SE QUEMA!'
+                    : isEn
+                      ? 'Bake · Golden 74–93%'
+                      : 'Cocción · Dorado 74–93%'}
+            </span>
+            <span className="font-mono-tabular text-[#fff7eb]">{bakePct}%</span>
+          </div>
+          <div className="relative h-4 w-full overflow-hidden rounded-md border border-[#d97706] bg-[#24120a]">
+            {/* Zona dorada 74%..93% */}
+            <div
+              className="absolute inset-y-0 border-x border-[#fbbf24]/80 bg-[#f59e0b]/45"
+              style={{ left: `${goldenMin}%`, width: `${goldenMax - goldenMin}%` }}
+            />
+            {/* Núcleo perfecto 80%..88% */}
+            <div
+              className="absolute inset-y-0 bg-[#10b981]/55"
+              style={{ left: `${perfectMin}%`, width: `${perfectMax - perfectMin}%` }}
+            />
+            <div
+              className="relative h-full transition-[width] duration-75"
+              style={{
+                width: `${bakePct}%`,
+                backgroundColor: inGoldenNow
+                  ? '#10b981'
+                  : bakePct > goldenMax
+                    ? '#ef4444'
+                    : '#f59e0b',
+              }}
+            />
+          </div>
         </div>
       </div>
 
-      {/* Progreso de horneado + Punto Dorado */}
-      <div className="space-y-1">
-        <div className="flex justify-between text-[11px] font-extrabold text-[#5a2813]">
-          <span>{isEn ? 'Baking Progress' : 'Cocción del Pan'}</span>
-          <span className="font-mono-tabular">{bakePct}%</span>
-        </div>
-        <div className="relative h-6 w-full overflow-hidden rounded-xl border-2 border-[#d99b43] bg-[#f5e1be]">
-          <div
-            className="absolute inset-y-0 bg-[#f59e0b]/45"
-            style={{ left: `${goldenMin}%`, width: `${goldenMax - goldenMin}%` }}
-          />
-          <div
-            className="h-full transition-[width] duration-75"
-            style={{
-              width: `${bakePct}%`,
-              backgroundColor: inGoldenNow ? '#10b981' : bakePct > goldenMax ? '#ef4444' : '#d97706',
-            }}
-          />
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={disabled}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              pulseHeat(14);
-            }}
-            className="flex min-h-[48px] cursor-pointer items-center gap-1 rounded-xl border border-[#ea580c] bg-[#ffedd5] px-3 text-xs font-black text-[#9a3412] touch-none active:scale-95 sm:min-h-[44px]"
-          >
-            <Flame className="h-3.5 w-3.5" />
-            <span>+ {isEn ? 'Heat' : 'Brasa'}</span>
-            <KeyHint label="↑" />
-          </button>
-          <button
-            type="button"
-            disabled={disabled}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              pulseHeat(-15);
-            }}
-            className="flex min-h-[48px] cursor-pointer items-center gap-1 rounded-xl border border-[#0284c7] bg-[#e0f2fe] px-3 text-xs font-black text-[#075985] touch-none active:scale-95 sm:min-h-[44px]"
-          >
-            <Wind className="h-3.5 w-3.5" />
-            <span>- {isEn ? 'Vent' : 'Ventilar'}</span>
+      {/* Controles táctiles y de PC directos y siempre visibles */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_1.45fr]">
+        <button
+          type="button"
+          disabled={disabled}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            startHoldHeat(-14);
+          }}
+          onPointerUp={stopHoldHeat}
+          onPointerLeave={stopHoldHeat}
+          onPointerCancel={stopHoldHeat}
+          onClick={(e) => {
+            if (e.detail === 0) pulseHeat(-14);
+          }}
+          className="flex min-h-[48px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#38bdf8]/70 bg-[#0c354c] px-3 text-xs font-black text-[#e0f2fe] shadow-xs touch-none transition-transform hover:bg-[#0e425e] active:scale-95 disabled:opacity-50"
+        >
+          <Wind className="h-4 w-4 shrink-0 text-[#7dd3fc]" />
+          <span className="whitespace-nowrap">{isEn ? '− Vent' : '− Ventilar'}</span>
+          <span className="hidden sm:inline-flex">
             <KeyHint label="↓" />
-          </button>
-        </div>
+          </span>
+        </button>
 
         <button
           type="button"
-          disabled={disabled || bakePct < 20}
+          disabled={disabled}
           onPointerDown={(e) => {
             e.preventDefault();
-            pullOven();
+            startHoldHeat(14);
           }}
-          className={`flex min-h-[48px] cursor-pointer items-center gap-1.5 rounded-xl px-4 text-xs font-black shadow-xs touch-none transition-all active:scale-95 disabled:opacity-50 sm:min-h-[44px] ${
+          onPointerUp={stopHoldHeat}
+          onPointerLeave={stopHoldHeat}
+          onPointerCancel={stopHoldHeat}
+          onClick={(e) => {
+            if (e.detail === 0) pulseHeat(14);
+          }}
+          className="flex min-h-[48px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#fb923c]/80 bg-[#6c270c] px-3 text-xs font-black text-[#ffedd5] shadow-xs touch-none transition-transform hover:bg-[#823010] active:scale-95 disabled:opacity-50"
+        >
+          <Flame className="h-4 w-4 shrink-0 text-[#fdba74]" />
+          <span className="whitespace-nowrap">{isEn ? '+ Heat' : '+ Brasa'}</span>
+          <span className="hidden sm:inline-flex">
+            <KeyHint label="↑" />
+          </span>
+        </button>
+
+        <button
+          type="button"
+          disabled={disabled || bakePct < 15}
+          onClick={pullOven}
+          className={`col-span-2 flex min-h-[48px] cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-black shadow-sm touch-none transition-all active:scale-95 disabled:opacity-45 sm:col-span-1 ${
             inGoldenNow
-              ? 'bg-gradient-to-b from-[#1cc88a] to-[#047857] text-white ring-2 ring-[#10b981]/40'
-              : 'bg-gradient-to-b from-[#ffd95a] to-[#e98c15] text-[#361c10]'
+              ? 'bg-gradient-to-b from-[#34d399] via-[#10b981] to-[#047857] text-[#042f2e] ring-2 ring-[#6ee7b7]/75 hover:brightness-105'
+              : 'bg-gradient-to-b from-[#ffd95a] via-[#f59e0b] to-[#d97706] text-[#2a1106] hover:brightness-105'
           }`}
         >
-          <span>{isEn ? 'PULL FROM OVEN!' : '¡SACAR DEL HORNO!'}</span>
-          <KeyHint label={isEn ? 'Space' : 'Espacio'} />
+          <span className="whitespace-nowrap">
+            {inGoldenNow
+              ? isEn
+                ? `PULL GOLDEN! (+${livePreviewPts})`
+                : `¡RETIRAR DORADO! (+${livePreviewPts})`
+              : isEn
+                ? 'PULL FROM OVEN'
+                : '¡RETIRAR DEL HORNO!'}
+          </span>
+          <span className="hidden sm:inline-flex">
+            <KeyHint label={isEn ? 'Space' : 'Espacio'} />
+          </span>
         </button>
       </div>
     </div>

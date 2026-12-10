@@ -24,7 +24,9 @@ import {
   Loader2,
   Pencil,
   RefreshCw,
+  RotateCcw,
   Search,
+  Share2,
   Sparkles,
   Swords,
   Target,
@@ -33,10 +35,12 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Wifi,
   WifiOff,
   X,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
+import { FirestoreConnectionState } from '../firebase';
 import { getWorldCityByCode } from '../data/worldCities';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
@@ -45,6 +49,7 @@ import {
   BakeryIdentityProfile,
   buildFullBakeryTag,
   cleanBakeryName,
+  IncomingFriendRequest,
   normalizeLowerText,
   normalizeSearchText,
 } from '../services/bakeryDirectoryService';
@@ -88,6 +93,19 @@ import {
   SeasonProgressRecord,
   seasonRewardsService,
 } from '../services/seasonRewardsService';
+import {
+  loadLocalWeekendCupProgress,
+  WeekendCupEventProgress,
+  weekendCupEventService,
+  WeekendCupMilestoneId,
+} from '../services/weekendCupEventService';
+import { DailyFriendGift, friendGiftsService } from '../services/friendGiftsService';
+import { ChefOutfitId, DEFAULT_CHEF_OUTFIT } from '../services/chefStyleService';
+import { ShopItemId } from '../types/bakery';
+import {
+  buildWhatsappInviteMessage,
+  copyTextToClipboardSafe,
+} from '../utils/inviteShare';
 import { runWithTapGuard } from '../utils/tapGuard';
 import { BakeryAvatar } from './BakeryAvatar';
 import { CustomDuelRivalProfile } from './CulinaryDuelModal';
@@ -95,6 +113,7 @@ import { PlayerProfileModal } from './PlayerProfileModal';
 import { RankCrestSvg, RankProgressStrip } from './RankBadge';
 import { MatchmakingUiState, RankedMatchmakingCard } from './RankedMatchmakingCard';
 import { SeasonBannerCard } from './SeasonBannerCard';
+import { WeekendCupBanner } from './WeekendCupBanner';
 
 interface BakeryFriendsModalProps {
   accountId: string | null;
@@ -106,11 +125,20 @@ interface BakeryFriendsModalProps {
   ownAvatar?: PlayerAvatarConfig;
   ownEquippedTitle?: BakeryTitleId;
   ownEquippedFrame?: BakeryAvatarFrameId;
+  ownEquippedOutfit?: ChefOutfitId;
+  onOpenAppearanceStyle?: () => void;
   onOwnAvatarUpdated?: (next: PlayerAvatarConfig) => Promise<boolean>;
   onOwnTitleUpdated?: (titleId: BakeryTitleId) => Promise<boolean>;
   onOwnFrameUpdated?: (frameId: BakeryAvatarFrameId) => Promise<boolean>;
   onClaimDailyDuelMissionReward?: (rewardMoney: number, rewardReputation: number) => void;
   onClaimSeasonLeagueReward?: (rewardCoins: number) => void;
+  onClaimWeekendCupReward?: (
+    rewardCoins: number,
+    blueprintItems: ShopItemId[],
+    unlockedFrameId?: BakeryAvatarFrameId,
+  ) => void;
+  pendingFriendGifts?: DailyFriendGift[];
+  onClaimFriendGift?: (gift: DailyFriendGift) => Promise<void> | void;
   onClose: () => void;
   onOpenEditIdentity?: () => void;
   onStartChefDuel?: (rival: CustomDuelRivalProfile) => void;
@@ -118,6 +146,16 @@ interface BakeryFriendsModalProps {
   matchmakingState?: MatchmakingUiState;
   onStartRankedMatchmaking?: () => void;
   onCancelRankedMatchmaking?: () => void;
+  incomingFriendRequests?: IncomingFriendRequest[];
+  onAcceptFriendRequest?: (req: IncomingFriendRequest) => Promise<void> | void;
+  onDeclineFriendRequest?: (req: IncomingFriendRequest) => Promise<void> | void;
+  firestoreStatus?: FirestoreConnectionState;
+  isCloudAccount?: boolean;
+  onResetMultiplayerState?: () => Promise<{ clearedRoomsCount: number; syncedToCloud: boolean }>;
+  vipSeasonPassActive?: boolean;
+  claimedVipPassTiers?: BakeryRankTier[];
+  onClaimVipPassTier?: (tier: BakeryRankTier) => Promise<void> | void;
+  onOpenVipBoutique?: () => void;
 }
 
 interface LadderEntry {
@@ -136,11 +174,16 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
   ownAvatar,
   ownEquippedTitle,
   ownEquippedFrame,
+  ownEquippedOutfit = DEFAULT_CHEF_OUTFIT,
+  onOpenAppearanceStyle,
   onOwnAvatarUpdated,
   onOwnTitleUpdated,
   onOwnFrameUpdated,
   onClaimDailyDuelMissionReward,
   onClaimSeasonLeagueReward,
+  onClaimWeekendCupReward,
+  pendingFriendGifts = [],
+  onClaimFriendGift,
   onClose,
   onOpenEditIdentity,
   onStartChefDuel,
@@ -148,6 +191,16 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
   matchmakingState,
   onStartRankedMatchmaking,
   onCancelRankedMatchmaking,
+  incomingFriendRequests = [],
+  onAcceptFriendRequest,
+  onDeclineFriendRequest,
+  firestoreStatus = 'connected',
+  isCloudAccount = false,
+  onResetMultiplayerState,
+  vipSeasonPassActive = false,
+  claimedVipPassTiers = [],
+  onClaimVipPassTier,
+  onOpenVipBoutique,
 }) => {
   const { lang } = useLanguage();
   const isEn = lang === 'en';
@@ -173,6 +226,9 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
   const [seasonProgress, setSeasonProgress] = useState<SeasonProgressRecord>(() =>
     loadLocalSeasonProgress(accountId, ownRanked),
   );
+  const [weekendCupProgress, setWeekendCupProgress] = useState<WeekendCupEventProgress>(() =>
+    loadLocalWeekendCupProgress(accountId),
+  );
   const [dailyMissionsRecord, setDailyMissionsRecord] = useState<DailyDuelMissionsRecord>(() =>
     loadLocalDailyDuelMissions(accountId),
   );
@@ -196,6 +252,10 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
     showFriendsShortcut?: boolean;
   } | null>(null);
   const [copiedSelfTag, setCopiedSelfTag] = useState(false);
+  const [copiedInviteMsg, setCopiedInviteMsg] = useState(false);
+  const [isResettingMultiplayer, setIsResettingMultiplayer] = useState(false);
+  const [resetSuccessPulse, setResetSuccessPulse] = useState(false);
+  const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
   const [quickFriendTagInput, setQuickFriendTagInput] = useState('');
   const [isAddingByQuickTag, setIsAddingByQuickTag] = useState(false);
   const [quickAddFeedback, setQuickAddFeedback] = useState<{
@@ -203,9 +263,25 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
     text: string;
   } | null>(null);
 
+  const [sentGiftUidsToday, setSentGiftUidsToday] = useState<Set<string>>(() =>
+    friendGiftsService.getSentRecipientUidsLocalToday(accountId),
+  );
+  const [sendingGiftUid, setSendingGiftUid] = useState<string | null>(null);
+  const [claimingGiftId, setClaimingGiftId] = useState<string | null>(null);
+
   const pendingAddUidsRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<number | null>(null);
   const quickTagInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void friendGiftsService.loadSentRecipientUidsToday(accountId).then((set) => {
+      if (active) setSentGiftUidsToday(set);
+    });
+    return () => {
+      active = false;
+    };
+  }, [accountId]);
 
   const showToast = useCallback(
     (
@@ -292,6 +368,9 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
     });
     void seasonRewardsService.loadSeasonProgress(accountId, ownRanked).then((prog) => {
       if (active) setSeasonProgress(prog);
+    });
+    void weekendCupEventService.loadProgress(accountId).then((cupProg) => {
+      if (active) setWeekendCupProgress(cupProg);
     });
     return () => {
       active = false;
@@ -382,7 +461,7 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
     [accountId, isEn, ownFullTag, selfUid],
   );
 
-  // Suscripción en tiempo real (`onSnapshot`) a amigos (bidireccionales) y perfiles públicos de la Liga
+  // Sincronización de perfil público en Firestore sin reiniciar suscripciones `onSnapshot`
   useEffect(() => {
     if (bakeryName && /^\d{4}$/.test(bakeryTagCode)) {
       void bakeryDirectoryService.registerOrUpdateBakeryProfile({
@@ -393,6 +472,10 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
         level,
       });
     }
+  }, [selfUid, bakeryName, bakeryTagCode, cityCode, level]);
+
+  // Suscripción estable en tiempo real (`onSnapshot`) a amigos bidireccionales y perfiles públicos de la Liga
+  useEffect(() => {
     const unsubFriends = bakeryDirectoryService.subscribeToFriendsRealtime(
       accountId,
       (nextFriends) => {
@@ -403,22 +486,16 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
     const unsubProfiles = bakeryDirectoryService.subscribeToDirectoryProfiles((profilesByUid) => {
       setLiveProfilesMap(profilesByUid);
     });
-    void runSearch('');
     return () => {
       unsubFriends();
       unsubProfiles();
     };
-  }, [
-    accountId,
-    selfUid,
-    bakeryName,
-    bakeryTagCode,
-    cityCode,
-    level,
-    ownAvatar?.avatarUrl,
-    ownAvatar?.avatarPreset,
-    runSearch,
-  ]);
+  }, [accountId]);
+
+  // Carga inicial única de la tabla clasificatoria al abrir el modal
+  useEffect(() => {
+    void runSearch('');
+  }, [runSearch]);
 
   // Filtro reactivo opcional con debounce sin depender de buscar por tag
   useEffect(() => {
@@ -599,13 +676,62 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
 
   const handleCopyOwnTag = async () => {
     soundEngine.playUiTap();
+    await copyTextToClipboardSafe(ownFullTag);
+    setCopiedSelfTag(true);
+    window.setTimeout(() => setCopiedSelfTag(false), 2200);
+  };
+
+  const handleCopyInviteMessage = async () => {
+    soundEngine.playUiTap();
+    const message = buildWhatsappInviteMessage({
+      bakeryName: ownDisplayName,
+      tagCode: ownTagDigits,
+      lang,
+    });
+    const ok = await copyTextToClipboardSafe(message);
+    setCopiedInviteMsg(true);
+    window.setTimeout(() => setCopiedInviteMsg(false), 2600);
+    showToast(
+      ok ? 'success' : 'info',
+      ok
+        ? isEn
+          ? 'Invitation copied for WhatsApp / Chat!'
+          : '¡Invitación lista para WhatsApp o chat!'
+        : isEn
+          ? `Share your tag: ${ownFullTag}`
+          : `Comparte tu tag: ${ownFullTag}`,
+      {
+        subtitle: `${ownFullTag} · ${isEn ? 'Includes direct game link' : 'Incluye tu código y enlace del juego'}`,
+        durationMs: 3200,
+      },
+    );
+  };
+
+  const handleResetStateClick = async () => {
+    if (!onResetMultiplayerState || isResettingMultiplayer) return;
+    soundEngine.playUiTap();
+    setIsResettingMultiplayer(true);
     try {
-      await navigator.clipboard.writeText(ownFullTag);
-      setCopiedSelfTag(true);
-      window.setTimeout(() => setCopiedSelfTag(false), 2200);
-    } catch {
-      setCopiedSelfTag(true);
-      window.setTimeout(() => setCopiedSelfTag(false), 2200);
+      const res = await onResetMultiplayerState();
+      setResetSuccessPulse(true);
+      window.setTimeout(() => setResetSuccessPulse(false), 2800);
+      showToast(
+        'success',
+        isEn ? 'Multiplayer state & rooms released ✓' : 'Estado reiniciado y sala liberada ✓',
+        {
+          subtitle:
+            res.clearedRoomsCount > 0
+              ? isEn
+                ? `Cleared ${res.clearedRoomsCount} open room(s) and set status to Online.`
+                : `Se liberaron ${res.clearedRoomsCount} sala(s) abierta(s) y tu estado volvió a En línea.`
+              : isEn
+                ? 'Queue cleared and status set to Online.'
+                : 'Cola limpia y presencia restablecida a En línea.',
+          durationMs: 3200,
+        },
+      );
+    } finally {
+      setIsResettingMultiplayer(false);
     }
   };
 
@@ -1085,12 +1211,69 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
       };
     }
     return {
-      label: isEn ? 'Online' : 'En línea',
+      label: isEn ? 'Online · Ready' : 'Conectado · Listo',
       dotClass: 'bg-[#10b981]',
       textClass: 'text-[#047857]',
       effective: 'online',
     };
   };
+
+  // Ordenar amigos mostrando primero a quienes están conectados y listos para retar
+  const sortedFriendsWithMeta = useMemo(() => {
+    const rankOrder: Record<BakeryPresenceStatus, number> = {
+      online: 0,
+      in_lobby: 1,
+      in_duel: 2,
+      offline: 3,
+    };
+    return friends
+      .map((friend) => {
+        const liveProfile = liveProfilesMap[friend.friendUid];
+        const fallbackRanked = deriveRivalRankedStats(
+          friend.level,
+          friend.tagCode.charCodeAt(0) || 2,
+        );
+        const friendProfile: BakeryIdentityProfile = liveProfile ?? {
+          uid: friend.friendUid,
+          bakeryName: friend.bakeryName,
+          tagCode: friend.tagCode,
+          fullTag: friend.fullTag,
+          bakeryNameLower: friend.bakeryName.toLowerCase(),
+          fullTagLower: friend.fullTag.toLowerCase(),
+          normalizedName: friend.bakeryName.toLowerCase(),
+          normalizedFullTag: friend.fullTag.toLowerCase(),
+          cityCode: friend.cityCode,
+          level: friend.level,
+          visibility: 'public',
+          rankTier: fallbackRanked.rankTier,
+          rankDivision: fallbackRanked.rankDivision,
+          lp: fallbackRanked.lp,
+          eloRating: fallbackRanked.eloRating,
+          wins: fallbackRanked.wins,
+          losses: fallbackRanked.losses,
+          presenceStatus: 'online',
+          lastActiveAt: Date.now(),
+          avatarPreset: deriveDefaultAvatarPreset(friend.fullTag),
+          updatedAt: friend.addedAt,
+        };
+        const presence = resolvePresenceMeta(
+          friendProfile.presenceStatus,
+          friendProfile.lastActiveAt,
+          friend.friendUid,
+        );
+        return { friend, friendProfile, presence };
+      })
+      .sort((a, b) => {
+        const diff = rankOrder[a.presence.effective] - rankOrder[b.presence.effective];
+        if (diff !== 0) return diff;
+        return b.friend.addedAt - a.friend.addedAt;
+      });
+  }, [friends, liveProfilesMap, isEn]);
+
+  const onlineFriendsCount = useMemo(
+    () => sortedFriendsWithMeta.filter((f) => f.presence.effective === 'online').length,
+    [sortedFriendsWithMeta],
+  );
 
   const triggerDuelInvite = (profile: BakeryIdentityProfile) => {
     soundEngine.playUiStart();
@@ -1186,6 +1369,29 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
             : isEn
               ? 'Saved locally to your bakery.'
               : 'Guardado en tu panadería.',
+        },
+      );
+    }
+  };
+
+  const handleClaimWeekendCupMilestone = async (milestoneId: WeekendCupMilestoneId) => {
+    const res = await weekendCupEventService.claimMilestone(accountId, milestoneId);
+    setWeekendCupProgress(res.record);
+    if (res.claimed) {
+      onClaimWeekendCupReward?.(res.rewardCoins, res.blueprintItems, res.unlockedFrameId);
+      showToast(
+        'success',
+        isEn
+          ? `Golden Hearth Cup reward claimed! +$${res.rewardCoins.toLocaleString()} & premium blueprints`
+          : `¡Recompensa de Copa Horno Dorado cobrada! +$${res.rewardCoins.toLocaleString()} y planos premium`,
+        {
+          subtitle: res.unlockedFrameId
+            ? isEn
+              ? 'Golden Cup Frame unlocked! Saved in your Bakery Warehouse & Firestore.'
+              : '¡Marco Copa Horno Dorado desbloqueado! Planos listos en tu Almacén.'
+            : isEn
+              ? 'Blueprints delivered straight to your Bakery Warehouse.'
+              : 'Planos entregados directo en el Almacén de tu panadería.',
         },
       );
     }
@@ -1376,23 +1582,23 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="bakery-league-modal-title"
-        className="my-auto flex max-h-[min(92dvh,800px)] w-full max-w-[96vw] flex-col overflow-hidden rounded-2xl border-2 border-[#f2b857]/85 bg-[#fffcf5] text-[#361c10] shadow-[0_20px_48px_rgba(24,10,4,0.52)] sm:max-w-[600px]"
+        className="my-auto flex max-h-[min(92dvh,820px)] w-full max-w-[96vw] flex-col overflow-hidden rounded-2xl border-2 border-[#f2b857]/85 bg-[#fffcf5] text-[#361c10] shadow-[0_20px_48px_rgba(24,10,4,0.52)] sm:max-w-[640px]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Encabezado Liga / Clasificatoria */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-4 py-2.5 text-[#fff9ef]">
-          <div className="flex min-w-0 items-center gap-2.5">
+        {/* Encabezado compacto Liga / Clasificatoria con botón Copiar tag propio siempre accesible */}
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#f4ba54]/45 bg-gradient-to-r from-[#5a2813] via-[#703318] to-[#5a2813] px-3.5 py-2.5 text-[#fff9ef] sm:px-4">
+          <div className="flex min-w-0 items-center gap-2">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#ffe9b3]/80 bg-[#f59e0b]/25 text-[#ffd54f]">
               <Trophy className="h-4 w-4" />
             </span>
             <div className="min-w-0">
               <h2
                 id="bakery-league-modal-title"
-                className="font-display truncate text-base font-bold leading-tight text-[#fff9ef]"
+                className="font-display truncate text-sm font-bold leading-tight text-[#fff9ef] sm:text-base"
               >
                 {isEn ? 'Ranked League' : 'Liga / Clasificatoria'}
               </h2>
-              <p className="truncate text-[10px] font-medium text-[#ffd54f]">
+              <p className="hidden truncate text-[10.5px] font-medium text-[#ffd54f] sm:block">
                 {isEn
                   ? 'Competitive Ladder, Direct Duels & Real-Time Friends'
                   : 'Escalafón competitivo, duelos directos y amigos en tiempo real'}
@@ -1400,159 +1606,53 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-2.5 py-1 text-xs font-bold text-[#fff9ef] transition-colors hover:bg-[#fffaf0]/25"
-            aria-label={isEn ? 'Close' : 'Cerrar'}
-          >
-            <X className="h-3.5 w-3.5" />
-            <span>{isEn ? 'Close' : 'Cerrar'}</span>
-          </button>
-        </div>
-
-        {/* Tarjeta del jugador con Avatar clicable, posición en la liga y barra de LP/ELO */}
-        <div className="flex shrink-0 flex-col gap-2 border-b border-[#ead0a8] bg-gradient-to-r from-[#fff5e1] via-[#fffaf0] to-[#fff2d6] px-3.5 py-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <BakeryAvatar
-                bakeryName={ownDisplayName}
-                avatarUrl={effectiveOwnAvatarUrl}
-                avatarPreset={effectiveOwnAvatarPreset}
-                frameId={effectiveOwnEquippedFrame}
-                size="md"
-                showPresenceDot="online"
-                onClick={openOwnProfileModal}
-                title={
-                  isEn
-                    ? 'View your profile, change photo & see achievements'
-                    : 'Ver tu perfil, cambiar foto y consultar logros'
-                }
-              />
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={openOwnProfileModal}
-                    className="truncate text-left text-xs font-extrabold text-[#361c10] hover:underline sm:text-sm cursor-pointer"
-                  >
-                    {ownDisplayName}
-                  </button>
-                  <span className="font-mono-tabular text-xs font-black text-[#b45309] sm:text-sm">
-                    #{ownTagDigits}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handleCopyOwnTag()}
+              className="inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-[#ffd54f]/55 bg-[#3f1909]/85 px-2.5 py-1 text-[11px] font-extrabold text-[#fde68a] transition-colors hover:bg-[#52210d]"
+              title={
+                isEn
+                  ? `Copy your full tag (${ownFullTag})`
+                  : `Copiar tu tag (${ownFullTag}) para invitar`
+              }
+            >
+              {copiedSelfTag ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[#34d399]" />
+                  <span className="text-[#a7f3d0]">{isEn ? 'Copied ✓' : 'Copiado ✓'}</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5 text-[#ffd54f]" />
+                  <span className="font-mono-tabular">
+                    {isEn ? 'Copy' : 'Copiar'} #{ownTagDigits}
                   </span>
-                  {ownLadderPosition !== null && (
-                    <span className="font-mono-tabular inline-flex items-center gap-0.5 rounded-md border border-[#d97706]/45 bg-[#fef3c7] px-1.5 py-0.5 text-[10px] font-black text-[#92400e]">
-                      <Trophy className="h-2.5 w-2.5 text-[#d97706]" />#{ownLadderPosition}
-                    </span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={openOwnProfileModal}
-                  className="mt-0.5 flex flex-wrap items-center gap-1.5 cursor-pointer text-left text-[10.5px] font-extrabold hover:underline"
-                >
-                  <span className={getBakeryTitleMeta(effectiveOwnEquippedTitle).accentLight}>
-                    «{formatBakeryTitleLabel(effectiveOwnEquippedTitle, lang)}»
-                  </span>
-                  <span className="font-semibold text-[#9a6b48]">
-                    · {isEn ? 'Edit photo & title' : 'Editar foto y título'}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span
-                className="font-mono-tabular inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#10b981]/45 bg-[#ecfdf5] px-2 py-1 text-[11px] font-extrabold text-[#047857]"
-                title={isEn ? 'Your Chef Duel Reputation' : 'Tu Reputación en Duelos Chef'}
-              >
-                <Award className="h-3.5 w-3.5 text-[#059669]" />
-                <span>{duelReputation} Rep</span>
-              </span>
-
-              <button
-                type="button"
-                onClick={() => void handleCopyOwnTag()}
-                className="flex min-h-[30px] cursor-pointer items-center gap-1 rounded-lg border border-[#d99d4e]/60 bg-white px-2 py-1 text-[11px] font-extrabold text-[#5c2c10] shadow-2xs transition-colors hover:bg-[#fff4df]"
-                title={isEn ? 'Copy your full tag' : 'Copiar tu etiqueta completa'}
-              >
-                {copiedSelfTag ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-[#059669]" />
-                    <span className="text-[#059669]">{isEn ? 'Copied!' : '¡Copiado!'}</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5 text-[#b45309]" />
-                    <span>{isEn ? 'Copy' : 'Copiar'}</span>
-                  </>
-                )}
-              </button>
-
-              {onOpenEditIdentity && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playUiTap();
-                    onOpenEditIdentity();
-                  }}
-                  className="flex min-h-[30px] cursor-pointer items-center gap-1 rounded-lg border border-[#d99d4e]/60 bg-[#fff5e3] px-2 py-1 text-[11px] font-bold text-[#6b3410] transition-colors hover:bg-[#ffe8c2]"
-                  title={isEn ? 'Edit name or 4-digit code' : 'Editar nombre o código de 4 dígitos'}
-                >
-                  <Pencil className="h-3 w-3 text-[#b45309]" />
-                  <span className="hidden sm:inline">{isEn ? 'Edit' : 'Editar'}</span>
-                </button>
+                </>
               )}
-            </div>
-          </div>
+            </button>
 
-          <div className="rounded-xl border border-[#e5c290]/85 bg-white/90 px-2.5 py-1.5">
-            <RankProgressStrip
-              tier={ownRanked.rankTier}
-              division={ownRanked.rankDivision}
-              lp={ownRanked.lp}
-              eloRating={ownRanked.eloRating}
-              wins={ownRanked.wins}
-              losses={ownRanked.losses}
-              lang={lang}
-              compact
-            />
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-[#f4ba54]/45 bg-[#fffaf0]/15 px-2.5 py-1 text-xs font-bold text-[#fff9ef] transition-colors hover:bg-[#fffaf0]/25"
+              aria-label={isEn ? 'Close' : 'Cerrar'}
+            >
+              <X className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{isEn ? 'Close' : 'Cerrar'}</span>
+            </button>
           </div>
-
-          {matchmakingState && onStartRankedMatchmaking && onCancelRankedMatchmaking && (
-            <RankedMatchmakingCard
-              state={matchmakingState}
-              rankTier={ownRanked.rankTier}
-              rankDivision={ownRanked.rankDivision}
-              eloRating={ownRanked.eloRating}
-              lang={lang}
-              onStartSearch={() => {
-                soundEngine.playUiStart();
-                onStartRankedMatchmaking();
-              }}
-              onCancelSearch={() => {
-                soundEngine.playUiTap();
-                onCancelRankedMatchmaking();
-              }}
-              onPlayGhostChef={onStartChefDuel ? handlePlayQuickGhostChef : undefined}
-              ownFullTag={ownFullTag}
-              ownTagCode={ownTagDigits}
-              copiedOwnTag={copiedSelfTag}
-              onCopyOwnTag={() => void handleCopyOwnTag()}
-            />
-          )}
         </div>
 
-        {/* Pestañas: Ranking (Liga), Misiones Diarias y Mis Amigos */}
-        <div className="flex shrink-0 border-b border-[#ead0a8] bg-[#fdf5e6] px-2 pt-2 sm:px-3">
+        {/* Pestañas fijas: Ranking (Liga), Misiones Diarias y Amigos */}
+        <div className="flex shrink-0 border-b border-[#ead0a8] bg-[#fdf5e6] px-2 pt-1.5 sm:px-3">
           <button
             type="button"
             onClick={() => {
               soundEngine.playUiTap();
               setActiveTab('league');
             }}
-            className={`flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-t-xl border-b-2 px-2 py-2 text-xs font-extrabold transition-colors ${
+            className={`flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-t-xl border-b-2 px-2 py-2 text-xs font-extrabold transition-colors ${
               activeTab === 'league'
                 ? 'border-[#b45309] bg-[#fffcf5] text-[#4a200d]'
                 : 'border-transparent text-[#855434] hover:text-[#4a200d]'
@@ -1568,7 +1668,7 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
               soundEngine.playUiTap();
               setActiveTab('missions');
             }}
-            className={`flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-t-xl border-b-2 px-2 py-2 text-xs font-extrabold transition-colors ${
+            className={`flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-t-xl border-b-2 px-2 py-2 text-xs font-extrabold transition-colors ${
               activeTab === 'missions'
                 ? 'border-[#b45309] bg-[#fffcf5] text-[#4a200d]'
                 : 'border-transparent text-[#855434] hover:text-[#4a200d]'
@@ -1589,7 +1689,7 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
               soundEngine.playUiTap();
               setActiveTab('friends');
             }}
-            className={`flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-t-xl border-b-2 px-2 py-2 text-xs font-extrabold transition-colors ${
+            className={`flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-t-xl border-b-2 px-2 py-2 text-xs font-extrabold transition-colors ${
               activeTab === 'friends'
                 ? 'border-[#b45309] bg-[#fffcf5] text-[#4a200d]'
                 : 'border-transparent text-[#855434] hover:text-[#4a200d]'
@@ -1597,11 +1697,26 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
           >
             <Users className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{isEn ? 'Friends' : 'Amigos'}</span>
+            {pendingFriendGifts.length > 0 && (
+              <span
+                className="font-mono-tabular inline-flex items-center gap-0.5 rounded-full bg-gradient-to-b from-[#f59e0b] to-[#d97706] px-1.5 py-0.2 text-[10px] font-black text-white shadow-2xs"
+                title={
+                  isEn
+                    ? `${pendingFriendGifts.length} pending friend gift(s)`
+                    : `${pendingFriendGifts.length} regalo(s) de amigos por reclamar`
+                }
+              >
+                <Gift className="h-2.5 w-2.5" />
+                {pendingFriendGifts.length}
+              </span>
+            )}
             <span
               className={`font-mono-tabular inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.2 text-[10px] font-black transition-colors ${
-                recentlyAddedUids.size > 0
-                  ? 'bg-[#10b981] text-white'
-                  : 'bg-[#f3dec0] text-[#5a2e16]'
+                incomingFriendRequests.length > 0
+                  ? 'bg-[#ef4444] text-white'
+                  : recentlyAddedUids.size > 0
+                    ? 'bg-[#10b981] text-white'
+                    : 'bg-[#f3dec0] text-[#5a2e16]'
               }`}
             >
               {friends.length}
@@ -1609,8 +1724,156 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
           </button>
         </div>
 
+        {/* Estado activo de Matchmaking fijado arriba mientras busca rival (siempre visible sin recortes) */}
+        {matchmakingState &&
+          matchmakingState.status !== 'idle' &&
+          onStartRankedMatchmaking &&
+          onCancelRankedMatchmaking && (
+            <div className="shrink-0 border-b border-[#ead0a8] bg-[#fff5e1] px-3 py-2 sm:px-4">
+              <RankedMatchmakingCard
+                state={matchmakingState}
+                rankTier={ownRanked.rankTier}
+                rankDivision={ownRanked.rankDivision}
+                eloRating={ownRanked.eloRating}
+                lang={lang}
+                onStartSearch={() => {
+                  soundEngine.playUiStart();
+                  onStartRankedMatchmaking();
+                }}
+                onCancelSearch={() => {
+                  soundEngine.playUiTap();
+                  onCancelRankedMatchmaking();
+                }}
+                onPlayGhostChef={onStartChefDuel ? handlePlayQuickGhostChef : undefined}
+                ownFullTag={ownFullTag}
+                ownTagCode={ownTagDigits}
+                copiedOwnTag={copiedSelfTag}
+                onCopyOwnTag={() => void handleCopyOwnTag()}
+              />
+            </div>
+          )}
+
+        {/* Barra compacta siempre visible en la parte superior de la pestaña "Amigos" */}
+        {activeTab === 'friends' && (
+          <div className="shrink-0 border-b border-[#ead0a8] bg-gradient-to-r from-[#fff6e3] via-[#fffaf0] to-[#fff6e3] px-3 py-2.5 sm:px-4">
+            <form
+              onSubmit={(ev) => {
+                ev.preventDefault();
+                void handleQuickAddByTag();
+              }}
+              className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap"
+            >
+              <div className="relative min-w-[170px] flex-1">
+                <input
+                  ref={quickTagInputRef}
+                  type="text"
+                  value={quickFriendTagInput}
+                  onChange={(e) => {
+                    setQuickFriendTagInput(e.target.value);
+                    if (quickAddFeedback) setQuickAddFeedback(null);
+                  }}
+                  placeholder={
+                    isEn ? 'Ex: PanaderíaSol#1234 or #1234' : 'Ej: PanaderíaSol#1234 o #1234'
+                  }
+                  aria-label={
+                    isEn ? 'Enter friend bakery tag' : 'Ingresar tag de panadería amiga'
+                  }
+                  className="min-h-[40px] w-full rounded-xl border border-[#d4a359] bg-white px-3 py-1.5 pr-8 text-xs font-bold text-[#361c10] placeholder-[#9c704c] focus:border-[#b45309] focus:outline-none"
+                />
+                {quickFriendTagInput && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickFriendTagInput('');
+                      setQuickAddFeedback(null);
+                      quickTagInputRef.current?.focus();
+                    }}
+                    className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-1 text-[#8c5a32] hover:bg-[#f5e3c8]"
+                    aria-label={isEn ? 'Clear input' : 'Limpiar campo'}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handlePasteFriendTag()}
+                className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-xl border border-[#d4a359] bg-[#fff4de] px-3 py-1.5 text-xs font-extrabold text-[#5c2c10] transition-colors hover:bg-[#fde6be]"
+                title={
+                  isEn
+                    ? 'Paste copied tag from clipboard'
+                    : 'Pegar tag copiado del portapapeles'
+                }
+              >
+                <ClipboardPaste className="h-3.5 w-3.5 text-[#b45309]" />
+                <span>{isEn ? 'Paste' : 'Pegar'}</span>
+              </button>
+
+              <button
+                type="submit"
+                disabled={isAddingByQuickTag}
+                className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-xl bg-gradient-to-b from-[#1cc88a] via-[#12a774] to-[#0b845c] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-2xs transition-all hover:brightness-105 active:scale-[0.98] disabled:opacity-60"
+              >
+                {isAddingByQuickTag ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <UserPlus className="h-3.5 w-3.5" />
+                )}
+                <span>{isEn ? 'Add' : 'Agregar'}</span>
+              </button>
+            </form>
+
+            {/* Fila compacta para copiar mensaje de invitación listo para WhatsApp o chat */}
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#ead0a8]/70 pt-2">
+              <span className="min-w-0 truncate text-[11px] font-semibold text-[#6b3410]">
+                {isEn ? 'Invite by WhatsApp / Chat:' : 'Invita por WhatsApp o chat:'}{' '}
+                <strong className="font-mono-tabular text-[#361c10]">{ownFullTag}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleCopyInviteMessage()}
+                className={`inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1 text-[11.5px] font-extrabold transition-colors ${
+                  copiedInviteMsg
+                    ? 'border-[#10b981] bg-[#ecfdf5] text-[#047857]'
+                    : 'border-[#d4a359] bg-white text-[#5c2c10] hover:bg-[#fff0d4]'
+                }`}
+              >
+                {copiedInviteMsg ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-[#059669]" />
+                    <span>{isEn ? 'Invite copied ✓' : '¡Invitación copiada ✓!'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="h-3.5 w-3.5 text-[#b45309]" />
+                    <span>{isEn ? 'Copy invitation' : 'Copiar invitación'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {quickAddFeedback && (
+              <div
+                className={`mt-1.5 flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold ${
+                  quickAddFeedback.tone === 'success'
+                    ? 'border-[#10b981]/60 bg-[#ecfdf5] text-[#047857]'
+                    : quickAddFeedback.tone === 'error'
+                      ? 'border-[#f87171]/60 bg-[#fef2f2] text-[#b91c1c]'
+                      : 'border-[#f59e0b]/55 bg-[#fffbeb] text-[#92400e]'
+                }`}
+              >
+                {quickAddFeedback.tone === 'success' && (
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                )}
+                <span>{quickAddFeedback.text}</span>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Contenido principal con scroll limpio */}
-        <div className="bakery-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5 sm:p-4">
+        <div className="bakery-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 sm:p-4">
           {/* Banner de error de red amigable */}
           {networkError && (
             <div
@@ -1637,7 +1900,175 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
 
           {activeTab === 'league' ? (
             <>
-              {/* Banner compacto de Temporada 1: Horno Dorado con recompensas desplegables */}
+              {/* Tarjeta del jugador + Matchmaking Rápido dentro de Tabla / Liga para máximo espacio vertical */}
+              <div className="flex flex-col gap-2 rounded-xl border border-[#ead0a8] bg-gradient-to-r from-[#fff5e1] via-[#fffaf0] to-[#fff2d6] p-2.5 sm:p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <BakeryAvatar
+                      bakeryName={ownDisplayName}
+                      avatarUrl={effectiveOwnAvatarUrl}
+                      avatarPreset={effectiveOwnAvatarPreset}
+                      frameId={effectiveOwnEquippedFrame}
+                      size="md"
+                      showPresenceDot="online"
+                      onClick={openOwnProfileModal}
+                      title={
+                        isEn
+                          ? 'View your profile, change photo & see achievements'
+                          : 'Ver tu perfil, cambiar foto y consultar logros'
+                      }
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={openOwnProfileModal}
+                          className="cursor-pointer truncate text-left text-xs font-extrabold text-[#361c10] hover:underline sm:text-sm"
+                        >
+                          {ownDisplayName}
+                        </button>
+                        <span className="font-mono-tabular text-xs font-black text-[#b45309] sm:text-sm">
+                          #{ownTagDigits}
+                        </span>
+                        {ownLadderPosition !== null && (
+                          <span className="font-mono-tabular inline-flex items-center gap-0.5 text-[11px] font-black text-[#92400e]">
+                            · #{ownLadderPosition}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={openOwnProfileModal}
+                        className="mt-0.5 flex cursor-pointer flex-wrap items-center gap-1.5 text-left text-[10.5px] font-extrabold hover:underline"
+                      >
+                        <span className={getBakeryTitleMeta(effectiveOwnEquippedTitle).accentLight}>
+                          «{formatBakeryTitleLabel(effectiveOwnEquippedTitle, lang)}»
+                        </span>
+                        <span className="font-semibold text-[#9a6b48]">
+                          · {isEn ? 'Profile & photo' : 'Perfil y foto'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className="font-mono-tabular inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#10b981]/45 bg-[#ecfdf5] px-2 py-1 text-[11px] font-extrabold text-[#047857]"
+                      title={isEn ? 'Your Chef Duel Reputation' : 'Tu Reputación en Duelos Chef'}
+                    >
+                      <Award className="h-3.5 w-3.5 text-[#059669]" />
+                      <span>{duelReputation} Rep</span>
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyInviteMessage()}
+                      className={`inline-flex min-h-[30px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition-colors ${
+                        copiedInviteMsg
+                          ? 'border-[#10b981] bg-[#ecfdf5] text-[#047857]'
+                          : 'border-[#d99d4e]/70 bg-white text-[#5c2c10] hover:bg-[#fff0d4]'
+                      }`}
+                      title={
+                        isEn
+                          ? 'Copy ready-to-send WhatsApp/chat invitation with your tag and game link'
+                          : 'Copiar mensaje de invitación para WhatsApp o chat con tu tag y enlace'
+                      }
+                    >
+                      {copiedInviteMsg ? (
+                        <>
+                          <Check className="h-3 w-3 text-[#059669]" />
+                          <span>{isEn ? 'Copied ✓' : 'Copiada ✓'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Share2 className="h-3 w-3 text-[#b45309]" />
+                          <span>{isEn ? 'Copy invite' : 'Copiar invitación'}</span>
+                        </>
+                      )}
+                    </button>
+
+                    {onOpenEditIdentity && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playUiTap();
+                          onOpenEditIdentity();
+                        }}
+                        className="flex min-h-[30px] cursor-pointer items-center gap-1 rounded-lg border border-[#d99d4e]/60 bg-[#fff5e3] px-2 py-1 text-[11px] font-bold text-[#6b3410] transition-colors hover:bg-[#ffe8c2]"
+                        title={
+                          isEn
+                            ? 'Edit name or 4-digit code'
+                            : 'Editar nombre o código de 4 dígitos'
+                        }
+                      >
+                        <Pencil className="h-3 w-3 text-[#b45309]" />
+                        <span>{isEn ? 'Edit' : 'Editar'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-[#e5c290]/85 bg-white/90 px-2.5 py-1.5">
+                  <RankProgressStrip
+                    tier={ownRanked.rankTier}
+                    division={ownRanked.rankDivision}
+                    lp={ownRanked.lp}
+                    eloRating={ownRanked.eloRating}
+                    wins={ownRanked.wins}
+                    losses={ownRanked.losses}
+                    lang={lang}
+                    compact
+                  />
+                </div>
+
+                {matchmakingState &&
+                  matchmakingState.status === 'idle' &&
+                  onStartRankedMatchmaking &&
+                  onCancelRankedMatchmaking && (
+                    <RankedMatchmakingCard
+                      state={matchmakingState}
+                      rankTier={ownRanked.rankTier}
+                      rankDivision={ownRanked.rankDivision}
+                      eloRating={ownRanked.eloRating}
+                      lang={lang}
+                      onStartSearch={() => {
+                        soundEngine.playUiStart();
+                        onStartRankedMatchmaking();
+                      }}
+                      onCancelSearch={() => {
+                        soundEngine.playUiTap();
+                        onCancelRankedMatchmaking();
+                      }}
+                      onPlayGhostChef={onStartChefDuel ? handlePlayQuickGhostChef : undefined}
+                      ownFullTag={ownFullTag}
+                      ownTagCode={ownTagDigits}
+                      copiedOwnTag={copiedSelfTag}
+                      onCopyOwnTag={() => void handleCopyOwnTag()}
+                    />
+                  )}
+              </div>
+
+              {/* Evento Especial de Fin de Semana: Copa del Horno Dorado */}
+              <WeekendCupBanner
+                progress={weekendCupProgress}
+                bakeryName={ownDisplayName}
+                avatarUrl={effectiveOwnAvatarUrl}
+                avatarPreset={effectiveOwnAvatarPreset}
+                equippedFrame={effectiveOwnEquippedFrame}
+                lang={lang}
+                onClaimMilestone={handleClaimWeekendCupMilestone}
+                onEquipFrame={async (frameId) => {
+                  const ok = await handleSaveOwnFrameFromModal(frameId);
+                  if (ok) {
+                    showToast(
+                      'success',
+                      isEn ? 'Golden Hearth Cup frame equipped!' : '¡Marco Copa Horno Dorado equipado!',
+                    );
+                  }
+                }}
+              />
+
+              {/* Banner compacto de Temporada 1: Horno Dorado con recompensas y recetas exclusivas */}
               <SeasonBannerCard
                 seasonProgress={seasonProgress}
                 currentTier={ownRanked.rankTier}
@@ -1646,7 +2077,11 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                 avatarPreset={effectiveOwnAvatarPreset}
                 equippedFrame={effectiveOwnEquippedFrame}
                 lang={lang}
+                vipSeasonPassActive={vipSeasonPassActive}
+                claimedVipPassTiers={claimedVipPassTiers}
                 onClaimTierReward={handleClaimSeasonTierReward}
+                onClaimVipPassTier={onClaimVipPassTier}
+                onOpenVipBoutique={onOpenVipBoutique}
                 onEquipFrame={async (frameId) => {
                   const ok = await handleSaveOwnFrameFromModal(frameId);
                   if (ok) {
@@ -2283,143 +2718,218 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
               </div>
             </div>
           ) : (
-            /* Pestaña Mis Amigos guardados en Firestore + Barra rápida para agregar por tag y Jugadores recientes / en la liga */
+            /* Pestaña Mis Amigos guardados en Firestore + Solicitudes pendientes + Jugadores recientes */
             <div className="flex flex-col gap-3">
-              {/* Barra superior compacta siempre visible para agregar amigo por tag o pegar */}
-              <div className="flex flex-col gap-2 rounded-xl border border-[#d99b43]/85 bg-gradient-to-r from-[#fff6e3] via-[#fffaf0] to-[#fff6e3] p-2.5 shadow-2xs">
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5">
-                    <UserPlus className="h-4 w-4 shrink-0 text-[#b45309]" />
-                    <span className="text-xs font-black text-[#4a200d]">
-                      {isEn ? 'Add Bakery Friend by Tag' : 'Agregar amigo rápido por Tag'}
+              {/* Solicitudes de amistad entrantes en tiempo real (Firestore onSnapshot) */}
+              {incomingFriendRequests.length > 0 && (
+                <div className="flex flex-col gap-2 rounded-xl border border-[#10b981]/55 bg-[#ecfdf5]/85 p-2.5">
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="text-xs font-extrabold text-[#065f46]">
+                      {isEn
+                        ? `Incoming Friend Requests (${incomingFriendRequests.length})`
+                        : `Solicitudes de amistad (${incomingFriendRequests.length})`}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#7a4b2a]">
-                    <span>
-                      {isEn ? 'Your tag:' : 'Tu tag:'}{' '}
-                      <strong className="font-mono-tabular text-[#4a200d]">{ownFullTag}</strong>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyOwnTag()}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#d97706]/55 bg-white px-2 py-0.5 text-[10.5px] font-extrabold text-[#6b3410] transition-colors hover:bg-[#fff0d4]"
-                    >
-                      {copiedSelfTag ? (
-                        <Check className="h-3 w-3 text-[#059669]" />
-                      ) : (
-                        <Copy className="h-3 w-3 text-[#b45309]" />
-                      )}
-                      <span>
-                        {copiedSelfTag
-                          ? isEn
-                            ? 'Copied ✓'
-                            : 'Copiado ✓'
-                          : isEn
-                            ? 'Copy'
-                            : 'Copiar'}
-                      </span>
-                    </button>
-                  </div>
+                  {incomingFriendRequests.map((req) => {
+                    const isBusy = processingRequestId === req.friendshipId;
+                    return (
+                      <div
+                        key={req.friendshipId}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#10b981]/40 bg-white px-3 py-2 sm:flex-nowrap"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-extrabold text-[#1f2937] sm:text-sm">
+                            {req.fromBakeryName}{' '}
+                            <span className="font-mono-tabular text-[#047857]">
+                              #{req.fromTagCode}
+                            </span>
+                          </p>
+                          <p className="text-[10.5px] font-semibold text-[#4b5563]">
+                            {isEn ? `Level ${req.fromLevel}` : `Nivel ${req.fromLevel}`}
+                            {' · '}
+                            {formatCityBadge(req.fromCityCode)}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={async () => {
+                              setProcessingRequestId(req.friendshipId);
+                              try {
+                                if (onDeclineFriendRequest) {
+                                  await onDeclineFriendRequest(req);
+                                } else {
+                                  await bakeryDirectoryService.declineIncomingFriendRequest(
+                                    req.fromUid,
+                                  );
+                                }
+                              } finally {
+                                setProcessingRequestId(null);
+                              }
+                            }}
+                            className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-xl border border-[#e05b4f]/40 bg-[#fff5f5] px-2.5 py-1 text-xs font-bold text-[#b42c22] hover:bg-[#ffe4e1] disabled:opacity-55"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            <span>{isEn ? 'Decline' : 'Rechazar'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={async () => {
+                              setProcessingRequestId(req.friendshipId);
+                              try {
+                                if (onAcceptFriendRequest) {
+                                  await onAcceptFriendRequest(req);
+                                } else {
+                                  await bakeryDirectoryService.acceptIncomingFriendRequest(
+                                    accountId,
+                                    req,
+                                  );
+                                }
+                              } finally {
+                                setProcessingRequestId(null);
+                              }
+                            }}
+                            className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-xl bg-gradient-to-b from-[#1cc88a] via-[#12a774] to-[#0b845c] px-3 py-1 text-xs font-extrabold text-white shadow-2xs hover:brightness-105 disabled:opacity-55"
+                          >
+                            {isBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Check className="h-3.5 w-3.5" />
+                            )}
+                            <span>{isEn ? 'Accept' : 'Aceptar'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
+              )}
 
-                <form
-                  onSubmit={(ev) => {
-                    ev.preventDefault();
-                    void handleQuickAddByTag();
-                  }}
-                  className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap"
-                >
-                  <div className="relative min-w-[180px] flex-1">
-                    <input
-                      ref={quickTagInputRef}
-                      type="text"
-                      value={quickFriendTagInput}
-                      onChange={(e) => {
-                        setQuickFriendTagInput(e.target.value);
-                        if (quickAddFeedback) setQuickAddFeedback(null);
-                      }}
-                      placeholder={
-                        isEn
-                          ? 'Ex: PanaderíaSol#1234 or #1234'
-                          : 'Ej: PanaderíaSol#1234 o #1234'
-                      }
-                      aria-label={
-                        isEn
-                          ? 'Enter friend bakery tag'
-                          : 'Ingresar tag de panadería amiga'
-                      }
-                      className="min-h-[36px] w-full rounded-xl border border-[#d4a359] bg-white px-3 py-1.5 text-xs font-bold text-[#361c10] placeholder-[#9c704c] focus:border-[#b45309] focus:outline-none"
-                    />
-                    {quickFriendTagInput && (
+              {/* Regalos diarios pendientes de amigos (sincronizados en vivo con Firestore) */}
+              {pendingFriendGifts.length > 0 && (
+                <div className="flex flex-col gap-2 rounded-2xl border-2 border-[#f59e0b]/75 bg-gradient-to-br from-[#fffbeb] via-[#fef3c7] to-[#fde68a]/65 p-3 shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Gift className="h-4 w-4 shrink-0 text-[#b45309]" />
+                      <span className="text-xs font-black uppercase tracking-wide text-[#78350f]">
+                        {isEn
+                          ? `Pending Friend Gifts (${pendingFriendGifts.length})`
+                          : `Regalos de amigos pendientes (${pendingFriendGifts.length})`}
+                      </span>
+                    </div>
+                    {pendingFriendGifts.length > 1 && onClaimFriendGift && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setQuickFriendTagInput('');
-                          setQuickAddFeedback(null);
-                          quickTagInputRef.current?.focus();
+                        disabled={claimingGiftId !== null}
+                        onClick={async () => {
+                          setClaimingGiftId('__all__');
+                          try {
+                            for (const g of pendingFriendGifts) {
+                              await onClaimFriendGift(g);
+                            }
+                            soundEngine.playCash();
+                            showToast(
+                              'success',
+                              isEn ? 'All friend gifts claimed!' : '¡Todos los regalos reclamados!',
+                            );
+                          } finally {
+                            setClaimingGiftId(null);
+                          }
                         }}
-                        className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-[#8c5a32] hover:bg-[#f5e3c8]"
-                        aria-label={isEn ? 'Clear input' : 'Limpiar campo'}
+                        className="inline-flex min-h-[32px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-xl bg-gradient-to-b from-[#1cc88a] to-[#0b845c] px-3 py-1 text-[11px] font-extrabold text-white shadow-2xs hover:brightness-105 disabled:opacity-60"
                       >
-                        <X className="h-3.5 w-3.5" />
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>{isEn ? 'Claim all' : 'Reclamar todos'}</span>
                       </button>
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => void handlePasteFriendTag()}
-                    className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#d4a359] bg-[#fff4de] px-2.5 py-1.5 text-xs font-extrabold text-[#5c2c10] transition-colors hover:bg-[#fde6be]"
-                    title={
-                      isEn
-                        ? 'Paste copied tag from clipboard'
-                        : 'Pegar tag copiado del portapapeles'
-                    }
-                  >
-                    <ClipboardPaste className="h-3.5 w-3.5 text-[#b45309]" />
-                    <span>{isEn ? 'Paste' : 'Pegar'}</span>
-                  </button>
+                  <div className="flex flex-col gap-1.5">
+                    {pendingFriendGifts.map((gift) => {
+                      const isClaimingThis =
+                        claimingGiftId === gift.giftId || claimingGiftId === '__all__';
+                      const rewardSummary =
+                        gift.rewardFlour > 0
+                          ? `+$${gift.rewardCoins} · +${gift.rewardFlour} kg ${isEn ? 'Special Flour' : 'Harina Especial'}`
+                          : `+$${gift.rewardCoins} ${isEn ? 'Coins Box' : 'Caja de Monedas'}`;
 
-                  <button
-                    type="submit"
-                    disabled={isAddingByQuickTag}
-                    className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-gradient-to-b from-[#1cc88a] via-[#12a774] to-[#0b845c] px-3 py-1.5 text-xs font-extrabold text-white shadow-2xs transition-all hover:brightness-105 active:scale-[0.98] disabled:opacity-60"
-                  >
-                    {isAddingByQuickTag ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <UserPlus className="h-3.5 w-3.5" />
-                    )}
-                    <span>{isEn ? 'Add' : 'Agregar'}</span>
-                  </button>
-                </form>
-
-                {quickAddFeedback && (
-                  <div
-                    className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold ${
-                      quickAddFeedback.tone === 'success'
-                        ? 'border-[#10b981]/60 bg-[#ecfdf5] text-[#047857]'
-                        : quickAddFeedback.tone === 'error'
-                          ? 'border-[#f87171]/60 bg-[#fef2f2] text-[#b91c1c]'
-                          : 'border-[#f59e0b]/55 bg-[#fffbeb] text-[#92400e]'
-                    }`}
-                  >
-                    {quickAddFeedback.tone === 'success' && (
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
-                    )}
-                    <span>{quickAddFeedback.text}</span>
+                      return (
+                        <div
+                          key={gift.giftId}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e5b567] bg-white/95 px-3 py-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="truncate text-xs font-extrabold text-[#361c10]">
+                                {gift.senderBakeryName}
+                              </span>
+                              <span className="font-mono-tabular text-[11px] font-black text-[#b45309]">
+                                #{gift.senderTagCode}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 flex items-center gap-1 text-[11px] font-extrabold text-[#047857]">
+                              <Coins className="h-3 w-3 shrink-0 text-[#d97706]" />
+                              <span className="font-mono-tabular">{rewardSummary}</span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isClaimingThis || !onClaimFriendGift}
+                            onClick={async () => {
+                              if (!onClaimFriendGift) return;
+                              setClaimingGiftId(gift.giftId);
+                              try {
+                                await onClaimFriendGift(gift);
+                                soundEngine.playCash();
+                                showToast(
+                                  'success',
+                                  isEn
+                                    ? `Claimed gift from ${gift.senderBakeryName}!`
+                                    : `¡Regalo de ${gift.senderBakeryName} reclamado!`,
+                                  { subtitle: rewardSummary },
+                                );
+                              } finally {
+                                setClaimingGiftId(null);
+                              }
+                            }}
+                            className="inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-b from-[#f59e0b] to-[#d97706] px-3 py-1 text-xs font-extrabold text-white shadow-2xs transition-all hover:brightness-105 disabled:opacity-55"
+                          >
+                            {isClaimingThis ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Gift className="h-3.5 w-3.5" />
+                            )}
+                            <span>{isEn ? 'Claim' : 'Reclamar'}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
 
-              {/* Lista de Mis Amigos guardados */}
+              {/* Lista de Mis Amigos guardados (conectados primero) */}
               <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-xs font-black uppercase tracking-wide text-[#5c2c10]">
+                <div className="flex flex-wrap items-center justify-between gap-1 px-1">
+                  <span className="text-xs font-black tracking-wide text-[#5c2c10]">
                     {isEn
                       ? `My Bakery Friends (${friends.length})`
                       : `Mis Panaderías Amigas (${friends.length})`}
                   </span>
+                  {friends.length > 0 && (
+                    <span className="font-mono-tabular text-[11px] font-bold text-[#047857]">
+                      {onlineFriendsCount}{' '}
+                      {isEn
+                        ? onlineFriendsCount === 1
+                          ? 'online & ready'
+                          : 'online & ready'
+                        : onlineFriendsCount === 1
+                          ? 'conectado · listo'
+                          : 'conectados · listos'}
+                    </span>
+                  )}
                 </div>
 
                 {isLoadingFriends ? (
@@ -2429,7 +2939,7 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                       {isEn ? 'Loading your bakery friends...' : 'Cargando tus panaderías amigas...'}
                     </p>
                   </div>
-                ) : friends.length === 0 ? (
+                ) : sortedFriendsWithMeta.length === 0 ? (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-[#dfb580] bg-[#fffaf0] px-3 py-2.5">
                     <div className="flex items-center gap-2">
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#fef3c7] text-[#b45309]">
@@ -2443,49 +2953,17 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                         </p>
                         <p className="text-[11px] font-medium text-[#7a4b2a]">
                           {isEn
-                            ? 'Paste a tag above or tap "+ Add" on any player below in 1 click.'
-                            : 'Pega un tag arriba o pulsa "+ Agregar" en cualquier jugador de abajo con 1 clic.'}
+                            ? 'Paste a tag above, copy your invitation, or tap "+ Add" below.'
+                            : 'Pega un tag arriba, copia tu invitación o pulsa "+ Agregar" abajo.'}
                         </p>
                       </div>
                     </div>
                   </div>
                 ) : (
-                  friends.map((friend) => {
+                  sortedFriendsWithMeta.map(({ friend, friendProfile, presence }) => {
                     const isRemovingThis = removingUid === friend.friendUid;
                     const isNewlyAdded = recentlyAddedUids.has(friend.friendUid);
-                    const liveProfile = liveProfilesMap[friend.friendUid];
-                    const fallbackRanked = deriveRivalRankedStats(
-                      friend.level,
-                      friend.tagCode.charCodeAt(0) || 2,
-                    );
-                    const friendProfile: BakeryIdentityProfile = liveProfile ?? {
-                      uid: friend.friendUid,
-                      bakeryName: friend.bakeryName,
-                      tagCode: friend.tagCode,
-                      fullTag: friend.fullTag,
-                      bakeryNameLower: friend.bakeryName.toLowerCase(),
-                      fullTagLower: friend.fullTag.toLowerCase(),
-                      normalizedName: friend.bakeryName.toLowerCase(),
-                      normalizedFullTag: friend.fullTag.toLowerCase(),
-                      cityCode: friend.cityCode,
-                      level: friend.level,
-                      visibility: 'public',
-                      rankTier: fallbackRanked.rankTier,
-                      rankDivision: fallbackRanked.rankDivision,
-                      lp: fallbackRanked.lp,
-                      eloRating: fallbackRanked.eloRating,
-                      wins: fallbackRanked.wins,
-                      losses: fallbackRanked.losses,
-                      presenceStatus: 'online',
-                      lastActiveAt: Date.now(),
-                      avatarPreset: deriveDefaultAvatarPreset(friend.fullTag),
-                      updatedAt: friend.addedAt,
-                    };
-                    const presence = resolvePresenceMeta(
-                      friendProfile.presenceStatus,
-                      friendProfile.lastActiveAt,
-                      friend.friendUid,
-                    );
+                    const isReadyOnline = presence.effective === 'online';
 
                     return (
                       <div
@@ -2493,7 +2971,9 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                         className={`flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 shadow-2xs transition-colors sm:flex-nowrap ${
                           isNewlyAdded
                             ? 'border-[#10b981]/65 bg-[#f0fdf7]'
-                            : 'border-[#e5c290] bg-white'
+                            : isReadyOnline
+                              ? 'border-[#10b981]/40 bg-white'
+                              : 'border-[#e5c290] bg-white/90'
                         }`}
                       >
                         <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -2520,21 +3000,21 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                               >
                                 {friend.bakeryName}
                               </button>
-                              <span className="font-mono-tabular inline-flex items-center rounded-md border border-[#f59e0b]/45 bg-[#fef3c7] px-1.5 py-0.2 text-xs font-black text-[#b45309]">
+                              <span className="font-mono-tabular text-xs font-black text-[#b45309]">
                                 #{friend.tagCode}
                               </span>
                               {isNewlyAdded && (
-                                <span className="rounded-md bg-[#d1fae5] px-1.5 py-0.2 text-[10px] font-extrabold text-[#047857]">
-                                  {isEn ? 'Added ✓!' : '¡Agregado ✓!'}
+                                <span className="text-[10.5px] font-extrabold text-[#047857]">
+                                  · {isEn ? 'Added ✓' : '¡Agregado ✓!'}
                                 </span>
                               )}
                             </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-semibold text-[#7a4b2a]">
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-[#7a4b2a]">
                               <span
-                                className={`inline-flex items-center gap-1 font-bold ${presence.textClass}`}
+                                className={`inline-flex items-center gap-1 font-extrabold ${presence.textClass}`}
                               >
                                 <span
-                                  className={`h-1.5 w-1.5 rounded-full ${presence.dotClass}`}
+                                  className={`h-2 w-2 rounded-full ${presence.dotClass}`}
                                 />
                                 {presence.label}
                               </span>
@@ -2546,11 +3026,11 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                                   lang,
                                 )}{' '}
                                 <span className="font-mono-tabular">
-                                  · {friendProfile.eloRating} ELO ({friendProfile.lp} LP)
+                                  · {friendProfile.lp} LP
                                 </span>
                               </span>
-                              <span>·</span>
-                              <span className="inline-flex items-center gap-1">
+                              <span className="hidden sm:inline">·</span>
+                              <span className="hidden items-center gap-1 sm:inline-flex">
                                 <Globe className="h-3 w-3 text-[#b45309]" />
                                 {formatCityBadge(friend.cityCode)}
                               </span>
@@ -2558,7 +3038,93 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="flex flex-wrap shrink-0 items-center gap-1.5">
+                          {/* Botón Enviar regalo diario (1x/día por amigo, sin costo para quien envía) */}
+                          {(() => {
+                            const alreadySentGift = sentGiftUidsToday.has(friend.friendUid);
+                            const isSendingGift = sendingGiftUid === friend.friendUid;
+                            return (
+                              <button
+                                type="button"
+                                disabled={alreadySentGift || isSendingGift}
+                                onClick={async () => {
+                                  setSendingGiftUid(friend.friendUid);
+                                  try {
+                                    const res = await friendGiftsService.sendDailyGiftToFriend({
+                                      accountId,
+                                      senderBakeryName: ownDisplayName,
+                                      senderTagCode: ownTagDigits,
+                                      recipientUid: friend.friendUid,
+                                    });
+                                    setSentGiftUidsToday((prev) => {
+                                      const next = new Set(prev);
+                                      next.add(friend.friendUid);
+                                      return next;
+                                    });
+                                    if (res.alreadySentToday) {
+                                      showToast(
+                                        'info',
+                                        isEn
+                                          ? `You already sent a gift to ${friend.bakeryName} today.`
+                                          : `Ya enviaste regalo a ${friend.bakeryName} hoy.`,
+                                      );
+                                    } else {
+                                      soundEngine.playCash();
+                                      const giftDesc =
+                                        res.rewardFlour > 0
+                                          ? `+$${res.rewardCoins} y +${res.rewardFlour} kg harina`
+                                          : `+$${res.rewardCoins} monedas`;
+                                      showToast(
+                                        'success',
+                                        isEn
+                                          ? `Daily gift sent to ${friend.bakeryName}!`
+                                          : `¡Regalo enviado a ${friend.bakeryName}!`,
+                                        {
+                                          subtitle: isEn
+                                            ? `Free to send · Includes ${giftDesc}`
+                                            : `Sin costo para ti · Incluye ${giftDesc}`,
+                                        },
+                                      );
+                                    }
+                                  } finally {
+                                    setSendingGiftUid(null);
+                                  }
+                                }}
+                                className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-all ${
+                                  alreadySentGift
+                                    ? 'cursor-default border-[#10b981]/50 bg-[#ecfdf5] text-[#047857]'
+                                    : 'cursor-pointer border-[#e5a84b] bg-[#fff5db] text-[#7c2d12] hover:bg-[#fde6b0] active:scale-[0.98]'
+                                }`}
+                                title={
+                                  alreadySentGift
+                                    ? isEn
+                                      ? 'Daily gift already sent today'
+                                      : 'Regalo diario ya enviado hoy'
+                                    : isEn
+                                      ? 'Send a free daily gift (coins or special flour) — costs you nothing'
+                                      : 'Enviar regalo diario gratis (monedas o ingredientes) sin restar tu saldo'
+                                }
+                              >
+                                {isSendingGift ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : alreadySentGift ? (
+                                  <Check className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Gift className="h-3.5 w-3.5 text-[#d97706]" />
+                                )}
+                                <span>
+                                  {alreadySentGift
+                                    ? isEn
+                                      ? 'Sent ✓'
+                                      : 'Enviado ✓'
+                                    : isEn
+                                      ? 'Send Gift'
+                                      : 'Enviar regalo'}
+                                </span>
+                              </button>
+                            );
+                          })()}
+
                           {(onInviteToDuel || onStartChefDuel) && (
                             <button
                               type="button"
@@ -2569,13 +3135,15 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                                   350,
                                 )
                               }
-                              className="flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-2.5 py-1 text-[11px] font-extrabold text-[#361c10] shadow-2xs transition-colors hover:brightness-105"
+                              className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-3.5 py-1.5 text-xs font-extrabold text-[#361c10] shadow-2xs transition-all hover:brightness-105 active:scale-[0.98]"
                               title={
-                                isEn ? 'Invite friend to Competitive Duel' : 'Invitar a duelo'
+                                isEn
+                                  ? `Challenge ${friend.bakeryName} to a Duel Room`
+                                  : `Retar a ${friend.bakeryName} a la Sala de Duelo`
                               }
                             >
                               <Swords className="h-3.5 w-3.5" />
-                              <span>{isEn ? 'Invite to Duel' : 'Invitar a duelo'}</span>
+                              <span>{isEn ? 'Duel' : 'Retar'}</span>
                             </button>
                           )}
 
@@ -2583,15 +3151,15 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
                             type="button"
                             disabled={isRemovingThis}
                             onClick={() => void handleRemoveFriend(friend)}
-                            className="flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#e05b4f]/45 bg-[#fff5f5] px-2 py-1 text-[11px] font-bold text-[#b42c22] transition-colors hover:bg-[#ffe4e1] disabled:opacity-50"
+                            className="inline-flex min-h-[40px] min-w-[40px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#e05b4f]/40 bg-[#fff5f5] px-2 py-1 text-[11px] font-bold text-[#b42c22] transition-colors hover:bg-[#ffe4e1] disabled:opacity-50"
                             title={isEn ? 'Remove from friends' : 'Quitar de mis amigos'}
+                            aria-label={isEn ? 'Remove friend' : 'Quitar amigo'}
                           >
                             {isRemovingThis ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             ) : (
                               <Trash2 className="h-3.5 w-3.5" />
                             )}
-                            <span className="hidden sm:inline">{isEn ? 'Remove' : 'Quitar'}</span>
                           </button>
                         </div>
                       </div>
@@ -2756,6 +3324,87 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
             </div>
           )}
         </div>
+
+        {/* Barra discreta de diagnóstico rápido: estado de Firestore y botón Reiniciar estado / Liberar sala */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#ead0a8] bg-[#fdf5e6] px-3 py-2 text-[11px] sm:px-4">
+          <div className="flex min-w-0 items-center gap-1.5 font-semibold text-[#6b3410]">
+            {firestoreStatus === 'offline' ? (
+              <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#dc2626]" />
+            ) : (
+              <Wifi
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  isCloudAccount && firestoreStatus === 'connected'
+                    ? 'text-[#059669]'
+                    : 'text-[#d97706]'
+                }`}
+              />
+            )}
+            <span className="truncate">
+              {firestoreStatus === 'offline'
+                ? isEn
+                  ? 'Firestore: Offline'
+                  : 'Firestore: Sin conexión'
+                : !isCloudAccount
+                  ? isEn
+                    ? 'Firestore: Local mode (guest)'
+                    : 'Firestore: Modo local (invitado)'
+                  : firestoreStatus === 'checking'
+                    ? isEn
+                      ? 'Firestore: Checking...'
+                      : 'Firestore: Verificando...'
+                    : isEn
+                      ? 'Firestore: Connected'
+                      : 'Firestore: Conectado'}
+            </span>
+            <span aria-hidden="true" className="text-[#c49a6c]">
+              ·
+            </span>
+            <span className="shrink-0 font-bold text-[#7a4b2a]">
+              {matchmakingState?.status === 'searching'
+                ? isEn
+                  ? 'In queue'
+                  : 'En cola'
+                : isEn
+                  ? 'Online'
+                  : 'En línea'}
+            </span>
+          </div>
+
+          {onResetMultiplayerState && (
+            <button
+              type="button"
+              disabled={isResettingMultiplayer}
+              onClick={() => void handleResetStateClick()}
+              className={`inline-flex min-h-[32px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition-colors disabled:opacity-60 ${
+                resetSuccessPulse
+                  ? 'border-[#10b981] bg-[#ecfdf5] text-[#047857]'
+                  : 'border-[#d4a359] bg-white text-[#5c2c10] hover:bg-[#fff0d4]'
+              }`}
+              title={
+                isEn
+                  ? 'Clear any stuck queue ticket, open duel room, and reset status to Online'
+                  : 'Limpia cualquier cola o sala colgada tras recargar y vuelve tu estado a En línea'
+              }
+            >
+              {isResettingMultiplayer ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#b45309]" />
+              ) : resetSuccessPulse ? (
+                <Check className="h-3.5 w-3.5 text-[#059669]" />
+              ) : (
+                <RotateCcw className="h-3.5 w-3.5 text-[#b45309]" />
+              )}
+              <span>
+                {resetSuccessPulse
+                  ? isEn
+                    ? 'State released ✓'
+                    : 'Estado liberado ✓'
+                  : isEn
+                    ? 'Reset state / Release room'
+                    : 'Reiniciar estado / Liberar sala'}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Ventana modal de perfil al hacer clic en cualquier foto/avatar */}
@@ -2770,6 +3419,16 @@ export const BakeryFriendsModal: React.FC<BakeryFriendsModalProps> = ({
           isAlreadyFriend={
             friendUidSet.has(selectedProfileModal.uid) ||
             friendUidSet.has(selectedProfileModal.fullTag.toLowerCase())
+          }
+          ownEquippedOutfit={ownEquippedOutfit}
+          onOpenAppearanceStyle={
+            onOpenAppearanceStyle
+              ? () => {
+                  setSelectedProfileModal(null);
+                  onClose();
+                  onOpenAppearanceStyle();
+                }
+              : undefined
           }
           onSaveOwnAvatar={handleSaveOwnAvatarFromModal}
           onSaveOwnTitle={handleSaveOwnTitleFromModal}

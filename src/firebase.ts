@@ -84,17 +84,77 @@ function isCrazyGamesEnvironment(): boolean {
   }
 }
 
-async function testConnection(): Promise<void> {
-  if (typeof window === 'undefined') return;
-  if (isCrazyGamesEnvironment()) return;
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+export type FirestoreConnectionState = 'checking' | 'connected' | 'offline';
+
+let firestoreConnectionState: FirestoreConnectionState =
+  typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'checking';
+const connectionListeners = new Set<(state: FirestoreConnectionState) => void>();
+
+function setFirestoreConnectionState(next: FirestoreConnectionState): void {
+  if (firestoreConnectionState === next) return;
+  firestoreConnectionState = next;
+  for (const listener of connectionListeners) {
+    try {
+      listener(next);
+    } catch {
+      // Ignore listener errors
     }
   }
+}
+
+export function getFirestoreConnectionState(): FirestoreConnectionState {
+  return firestoreConnectionState;
+}
+
+export function subscribeFirestoreConnectionState(
+  listener: (state: FirestoreConnectionState) => void,
+): () => void {
+  connectionListeners.add(listener);
+  listener(firestoreConnectionState);
+  return () => {
+    connectionListeners.delete(listener);
+  };
+}
+
+export async function testConnection(): Promise<FirestoreConnectionState> {
+  if (typeof window === 'undefined') return 'connected';
+  if (isCrazyGamesEnvironment()) {
+    setFirestoreConnectionState('offline');
+    return 'offline';
+  }
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    setFirestoreConnectionState('offline');
+    return 'offline';
+  }
+  setFirestoreConnectionState('checking');
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    setFirestoreConnectionState('connected');
+    return 'connected';
+  } catch (error) {
+    const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+    // If Firestore responds with permission-denied or not-found, server connectivity IS working
+    if (message.includes('permission') || message.includes('insufficient')) {
+      setFirestoreConnectionState('connected');
+      return 'connected';
+    }
+    if (message.includes('the client is offline') || message.includes('unavailable') || message.includes('network')) {
+      if (message.includes('the client is offline')) {
+        console.error('Please check your Firebase configuration.');
+      }
+      setFirestoreConnectionState('offline');
+      return 'offline';
+    }
+    setFirestoreConnectionState('connected');
+    return 'connected';
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('offline', () => setFirestoreConnectionState('offline'));
+  window.addEventListener('online', () => {
+    void testConnection();
+  });
 }
 
 void testConnection();

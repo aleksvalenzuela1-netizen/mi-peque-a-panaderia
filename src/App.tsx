@@ -32,6 +32,7 @@ import {
   Music,
   Package,
   Pencil,
+  RotateCcw,
   RotateCw,
   Share2,
   SlidersHorizontal,
@@ -44,6 +45,7 @@ import {
   VolumeX,
   Wallet,
   Wifi,
+  WifiOff,
   X,
   Zap,
   ShieldAlert,
@@ -58,7 +60,7 @@ import { voiceEngine } from './audio/voiceEngine';
 import { AdRewardModal } from './components/AdRewardModal';
 import { ArtisanStarIcon, CashierBellIcon } from './components/BakeryIcons';
 import { BakeryAvatar } from './components/BakeryAvatar';
-import { BakeryDesignModal } from './components/BakeryDesignModal';
+import { BakeryDesignModal, BakeryDesignTab } from './components/BakeryDesignModal';
 import { BakeryFriendsModal } from './components/BakeryFriendsModal';
 import { BakeryNamingModal } from './components/BakeryNamingModal';
 import { BottomBarHUD } from './components/BottomBarHUD';
@@ -70,6 +72,12 @@ import { DuelLobbyModal } from './components/DuelLobbyModal';
 import { PlayerProfileModal } from './components/PlayerProfileModal';
 import { RankProgressStrip } from './components/RankBadge';
 import { FloatingMatchmakingBar, MatchmakingUiState } from './components/RankedMatchmakingCard';
+import { RealtimeNotificationsOverlay } from './components/RealtimeNotificationsOverlay';
+import {
+  FirestoreConnectionState,
+  subscribeFirestoreConnectionState,
+  testConnection,
+} from './firebase';
 import {
   EditModePanel,
   EditPanelPosition,
@@ -98,7 +106,13 @@ import { OfflineEarningsModal } from './components/OfflineEarningsModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PerformanceSettingsPanel } from './components/PerformanceSettingsPanel';
 import { PrivacyAboutModal } from './components/PrivacyAboutModal';
+import { PrivacyPolicyPage } from './components/PrivacyPolicyPage';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import {
+  isQuickOnboardingCompleted,
+  markQuickOnboardingCompleted,
+  QuickOnboardingModal,
+} from './components/QuickOnboardingModal';
 import { RewardsModal } from './components/RewardsModal';
 import { SessionMissionsPanel } from './components/SessionMissionsPanel';
 import { ShiftMiniGoalsBar } from './components/ShiftMiniGoalsBar';
@@ -109,11 +123,17 @@ import { StorySceneModal } from './components/StorySceneModal';
 import { StudioV11Modal } from './components/StudioV11Modal';
 import { TitleScreen } from './components/TitleScreen';
 import { TopBarHUD } from './components/TopBarHUD';
+import { VipBoutiqueModal } from './components/VipBoutiqueModal';
 import { FirstPersonOverlay, FirstPersonPerspective } from './components/FirstPersonOverlay';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { WorldCitiesMapModal } from './components/WorldCitiesMapModal';
 import { WorldTravelOverlay, WorldTravelSummary } from './components/WorldTravelOverlay';
 import { CURRENT_GAME_VERSION, LATEST_GAME_CHANGELOG } from './data/changelog';
+import {
+  VIP_CATALOG,
+  VipCategoryId,
+  VipDuelEffectId,
+} from './data/vipCatalog';
 import {
   BakerySkinId,
   BakerUniformStyleId,
@@ -138,12 +158,20 @@ import { AuthUser, authService, getAccountProfileId } from './services/authServi
 import {
   bakeryDirectoryService,
   BakeryIdentityProfile,
+  IncomingFriendRequest,
   loadLocalIdentityProfile,
 } from './services/bakeryDirectoryService';
 import {
   loadLocalDuelReputation,
   saveLocalDuelReputation,
 } from './services/chefDuelScoringService';
+import {
+  ChefOutfitId,
+  FacadePlanterStyleId,
+  FacadeSignStyleId,
+  saveLocalEquippedChefOutfit,
+} from './services/chefStyleService';
+import { DailyFriendGift, friendGiftsService } from './services/friendGiftsService';
 import { cloudSyncService } from './services/cloudSyncService';
 import { DuelHistoryEntry } from './services/duelHistoryService';
 import {
@@ -171,11 +199,19 @@ import {
   PlayerAvatarConfig,
 } from './services/playerProfileService';
 import {
+  BakeryRankTier,
   deriveRivalRankedStats,
   loadLocalRankedStats,
   PlayerRankedStats,
   rankedEloService,
 } from './services/rankedEloService';
+import {
+  createEmptyPremiumInventory,
+  loadLocalPremiumInventory,
+  PremiumInventoryState,
+  vipPaymentService,
+  VipPurchaseResult,
+} from './services/paymentService';
 import {
   BakeryAvatarFrameId,
   DEFAULT_EQUIPPED_FRAME,
@@ -254,7 +290,23 @@ const STATION_TABS: Record<StationId, DockTab> = {
   seating: 'upgrades',
 };
 
-function AppContent() {
+function isPrivacyPolicyRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const path = window.location.pathname.toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  const hash = window.location.hash.toLowerCase();
+  return (
+    path === '/privacy-policy' ||
+    path === '/privacy' ||
+    path === '/privacidad' ||
+    params.get('page') === 'privacy' ||
+    params.get('privacy') === '1' ||
+    hash === '#/privacy' ||
+    hash === '#privacy'
+  );
+}
+
+function AppContent({ onOpenFullPrivacyPage }: { onOpenFullPrivacyPage: () => void }) {
   const { lang, text } = useLanguage();
   const initialBootRef = useRef<{
     user: AuthUser | null;
@@ -319,7 +371,13 @@ function AppContent() {
   );
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
+  const [vipBoutiqueOpen, setVipBoutiqueOpen] = useState(false);
+  const [vipBoutiqueInitialTab, setVipBoutiqueInitialTab] = useState<VipCategoryId>('skins');
+  const [premiumInventory, setPremiumInventory] = useState<PremiumInventoryState>(() =>
+    loadLocalPremiumInventory(initialBootRef.current?.accountId ?? null),
+  );
   const [designOpen, setDesignOpen] = useState(false);
+  const [designInitialTab, setDesignInitialTab] = useState<BakeryDesignTab>('structure');
   const [shopInitialTab, setShopInitialTab] = useState<ShopCategoryTab>('seating');
   const [rewardsOpen, setRewardsOpen] = useState(false);
   const [shareBonusTick, setShareBonusTick] = useState(0);
@@ -593,6 +651,17 @@ function AppContent() {
   const [duelAutoStartFromLobby, setDuelAutoStartFromLobby] = useState(false);
   const [activeDuelRoom, setActiveDuelRoom] = useState<DuelRoomState | null>(null);
   const [incomingDuelInvites, setIncomingDuelInvites] = useState<DuelRoomState[]>([]);
+  const [incomingFriendRequests, setIncomingFriendRequests] = useState<IncomingFriendRequest[]>([]);
+  const [pendingFriendGifts, setPendingFriendGifts] = useState<DailyFriendGift[]>([]);
+  const [firestoreStatus, setFirestoreStatus] = useState<FirestoreConnectionState>('checking');
+  const [isResettingMultiplayerState, setIsResettingMultiplayerState] = useState(false);
+  const [resetMultiplayerNotice, setResetMultiplayerNotice] = useState<string | null>(null);
+  const seenDuelInviteIdsRef = useRef<Set<string>>(new Set());
+  const seenFriendRequestIdsRef = useRef<Set<string>>(new Set());
+  const seenFriendGiftIdsRef = useRef<Set<string>>(new Set());
+  const hasHydratedInvitesRef = useRef(false);
+  const hasHydratedFriendReqsRef = useRef(false);
+  const hasHydratedFriendGiftsRef = useRef(false);
   const [recoverableDuelRoom, setRecoverableDuelRoom] = useState<{
     room: DuelRoomState;
     role: 'host' | 'guest';
@@ -613,6 +682,7 @@ function AppContent() {
     loadLocalEquippedFrame(null),
   );
   const [selfProfileModalOpen, setSelfProfileModalOpen] = useState(false);
+  const [quickOnboardingOpen, setQuickOnboardingOpen] = useState(false);
   const [matchmakingState, setMatchmakingState] = useState<MatchmakingUiState>({
     status: 'idle',
     elapsedSec: 0,
@@ -810,6 +880,36 @@ function AppContent() {
     [user],
   );
 
+  // Suscripción en tiempo real a premiumInventory (Boutique VIP) en Firestore + caché local
+  useEffect(() => {
+    const accountId = getAccountProfileId(user);
+    const localPrem = loadLocalPremiumInventory(accountId);
+    setPremiumInventory(localPrem);
+
+    const syncOwnedVipOutfitsToSim = (inv: PremiumInventoryState) => {
+      const unlockedVipOutfits: ChefOutfitId[] = [];
+      for (const sku of inv.ownedItemIds) {
+        const item = VIP_CATALOG.find((c) => c.skuId === sku);
+        if (item?.chefOutfitId) {
+          unlockedVipOutfits.push(item.chefOutfitId);
+        }
+      }
+      if (unlockedVipOutfits.length > 0) {
+        simRef.current.syncVipUnlockedChefOutfits(unlockedVipOutfits);
+      }
+    };
+    syncOwnedVipOutfitsToSim(localPrem);
+
+    const unsubPremium = vipPaymentService.subscribeToPremiumInventory(accountId, (inv) => {
+      setPremiumInventory(inv ?? createEmptyPremiumInventory());
+      syncOwnedVipOutfitsToSim(inv);
+    });
+
+    return () => {
+      unsubPremium();
+    };
+  }, [user, cloudAuthReadyUid]);
+
   // Sincronización en tiempo real de rango/LP, avatar, título, marco, lista de amigos (bidireccional) e invitaciones de duelo
   useEffect(() => {
     const accountId = getAccountProfileId(user);
@@ -835,16 +935,47 @@ function AppContent() {
       setPlayerRankedStats(stats);
     });
 
-    const unsubFriends = bakeryDirectoryService.subscribeToFriendsRealtime(accountId, (list) => {
-      const nextSet = new Set<string>();
-      for (const f of list) {
-        nextSet.add(f.friendUid);
-        nextSet.add(f.fullTag.toLowerCase());
-      }
-      setKnownFriendUids(nextSet);
-    });
+    hasHydratedInvitesRef.current = false;
+    hasHydratedFriendReqsRef.current = false;
+    seenDuelInviteIdsRef.current.clear();
+    seenFriendRequestIdsRef.current.clear();
+
+    const unsubFriends = bakeryDirectoryService.subscribeToFriendsRealtime(
+      accountId,
+      (list) => {
+        const nextSet = new Set<string>();
+        for (const f of list) {
+          nextSet.add(f.friendUid);
+          nextSet.add(f.fullTag.toLowerCase());
+        }
+        setKnownFriendUids(nextSet);
+      },
+      (requests) => {
+        if (hasHydratedFriendReqsRef.current) {
+          const hasBrandNew = requests.some(
+            (r) => !seenFriendRequestIdsRef.current.has(r.friendshipId),
+          );
+          if (hasBrandNew) {
+            soundEngine.playUiStart();
+          }
+        } else {
+          hasHydratedFriendReqsRef.current = true;
+        }
+        seenFriendRequestIdsRef.current = new Set(requests.map((r) => r.friendshipId));
+        setIncomingFriendRequests(requests);
+      },
+    );
 
     const unsubInvites = multiplayerDuelService.subscribeToIncomingInvites((invites) => {
+      if (hasHydratedInvitesRef.current) {
+        const hasBrandNew = invites.some((inv) => !seenDuelInviteIdsRef.current.has(inv.roomId));
+        if (hasBrandNew) {
+          soundEngine.playUiStart();
+        }
+      } else {
+        hasHydratedInvitesRef.current = true;
+      }
+      seenDuelInviteIdsRef.current = new Set(invites.map((inv) => inv.roomId));
       setIncomingDuelInvites(invites);
     });
 
@@ -853,11 +984,40 @@ function AppContent() {
       unsubInvites();
       handleCancelRankedMatchmaking();
     };
-  }, [user, handleCancelRankedMatchmaking]);
+  }, [user, cloudAuthReadyUid, handleCancelRankedMatchmaking]);
+
+  // Estado real de conectividad con Firestore para el diagnóstico discreto en Liga y Ajustes
+  useEffect(() => {
+    return subscribeFirestoreConnectionState(setFirestoreStatus);
+  }, []);
+
+  // Regalos diarios entrantes de amigos (sincronizados en tiempo real con Firestore)
+  useEffect(() => {
+    const accountId = getAccountProfileId(user);
+    hasHydratedFriendGiftsRef.current = false;
+    seenFriendGiftIdsRef.current.clear();
+
+    const unsubGifts = friendGiftsService.subscribeToIncomingPendingGifts(accountId, (gifts) => {
+      if (hasHydratedFriendGiftsRef.current) {
+        const hasBrandNew = gifts.some((g) => !seenFriendGiftIdsRef.current.has(g.giftId));
+        if (hasBrandNew) {
+          soundEngine.playUiStart();
+        }
+      } else {
+        hasHydratedFriendGiftsRef.current = true;
+      }
+      seenFriendGiftIdsRef.current = new Set(gifts.map((g) => g.giftId));
+      setPendingFriendGifts(gifts);
+    });
+
+    return () => {
+      unsubGifts();
+    };
+  }, [user, cloudAuthReadyUid]);
 
   // Actualización de presencia en Firestore únicamente al cambiar de estado (`online`, `in_lobby`, `in_duel`)
   useEffect(() => {
-    if (!user || user.isGuest) return;
+    if (!user || user.isGuest || !cloudAuthReadyUid) return;
     const nextPresence =
       duelStage === 'duel'
         ? 'in_duel'
@@ -865,21 +1025,28 @@ function AppContent() {
           ? 'in_lobby'
           : 'online';
     void multiplayerDuelService.setPresenceStatus(nextPresence);
-  }, [user, duelStage, activeDuelRoom]);
+  }, [user, cloudAuthReadyUid, duelStage, activeDuelRoom]);
 
-  // Limpieza de presencia al cerrar pestaña/app para evitar jugadores atrapados en `in_duel` o `in_lobby`
+  // Limpieza y recuperación de presencia al ocultar/cerrar o volver a la pestaña (nunca atrapado en `in_duel` o `in_lobby`)
   useEffect(() => {
-    if (!user || user.isGuest) return;
+    if (!user || user.isGuest || !cloudAuthReadyUid) return;
     const handleUnload = () => {
-      void multiplayerDuelService.setPresenceStatus('offline');
+      void multiplayerDuelService.setPresenceStatus('offline', { force: true });
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && duelStage === 'none' && !activeDuelRoom) {
+        void multiplayerDuelService.setPresenceStatus('online', { force: true });
+      }
     };
     window.addEventListener('pagehide', handleUnload);
     window.addEventListener('beforeunload', handleUnload);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('pagehide', handleUnload);
       window.removeEventListener('beforeunload', handleUnload);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [user]);
+  }, [user, cloudAuthReadyUid, duelStage, activeDuelRoom]);
 
   // Detección automática de sala de duelo activa recuperable dentro del margen de reconexión de 20s
   useEffect(() => {
@@ -1201,9 +1368,57 @@ function AppContent() {
     [],
   );
 
+  const handleAcceptIncomingFriendRequest = useCallback(
+    async (req: IncomingFriendRequest) => {
+      const accountId = getAccountProfileId(userRef.current);
+      soundEngine.playUiStart();
+      setIncomingFriendRequests((prev) =>
+        prev.filter((item) => item.friendshipId !== req.friendshipId),
+      );
+      await bakeryDirectoryService.acceptIncomingFriendRequest(accountId, req);
+      setKnownFriendUids((prev) => {
+        const next = new Set(prev);
+        next.add(req.fromUid);
+        next.add(req.fromFullTag.toLowerCase());
+        return next;
+      });
+      triggerActionConfirm(
+        'staff',
+        lang === 'en' ? 'Friend added!' : '¡Amigo agregado!',
+        req.fromFullTag,
+      );
+    },
+    [lang, triggerActionConfirm],
+  );
+
+  const handleDeclineIncomingFriendRequest = useCallback(async (req: IncomingFriendRequest) => {
+    soundEngine.playUiTap();
+    setIncomingFriendRequests((prev) =>
+      prev.filter((item) => item.friendshipId !== req.friendshipId),
+    );
+    await bakeryDirectoryService.declineIncomingFriendRequest(req.fromUid);
+  }, []);
+
+  const handleResetMultiplayerState = useCallback(async () => {
+    const accountId = getAccountProfileId(userRef.current);
+    handleCancelRankedMatchmaking();
+    await matchmakingService.leaveQueue();
+    const result = await multiplayerDuelService.releaseStuckRoomsAndPresence(accountId);
+    setActiveDuelRoom(null);
+    setRecoverableDuelRoom(null);
+    setIncomingDuelInvites([]);
+    setCustomDuelRival(null);
+    setDuelAutoStartFromLobby(false);
+    setDuelStage('none');
+    void testConnection();
+    soundEngine.playUiStart();
+    return result;
+  }, [handleCancelRankedMatchmaking]);
+
   const closeAllOverlays = useCallback(
     (opts?: { preserveEditMode?: boolean; preserveDock?: boolean }) => {
       setShopOpen(false);
+      setVipBoutiqueOpen(false);
       setDesignOpen(false);
       setStudioOpen(false);
       setRewardsOpen(false);
@@ -1219,6 +1434,7 @@ function AppContent() {
       setPrivacyOpen(false);
       setStoryLogOpen(false);
       setGuideOpen(false);
+      setQuickOnboardingOpen(false);
       setSelectedPlacedItemId(null);
       setSelectedPlacedAnchor(null);
       setSelectedEmployeeId(null);
@@ -1652,6 +1868,29 @@ function AppContent() {
   const syncHud = useCallback(() => {
     setSnapshot(simRef.current.getSnapshot());
   }, []);
+
+  // Sincronizar desbloqueo automático de Recetas Exclusivas de Liga en la panadería principal
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const accountId = getAccountProfileId(user);
+    const localSeason = loadLocalSeasonProgress(accountId, playerRankedStats);
+    const newlyUnlocked = simRef.current.syncLeagueRecipeUnlocks(
+      playerRankedStats.rankTier,
+      localSeason.peakRankTier,
+    );
+    if (newlyUnlocked.length > 0) {
+      const firstRecipeName = getProductText(newlyUnlocked[0], lang).name;
+      triggerActionConfirm(
+        'upgrade',
+        lang === 'en' ? 'League Recipe Unlocked!' : '¡Receta Exclusiva de Liga!',
+        newlyUnlocked.length === 1
+          ? firstRecipeName
+          : `${firstRecipeName} (+${newlyUnlocked.length - 1})`,
+      );
+      persistNow();
+      syncHud();
+    }
+  }, [phase, user, playerRankedStats, lang, triggerActionConfirm, persistNow, syncHud]);
 
   const handleUserChange = useCallback(
     (nextUser: AuthUser | null) => {
@@ -2884,6 +3123,15 @@ function AppContent() {
 
   const handleOpenDesign = useCallback(() => {
     closeAllOverlays();
+    setDesignInitialTab('structure');
+    setDesignOpen(true);
+  }, [closeAllOverlays]);
+
+  const handleOpenAppearanceStyle = useCallback(() => {
+    closeAllOverlays();
+    setSelfProfileModalOpen(false);
+    setFriendsModalOpen(false);
+    setDesignInitialTab('appearance');
     setDesignOpen(true);
   }, [closeAllOverlays]);
 
@@ -3220,6 +3468,86 @@ function AppContent() {
       syncHud();
     },
     [persistNow, syncHud],
+  );
+
+  const handleSelectChefOutfit = useCallback(
+    (outfitId: ChefOutfitId) => {
+      const accountId = getAccountProfileId(userRef.current);
+      const seasonPeak = loadLocalSeasonProgress(accountId, playerRankedStats).peakRankTier;
+      const ok = simRef.current.selectOrBuyChefOutfit(
+        outfitId,
+        playerRankedStats.rankTier,
+        seasonPeak,
+      );
+      if (ok) {
+        soundEngine.playUpgrade();
+        saveLocalEquippedChefOutfit(accountId, outfitId);
+        void bakeryDirectoryService.updateEquippedOutfit(accountId, outfitId);
+        persistNow();
+      }
+      syncHud();
+    },
+    [persistNow, playerRankedStats, syncHud],
+  );
+
+  const handleSelectFacadeSignStyle = useCallback(
+    (styleId: FacadeSignStyleId) => {
+      const accountId = getAccountProfileId(userRef.current);
+      const seasonPeak = loadLocalSeasonProgress(accountId, playerRankedStats).peakRankTier;
+      const ok = simRef.current.selectOrBuyFacadeSignStyle(
+        styleId,
+        playerRankedStats.rankTier,
+        seasonPeak,
+      );
+      if (ok) {
+        soundEngine.playUpgrade();
+        persistNow();
+      }
+      syncHud();
+    },
+    [persistNow, playerRankedStats, syncHud],
+  );
+
+  const handleSelectFacadePlanterStyle = useCallback(
+    (styleId: FacadePlanterStyleId) => {
+      const accountId = getAccountProfileId(userRef.current);
+      const seasonPeak = loadLocalSeasonProgress(accountId, playerRankedStats).peakRankTier;
+      const ok = simRef.current.selectOrBuyFacadePlanterStyle(
+        styleId,
+        playerRankedStats.rankTier,
+        seasonPeak,
+      );
+      if (ok) {
+        soundEngine.playUpgrade();
+        persistNow();
+      }
+      syncHud();
+    },
+    [persistNow, playerRankedStats, syncHud],
+  );
+
+  const handleClaimFriendGift = useCallback(
+    async (gift: DailyFriendGift) => {
+      const accountId = getAccountProfileId(userRef.current);
+      await friendGiftsService.claimFriendGift(accountId, gift);
+      simRef.current.claimFriendGiftReward(
+        gift.rewardCoins,
+        gift.rewardFlour,
+        gift.senderBakeryName,
+      );
+      setPendingFriendGifts((prev) => prev.filter((g) => g.giftId !== gift.giftId));
+      soundEngine.playCash();
+      triggerActionConfirm(
+        'upgrade',
+        lang === 'en' ? 'Friend Gift Claimed!' : '¡Regalo de amigo reclamado!',
+        gift.rewardFlour > 0
+          ? `+$${gift.rewardCoins} · +${gift.rewardFlour} kg · ${gift.senderBakeryName}`
+          : `+$${gift.rewardCoins} · ${gift.senderBakeryName}`,
+      );
+      persistNow();
+      syncHud();
+    },
+    [lang, persistNow, syncHud, triggerActionConfirm],
   );
 
   const handleCleanBakery = useCallback(
@@ -4410,6 +4738,7 @@ function AppContent() {
     phase !== 'playing' ||
     Boolean(activeLoader) ||
     shopOpen ||
+    vipBoutiqueOpen ||
     designOpen ||
     missionsOpen ||
     statsOpen ||
@@ -4431,7 +4760,185 @@ function AppContent() {
     Boolean(travelSummary) ||
     Boolean(arrivalTravel) ||
     Boolean(activeEndOfDaySummary) ||
+    Boolean(activeDuelRoom) ||
+    quickOnboardingOpen ||
     duelStage !== 'none';
+
+  const openVipBoutique = useCallback(
+    (tab: VipCategoryId = 'skins') => {
+      closeAllOverlays();
+      setVipBoutiqueInitialTab(tab);
+      setVipBoutiqueOpen(true);
+    },
+    [closeAllOverlays],
+  );
+
+  const handleEquipVipOutfit = useCallback(
+    (outfitId: ChefOutfitId) => {
+      const ok = simRef.current.unlockAndEquipVipChefOutfit(outfitId);
+      if (ok) {
+        soundEngine.playLevelUp();
+        persistNow({ flushCloud: true, forceWrite: true });
+        syncHud();
+      }
+    },
+    [persistNow, syncHud],
+  );
+
+  const handleToggleVipDuelEffect = useCallback(
+    async (effectId: VipDuelEffectId) => {
+      const accountId = getAccountProfileId(userRef.current);
+      const nextInv = await vipPaymentService.setEquippedDuelEffect(accountId, effectId);
+      setPremiumInventory(nextInv);
+      soundEngine.playUiTap();
+    },
+    [],
+  );
+
+  const handlePlaceVipDecor = useCallback(
+    (shopItemId: ShopItemId) => {
+      const snap = simRef.current.getSnapshot();
+      const hasAnyOwned =
+        snap.ownedShopItems.some((id) => getBaseMovableId(id) === shopItemId) ||
+        Object.keys(snap.placedObjects).some((id) => getBaseMovableId(id as MovableObjectId) === shopItemId) ||
+        (snap.storedShopItems ?? []).some((id) => getBaseMovableId(id) === shopItemId);
+
+      if (!hasAnyOwned) {
+        const vipCfg = VIP_CATALOG.find((c) => c.shopItemId === shopItemId);
+        simRef.current.grantVipShopItem(shopItemId, vipCfg?.shopGrantCount ?? 1);
+        persistNow({ flushCloud: true, forceWrite: true });
+        syncHud();
+      }
+
+      setVipBoutiqueOpen(false);
+      if (phase === 'title') {
+        handlePlayFromTitle();
+        return;
+      }
+      openShopOnTab('storage');
+    },
+    [phase, handlePlayFromTitle, openShopOnTab, persistNow, syncHud],
+  );
+
+  const handleVipPurchaseSuccess = useCallback(
+    (result: VipPurchaseResult) => {
+      if (result.inventory) {
+        setPremiumInventory(result.inventory);
+      }
+      const item = result.item;
+      if (!item) return;
+
+      soundEngine.playLevelUp();
+      juiceRef.current?.triggerCelebration('victory');
+
+      if (item.chefOutfitId) {
+        simRef.current.unlockAndEquipVipChefOutfit(item.chefOutfitId);
+      }
+      if (item.shopItemId) {
+        simRef.current.grantVipShopItem(item.shopItemId, item.shopGrantCount ?? 1);
+      }
+      if (item.avatarFrameId) {
+        void handleSaveOwnFrame(item.avatarFrameId);
+      }
+      if (item.duelEffectId) {
+        const accountId = getAccountProfileId(userRef.current);
+        void vipPaymentService
+          .setEquippedDuelEffect(accountId, item.duelEffectId)
+          .then((nextInv) => setPremiumInventory(nextInv));
+      }
+
+      persistNow({ flushCloud: true, forceWrite: true });
+      syncHud();
+    },
+    [handleSaveOwnFrame, persistNow, syncHud],
+  );
+
+  const handleClaimVipPassTier = useCallback(
+    async (tier: BakeryRankTier) => {
+      const accountId = getAccountProfileId(userRef.current);
+      const res = await vipPaymentService.claimVipSeasonPassTier(accountId, tier);
+      if (res.inventory) {
+        setPremiumInventory(res.inventory);
+      }
+      if (!res.claimed) return;
+
+      if (res.rewardCoins > 0) {
+        simRef.current.claimEndOfDayAdBonus(res.rewardCoins);
+      }
+      if (res.bonusTicketCount > 0) {
+        simRef.current.creditReferralTickets(res.bonusTicketCount);
+      }
+      soundEngine.playLevelUp();
+      triggerActionConfirm(
+        'upgrade',
+        lang === 'en' ? 'Golden Pass VIP Reward!' : '¡Recompensa Pase Dorado VIP!',
+        `+$${res.rewardCoins.toLocaleString()} · 🎟️ +${res.bonusTicketCount}`,
+      );
+      persistNow({ flushCloud: true, forceWrite: true });
+      syncHud();
+    },
+    [lang, persistNow, syncHud, triggerActionConfirm],
+  );
+
+  const handleCloseQuickOnboarding = useCallback(() => {
+    const accountId = getAccountProfileId(userRef.current);
+    markQuickOnboardingCompleted(accountId);
+    setQuickOnboardingOpen(false);
+  }, []);
+
+  // Guía interactiva rápida de 3 pasos para jugadores nuevos (detectada por perfil / localStorage)
+  useEffect(() => {
+    if (phase !== 'playing' || Boolean(activeLoader)) return;
+    if (
+      quickOnboardingOpen ||
+      Boolean(activeDuelRoom) ||
+      duelStage !== 'none' ||
+      friendsModalOpen ||
+      shopOpen ||
+      designOpen ||
+      Boolean(activeStoryScene) ||
+      Boolean(offlineReport) ||
+      Boolean(activeEndOfDaySummary) ||
+      privacyOpen
+    ) {
+      return;
+    }
+
+    const accountId = getAccountProfileId(user);
+    if (isQuickOnboardingCompleted(accountId)) return;
+
+    const isReturningVeteran =
+      snapshot.level >= 3 ||
+      snapshot.dayNumber >= 3 ||
+      playerRankedStats.wins + playerRankedStats.losses > 0;
+    if (isReturningVeteran) {
+      markQuickOnboardingCompleted(accountId);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setQuickOnboardingOpen(true);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [
+    phase,
+    activeLoader,
+    quickOnboardingOpen,
+    activeDuelRoom,
+    duelStage,
+    friendsModalOpen,
+    shopOpen,
+    designOpen,
+    activeStoryScene,
+    offlineReport,
+    activeEndOfDaySummary,
+    privacyOpen,
+    user,
+    snapshot.level,
+    snapshot.dayNumber,
+    playerRankedStats.wins,
+    playerRankedStats.losses,
+  ]);
 
   // Micro-guía automática de los primeros ~60s en partida nueva (Día 1)
   const guidedFirst60Eligible =
@@ -4806,6 +5313,8 @@ function AppContent() {
           onUserChange={handleUserChange}
           onPlay={handlePlayFromTitle}
           onNewGame={handleNewGameFromTitle}
+          onOpenVipBoutique={() => openVipBoutique('skins')}
+          onOpenFullPrivacyPage={onOpenFullPrivacyPage}
         />
       )}
 
@@ -4892,6 +5401,8 @@ function AppContent() {
               closeAllOverlays();
               setFriendsModalOpen(true);
             }}
+            onOpenVipBoutique={() => openVipBoutique('skins')}
+            pendingFriendGiftsCount={pendingFriendGifts.length}
             onOpenWorldMap={handleOpenWorldMap}
             onTravelToCity={handleTravelToCity}
             onOpenGuide={() => {
@@ -5014,6 +5525,7 @@ function AppContent() {
             onWatchAd={handleOpenAd}
             onOpenCoinShop={() => openShopOnTab('machines')}
             onOpenDesign={handleOpenDesign}
+            onOpenLeague={() => setFriendsModalOpen(true)}
             onBuyExpansion={handleBuyExpansion}
             onCleanBakery={() => handleCleanBakery()}
             onPullOvenBatch={handlePullOvenBatch}
@@ -6424,12 +6936,24 @@ function AppContent() {
           {designOpen && (
             <BakeryDesignModal
               snapshot={snapshot}
+              initialTab={designInitialTab}
+              rankTier={playerRankedStats.rankTier}
+              peakRankTier={
+                loadLocalSeasonProgress(getAccountProfileId(user), playerRankedStats).peakRankTier
+              }
               onBuyExpansion={handleBuyExpansion}
               onBuyPatio={handleBuyPatio}
               onBuyParking={handleBuyParking}
               onSelectWallColor={handleSelectWallColor}
               onSelectFloorStyle={handleSelectFloorStyle}
               onSelectAwningStyle={handleSelectAwningStyle}
+              onSelectChefOutfit={handleSelectChefOutfit}
+              onSelectFacadeSignStyle={handleSelectFacadeSignStyle}
+              onSelectFacadePlanterStyle={handleSelectFacadePlanterStyle}
+              onEditBakeryName={() => {
+                setDesignOpen(false);
+                setRenameOpen(true);
+              }}
               onSaveLayoutPreset={handleSaveLayoutPreset}
               onApplyLayoutPreset={handleApplyLayoutPreset}
               onOpenMoveMode={() => {
@@ -6438,6 +6962,7 @@ function AppContent() {
                   handleToggleEditMode();
                 }
               }}
+              onOpenVipBoutique={() => openVipBoutique('skins')}
               onClose={() => setDesignOpen(false)}
             />
           )}
@@ -7038,6 +7563,8 @@ function AppContent() {
                 })
               }
               autoStartFromLobby={duelAutoStartFromLobby}
+              vipEmotesUnlocked={premiumInventory.ownedItemIds.includes('vip_emotes_royal_pack')}
+              vipDuelEffectId={premiumInventory.equippedDuelEffectId}
               onWin={(score) => {
                 setDuelAutoStartFromLobby(false);
                 handleStartPostWinDialogue(score);
@@ -7058,6 +7585,21 @@ function AppContent() {
                 setFriendsModalOpen(true);
                 persistNow();
                 syncHud();
+              }}
+              onFindNewRival={() => {
+                if (!customDuelRival) {
+                  simRef.current.completeLevelDuelLoss();
+                }
+                setDuelAutoStartFromLobby(false);
+                setCustomDuelRival(null);
+                setDuelStage('none');
+                setPostDuelContext(null);
+                setFriendsModalOpen(true);
+                persistNow();
+                syncHud();
+                window.setTimeout(() => {
+                  handleStartRankedMatchmaking();
+                }, 120);
               }}
               onReturnToLobby={() => {
                 setDuelAutoStartFromLobby(false);
@@ -7183,6 +7725,10 @@ function AppContent() {
               ownAvatar={ownAvatar}
               ownEquippedTitle={ownEquippedTitle}
               ownEquippedFrame={ownEquippedFrame}
+              ownEquippedOutfit={snapshot.chefOutfitId}
+              onOpenAppearanceStyle={handleOpenAppearanceStyle}
+              pendingFriendGifts={pendingFriendGifts}
+              onClaimFriendGift={handleClaimFriendGift}
               onOwnAvatarUpdated={handleSaveOwnAvatar}
               onOwnTitleUpdated={handleSaveOwnTitle}
               onOwnFrameUpdated={handleSaveOwnFrame}
@@ -7205,6 +7751,37 @@ function AppContent() {
                   syncHud();
                 }
               }}
+              onClaimWeekendCupReward={(rewardCoins, blueprintItems, unlockedFrameId) => {
+                if (rewardCoins > 0) {
+                  simRef.current.claimEndOfDayAdBonus(rewardCoins);
+                }
+                let grantedBlueprints = 0;
+                for (const itemId of blueprintItems) {
+                  const res = simRef.current.grantEventBlueprintItem(itemId);
+                  if (res.granted) grantedBlueprints += 1;
+                }
+                const detailParts: string[] = [];
+                if (rewardCoins > 0) detailParts.push(`+$${rewardCoins.toLocaleString()}`);
+                if (grantedBlueprints > 0) {
+                  detailParts.push(
+                    lang === 'en'
+                      ? `${grantedBlueprints} blueprint${grantedBlueprints > 1 ? 's' : ''} in warehouse`
+                      : `${grantedBlueprints} plano${grantedBlueprints > 1 ? 's' : ''} en Almacén`,
+                  );
+                }
+                if (unlockedFrameId) {
+                  detailParts.push(
+                    lang === 'en' ? 'Golden Cup Emblem' : 'Marco Copa Dorada',
+                  );
+                }
+                triggerActionConfirm(
+                  'upgrade',
+                  lang === 'en' ? 'Golden Oven Cup Reward!' : '¡Recompensa Copa Dorada!',
+                  detailParts.join(' · '),
+                );
+                persistNow();
+                syncHud();
+              }}
               onClose={() => setFriendsModalOpen(false)}
               onOpenEditIdentity={() => {
                 setFriendsModalOpen(false);
@@ -7223,6 +7800,16 @@ function AppContent() {
               matchmakingState={matchmakingState}
               onStartRankedMatchmaking={handleStartRankedMatchmaking}
               onCancelRankedMatchmaking={handleCancelRankedMatchmaking}
+              incomingFriendRequests={incomingFriendRequests}
+              onAcceptFriendRequest={handleAcceptIncomingFriendRequest}
+              onDeclineFriendRequest={handleDeclineIncomingFriendRequest}
+              firestoreStatus={firestoreStatus}
+              isCloudAccount={Boolean(user && !user.isGuest && cloudAuthReadyUid)}
+              onResetMultiplayerState={handleResetMultiplayerState}
+              vipSeasonPassActive={premiumInventory.seasonPassActive}
+              claimedVipPassTiers={premiumInventory.claimedVipPassTiers}
+              onClaimVipPassTier={handleClaimVipPassTier}
+              onOpenVipBoutique={() => openVipBoutique('season_pass')}
             />
           )}
 
@@ -7235,6 +7822,8 @@ function AppContent() {
               ownAvatar={ownAvatar}
               ownEquippedTitle={ownEquippedTitle}
               ownEquippedFrame={ownEquippedFrame}
+              ownEquippedOutfit={snapshot.chefOutfitId}
+              graphicsQuality={graphicsSettings.quality}
               onOwnAvatarUpdated={handleSaveOwnAvatar}
               onOwnTitleUpdated={handleSaveOwnTitle}
               onOwnFrameUpdated={handleSaveOwnFrame}
@@ -7246,7 +7835,10 @@ function AppContent() {
                 })
               }
               onLaunchDuel={handleLaunchDuelFromLobby}
-              onCancel={() => setActiveDuelRoom(null)}
+              onCancel={() => {
+                setActiveDuelRoom(null);
+                void multiplayerDuelService.setPresenceStatus('online');
+              }}
             />
           )}
 
@@ -7320,41 +7912,21 @@ function AppContent() {
             </div>
           )}
 
-          {/* Banner flotante no invasivo para invitaciones de duelo entrantes en tiempo real */}
-          {incomingDuelInvites.length > 0 && !activeDuelRoom && duelStage === 'none' && (
-            <div className={`pointer-events-auto fixed left-1/2 z-40 w-[calc(100vw-1.5rem)] max-w-[420px] -translate-x-1/2 rounded-2xl border-2 border-[#f2b857] bg-gradient-to-r from-[#3c180a]/96 via-[#53220f]/96 to-[#3c180a]/96 px-3.5 py-2.5 text-[#fff8ea] shadow-[0_14px_34px_rgba(0,0,0,0.55)] backdrop-blur-xs ${!friendsModalOpen && matchmakingState.status === 'searching' ? 'top-32' : 'top-16'}`}>
-              <div className="flex items-center justify-between gap-2.5">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#ffd54f]/70 bg-[#f59e0b]/25 text-[#ffd54f]">
-                    <Swords className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <span className="block text-[9.5px] font-black uppercase tracking-wider text-[#ffd54f]">
-                      {lang === 'en' ? 'Incoming Ranked Duel Invite' : 'Invitación a Duelo Competitivo'}
-                    </span>
-                    <span className="block truncate text-xs font-extrabold text-[#fff8ea]">
-                      {incomingDuelInvites[0].hostFullTag}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleDeclineIncomingInvite(incomingDuelInvites[0])}
-                    className="cursor-pointer rounded-lg border border-[#f4ba54]/40 bg-[#fff8ea]/10 px-2 py-1 text-[11px] font-bold text-[#f7dec0] hover:bg-[#fff8ea]/20"
-                  >
-                    {lang === 'en' ? 'Decline' : 'Rechazar'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleAcceptIncomingInvite(incomingDuelInvites[0])}
-                    className="cursor-pointer rounded-lg bg-gradient-to-b from-[#ffd95a] via-[#f8b024] to-[#e98c15] px-2.5 py-1 text-[11px] font-black text-[#2a1106] shadow-2xs hover:brightness-105"
-                  >
-                    {lang === 'en' ? 'Accept' : 'Aceptar'}
-                  </button>
-                </div>
-              </div>
-            </div>
+          {/* Notificaciones flotantes en tiempo real: invitaciones a duelo y solicitudes de amistad */}
+          {!activeDuelRoom && duelStage === 'none' && (
+            <RealtimeNotificationsOverlay
+              lang={lang}
+              incomingDuelInvites={incomingDuelInvites}
+              incomingFriendRequests={incomingFriendRequests}
+              offsetForTopBar={
+                (!friendsModalOpen && matchmakingState.status === 'searching') ||
+                Boolean(recoverableDuelRoom)
+              }
+              onAcceptDuelInvite={handleAcceptIncomingInvite}
+              onDeclineDuelInvite={handleDeclineIncomingInvite}
+              onAcceptFriendRequest={handleAcceptIncomingFriendRequest}
+              onDeclineFriendRequest={handleDeclineIncomingFriendRequest}
+            />
           )}
 
           {activeStoryScene && (
@@ -7409,11 +7981,42 @@ function AppContent() {
           }}
           isSelf
           accountId={getAccountProfileId(user)}
+          ownEquippedOutfit={snapshot.chefOutfitId}
+          onOpenAppearanceStyle={handleOpenAppearanceStyle}
+          onOpenPrivacyPolicy={() => setPrivacyOpen(true)}
           onSaveOwnAvatar={handleSaveOwnAvatar}
           onSaveOwnTitle={handleSaveOwnTitle}
           onSaveOwnFrame={handleSaveOwnFrame}
           onRematchRival={handleRematchFromHistory}
           onClose={() => setSelfProfileModalOpen(false)}
+        />
+      )}
+
+      {vipBoutiqueOpen && (
+        <VipBoutiqueModal
+          accountId={getAccountProfileId(user)}
+          bakeryName={snapshot.bakeryName.trim() || text.title.gameName}
+          avatarUrl={ownAvatar.avatarUrl || undefined}
+          avatarPreset={ownAvatar.avatarPreset}
+          equippedChefOutfitId={snapshot.chefOutfitId}
+          equippedAvatarFrameId={ownEquippedFrame}
+          rankTier={playerRankedStats.rankTier}
+          peakRankTier={
+            loadLocalSeasonProgress(getAccountProfileId(user), playerRankedStats).peakRankTier
+          }
+          premiumInventory={premiumInventory}
+          initialTab={vipBoutiqueInitialTab}
+          onPurchaseSuccess={handleVipPurchaseSuccess}
+          onEquipChefOutfit={handleEquipVipOutfit}
+          onEquipAvatarFrame={(frameId) => {
+            void handleSaveOwnFrame(frameId);
+          }}
+          onToggleDuelEffect={(fxId) => {
+            void handleToggleVipDuelEffect(fxId);
+          }}
+          onPlaceVipDecor={handlePlaceVipDecor}
+          onClaimVipPassTier={handleClaimVipPassTier}
+          onClose={() => setVipBoutiqueOpen(false)}
         />
       )}
 
@@ -7761,6 +8364,115 @@ function AppContent() {
                     </div>
                   </div>
 
+                  {/* Diagnóstico discreto de conexión Firestore y recuperación rápida de sala */}
+                  <div className="rounded-xl border border-[#e3be8a] bg-[#fffaf1] p-2.5 sm:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {(() => {
+                          const isCloudSignedIn = Boolean(user && !user.isGuest && cloudAuthReadyUid);
+                          const isOnlineCloud = isCloudSignedIn && firestoreStatus === 'connected';
+                          const isOffline = firestoreStatus === 'offline';
+                          const statusLabel = isOnlineCloud
+                            ? lang === 'en'
+                              ? 'Firestore Connected'
+                              : 'Firestore conectado'
+                            : isOffline
+                              ? lang === 'en'
+                                ? 'Offline'
+                                : 'Sin conexión'
+                              : !isCloudSignedIn
+                                ? lang === 'en'
+                                  ? 'Local mode'
+                                  : 'Modo local'
+                                : lang === 'en'
+                                  ? 'Checking…'
+                                  : 'Verificando…';
+                          const presenceText =
+                            duelStage === 'duel'
+                              ? lang === 'en'
+                                ? 'In duel'
+                                : 'En duelo'
+                              : activeDuelRoom
+                                ? lang === 'en'
+                                  ? 'In lobby'
+                                  : 'En sala'
+                                : matchmakingState.status === 'searching'
+                                  ? lang === 'en'
+                                    ? 'In queue'
+                                    : 'En cola'
+                                  : lang === 'en'
+                                    ? 'Online'
+                                    : 'En línea';
+                          return (
+                            <>
+                              <span
+                                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
+                                  isOnlineCloud
+                                    ? 'border-[#16a34a]/40 bg-[#dcfce7] text-[#15803d]'
+                                    : isOffline
+                                      ? 'border-[#dc2626]/35 bg-[#fee2e2] text-[#b91c1c]'
+                                      : 'border-[#d97706]/35 bg-[#fef3c7] text-[#b45309]'
+                                }`}
+                              >
+                                {isOffline ? (
+                                  <WifiOff className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Wifi className="h-3.5 w-3.5" />
+                                )}
+                              </span>
+                              <div className="min-w-0">
+                                <span className="block truncate text-[11px] font-black text-[#361c10]">
+                                  {statusLabel} ·{' '}
+                                  <span className="font-bold text-[#7a4b2a]">{presenceText}</span>
+                                </span>
+                                <span className="block truncate text-[10px] text-[#7a4b2a]">
+                                  {resetMultiplayerNotice ||
+                                    (lang === 'en'
+                                      ? 'Release stuck rooms or queue after reloading.'
+                                      : 'Libera salas o colas atascadas tras recargar.')}
+                                </span>
+                              </div>
+                            </>
+                          );
+                        })()}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isResettingMultiplayerState}
+                        onClick={async () => {
+                          if (isResettingMultiplayerState) return;
+                          setIsResettingMultiplayerState(true);
+                          setResetMultiplayerNotice(null);
+                          try {
+                            const res = await handleResetMultiplayerState();
+                            setResetMultiplayerNotice(
+                              lang === 'en'
+                                ? res.clearedRoomsCount > 0
+                                  ? `Reset done (${res.clearedRoomsCount} room(s) released).`
+                                  : 'State & presence reset.'
+                                : res.clearedRoomsCount > 0
+                                  ? `Estado reiniciado (${res.clearedRoomsCount} sala(s) liberada(s)).`
+                                  : 'Estado y presencia reiniciados.',
+                            );
+                          } finally {
+                            setIsResettingMultiplayerState(false);
+                          }
+                        }}
+                        className="inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d69a49] bg-gradient-to-b from-[#fff4dd] to-[#fae1b6] px-2.5 py-1 text-[11px] font-black text-[#4d2712] shadow-2xs transition hover:brightness-105 active:scale-[0.98] disabled:cursor-wait disabled:opacity-60"
+                      >
+                        <RotateCcw
+                          className={`h-3.5 w-3.5 shrink-0 ${isResettingMultiplayerState ? 'animate-spin' : ''}`}
+                        />
+                        <span>
+                          {lang === 'en'
+                            ? 'Reset state / Release room'
+                            : 'Reiniciar estado / Liberar sala'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
                   <div className="sm:col-span-2">
                     <HudBackupSettingsBlock
                       hudScale={hudScale}
@@ -8011,8 +8723,24 @@ function AppContent() {
         onFulfillExportOrder={handleFulfillExportOrder}
       />
 
-      {/* Modal de Política de Privacidad e Información accesible desde Ajustes */}
-      <PrivacyAboutModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
+      {/* Modal de Política de Privacidad e Información accesible desde Ajustes y Perfil */}
+      <PrivacyAboutModal
+        open={privacyOpen}
+        onClose={() => setPrivacyOpen(false)}
+        onOpenFullPage={onOpenFullPrivacyPage}
+      />
+
+      {/* Guía interactiva rápida de 3 pasos para jugadores nuevos */}
+      <QuickOnboardingModal
+        open={quickOnboardingOpen}
+        bakeryFullTag={snapshot.bakeryFullTag}
+        onClose={handleCloseQuickOnboarding}
+        onOpenLeague={() => {
+          handleCloseQuickOnboarding();
+          closeAllOverlays();
+          setFriendsModalOpen(true);
+        }}
+      />
 
       {/* Indicador discreto de modo offline (PWA) */}
       <OfflineIndicator />
@@ -8021,9 +8749,58 @@ function AppContent() {
 }
 
 export default function App() {
+  const [showPrivacyPage, setShowPrivacyPage] = useState<boolean>(() => isPrivacyPolicyRoute());
+
+  useEffect(() => {
+    const onPopState = () => setShowPrivacyPage(isPrivacyPolicyRoute());
+    window.addEventListener('popstate', onPopState);
+    window.addEventListener('hashchange', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('hashchange', onPopState);
+    };
+  }, []);
+
+  const handleOpenFullPrivacyPage = useCallback(() => {
+    try {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('page', 'privacy');
+      window.history.pushState({}, '', nextUrl.toString());
+    } catch {
+      // Fallback silencioso en entornos con historial restringido
+    }
+    setShowPrivacyPage(true);
+  }, []);
+
+  const handleCloseFullPrivacyPage = useCallback(() => {
+    try {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.delete('page');
+      nextUrl.searchParams.delete('privacy');
+      if (
+        nextUrl.pathname === '/privacy-policy' ||
+        nextUrl.pathname === '/privacy' ||
+        nextUrl.pathname === '/privacidad'
+      ) {
+        nextUrl.pathname = '/';
+      }
+      if (nextUrl.hash === '#/privacy' || nextUrl.hash === '#privacy') {
+        nextUrl.hash = '';
+      }
+      window.history.pushState({}, '', nextUrl.toString());
+    } catch {
+      // Fallback silencioso
+    }
+    setShowPrivacyPage(false);
+  }, []);
+
   return (
     <LanguageProvider>
-      <AppContent />
+      {showPrivacyPage ? (
+        <PrivacyPolicyPage onBackToGame={handleCloseFullPrivacyPage} />
+      ) : (
+        <AppContent onOpenFullPrivacyPage={handleOpenFullPrivacyPage} />
+      )}
     </LanguageProvider>
   );
 }

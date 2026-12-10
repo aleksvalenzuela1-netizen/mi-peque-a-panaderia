@@ -137,6 +137,9 @@ import {
   getSeasonalThemeForDay,
   isProductInSeason,
   PricingTier,
+  LEAGUE_PRODUCT_IDS,
+  LeagueProductId,
+  LeagueRecipeRankTier,
   ProductId,
   ProductMarginWasteSnapshot,
   PRODUCTS_CATALOG,
@@ -226,6 +229,22 @@ import {
   VipRewardChestPayload,
 } from '../data/expansionV11';
 import { leaderboardService } from '../services/leaderboardService';
+import {
+  CHEF_OUTFITS_CATALOG,
+  ChefOutfitId,
+  DEFAULT_CHEF_OUTFIT,
+  DEFAULT_FACADE_PLANTER_STYLE,
+  DEFAULT_FACADE_SIGN_STYLE,
+  FACADE_PLANTER_STYLES_CATALOG,
+  FACADE_SIGN_STYLES_CATALOG,
+  FacadePlanterStyleId,
+  FacadeSignStyleId,
+  isValidChefOutfitId,
+  isValidFacadePlanterStyleId,
+  isValidFacadeSignStyleId,
+  meetsStyleUnlockRequirement,
+} from '../services/chefStyleService';
+import { BakeryRankTier } from '../services/rankedEloService';
 
 const MAX_CUSTOMERS = 12;
 const MAX_REGISTER_QUEUE = 6;
@@ -275,6 +294,12 @@ export class BakerySimulation {
   unlockedFloorStyles: Set<FloorStyleId> = new Set(['classic_checker']);
   awningStyleId: AwningStyleId = 'classic_boulangerie';
   unlockedAwningStyles: Set<AwningStyleId> = new Set(['classic_boulangerie']);
+  chefOutfitId: ChefOutfitId = DEFAULT_CHEF_OUTFIT;
+  unlockedChefOutfits: Set<ChefOutfitId> = new Set([DEFAULT_CHEF_OUTFIT]);
+  facadeSignStyleId: FacadeSignStyleId = DEFAULT_FACADE_SIGN_STYLE;
+  unlockedFacadeSignStyles: Set<FacadeSignStyleId> = new Set([DEFAULT_FACADE_SIGN_STYLE]);
+  facadePlanterStyleId: FacadePlanterStyleId = DEFAULT_FACADE_PLANTER_STYLE;
+  unlockedFacadePlanterStyles: Set<FacadePlanterStyleId> = new Set([DEFAULT_FACADE_PLANTER_STYLE]);
   shiftMiniGoals: ShiftMiniGoal[] = [];
   cleanliness = 100;
   unlockedFloorZones: Set<BakeryFloorZoneId> = new Set();
@@ -5329,6 +5354,11 @@ export class BakerySimulation {
     const cfg = SHOP_ITEMS_CATALOG.find((it) => it.id === baseId);
     if (!cfg) return null;
 
+    if (cfg.vipOnly) {
+      this.setNotice(`"${cfg.name}" es exclusivo de la Boutique VIP.`);
+      return null;
+    }
+
     if (this.level < cfg.requiredLevel) {
       this.setNotice(`Requiere Nivel ${cfg.requiredLevel} para comprar ${cfg.name}`);
       return null;
@@ -5398,6 +5428,134 @@ export class BakerySimulation {
     this.sanitizeStorageConsistency();
     this.setNotice(`¡${cfg.name} guardado en almacén!`);
     return { outcome: 'stored', instanceId: nextInstanceId };
+  }
+
+  /**
+   * Entrega artículos exclusivos adquiridos en la Boutique VIP (sin cobrar monedas normales).
+   * Coloca la primera pieza automáticamente si hay espacio libre y guarda las adicionales en el Almacén.
+   */
+  grantVipShopItem(
+    baseItemId: ShopItemId,
+    count = 1,
+  ): { grantedCount: number; placedInstanceId: ShopItemId | null; storedCount: number } {
+    const baseId = getBaseMovableId(baseItemId) as ShopItemId;
+    const cfg = SHOP_ITEMS_CATALOG.find((it) => it.id === baseId);
+    if (!cfg) return { grantedCount: 0, placedInstanceId: null, storedCount: 0 };
+
+    const safeCount = Math.max(1, Math.min(12, Math.floor(count)));
+    const allInstances = getShopItemAllInstanceIds(baseId);
+    let grantedCount = 0;
+    let placedInstanceId: ShopItemId | null = null;
+    let storedCount = 0;
+
+    for (let i = 0; i < safeCount; i++) {
+      const nextInstanceId = allInstances.find(
+        (cand) =>
+          !this.ownedShopItems.has(cand) &&
+          !this.placedObjects.has(cand) &&
+          !this.storedShopItems.includes(cand),
+      );
+      if (!nextInstanceId) break;
+
+      this.ownedShopItems.add(nextInstanceId);
+      grantedCount += 1;
+
+      if (!placedInstanceId) {
+        const availableTf = this.findAvailablePlacementForObject(nextInstanceId);
+        if (availableTf && this.setMovableObjectPlacement(nextInstanceId, availableTf)) {
+          placedInstanceId = nextInstanceId;
+          continue;
+        }
+      }
+      if (!this.storedShopItems.includes(nextInstanceId)) {
+        this.storedShopItems.push(nextInstanceId);
+      }
+      storedCount += 1;
+    }
+
+    if (grantedCount > 0) {
+      this.syncLevelUnlocks();
+      this.sanitizeStorageConsistency();
+      this.setNotice(
+        placedInstanceId
+          ? `¡${cfg.name} VIP instalado${storedCount > 0 ? ` (+${storedCount} en almacén)` : ''}!`
+          : `¡${cfg.name} VIP guardado en tu almacén (${storedCount})!`,
+      );
+    }
+
+    return { grantedCount, placedInstanceId, storedCount };
+  }
+
+  /**
+   * Entrega gratuita de un plano de pared o mueble premium obtenido en eventos (p. ej. Copa del Horno Dorado).
+   * Guarda el objeto directamente en el Almacén listo para construir/colocar, o compensa en monedas si ya alcanzó su límite.
+   */
+  grantEventBlueprintItem(
+    baseItemId: ShopItemId,
+    fallbackCoins = 350,
+  ): { granted: boolean; instanceId: ShopItemId | null; compensatedCoins: number } {
+    const baseId = getBaseMovableId(baseItemId) as ShopItemId;
+    const allInstances = getShopItemAllInstanceIds(baseId);
+    const nextInstanceId = allInstances.find(
+      (cand) =>
+        !this.ownedShopItems.has(cand) &&
+        !this.placedObjects.has(cand) &&
+        !this.storedShopItems.includes(cand),
+    );
+    if (!nextInstanceId) {
+      this.money += fallbackCoins;
+      return { granted: false, instanceId: null, compensatedCoins: fallbackCoins };
+    }
+    this.ownedShopItems.add(nextInstanceId);
+    if (!this.storedShopItems.includes(nextInstanceId)) {
+      this.storedShopItems.push(nextInstanceId);
+    }
+    this.sanitizeStorageConsistency();
+    return { granted: true, instanceId: nextInstanceId, compensatedCoins: 0 };
+  }
+
+  /**
+   * Sincroniza y desbloquea las Recetas Exclusivas de Liga conforme el jugador asciende en Clasificatoria.
+   * Devuelve la lista de recetas recién desbloqueadas para mostrar notificación al jugador.
+   */
+  syncLeagueRecipeUnlocks(
+    currentTier: LeagueRecipeRankTier,
+    peakTier?: LeagueRecipeRankTier,
+  ): LeagueProductId[] {
+    const tierOrder: LeagueRecipeRankTier[] = [
+      'masa_madre',
+      'hornero',
+      'panadero_artesanal',
+      'maestro_pastelero',
+      'gran_maestro',
+    ];
+    const highestIdx = Math.max(
+      tierOrder.indexOf(currentTier),
+      peakTier ? tierOrder.indexOf(peakTier) : 0,
+    );
+    const newlyUnlocked: LeagueProductId[] = [];
+    const maxStock = this.getMaxStockPerProduct();
+
+    for (const pid of LEAGUE_PRODUCT_IDS) {
+      const cfg = PRODUCTS_CATALOG[pid];
+      const pState = this.products[pid];
+      if (!cfg || !pState || !cfg.requiredRankTier) continue;
+      const reqIdx = tierOrder.indexOf(cfg.requiredRankTier);
+      if (highestIdx >= reqIdx && !pState.unlocked) {
+        pState.unlocked = true;
+        pState.researched = true;
+        pState.stock = clampStockValue(Math.max(pState.stock, cfg.batchSize), maxStock);
+        newlyUnlocked.push(pid);
+      }
+    }
+
+    if (newlyUnlocked.length > 0) {
+      const latestCfg = PRODUCTS_CATALOG[newlyUnlocked[newlyUnlocked.length - 1]];
+      this.setNotice(
+        `¡Receta de Liga desbloqueada: ${latestCfg.name} ($${latestCfg.fairPrice.toFixed(2)} · +${latestCfg.bonusXpPerSale ?? 6} XP)!`,
+      );
+    }
+    return newlyUnlocked;
   }
 
   /**
@@ -5783,6 +5941,155 @@ export class BakerySimulation {
     this.awningStyleId = styleId;
     this.setNotice(`¡Toldo y letrero "${cfg.nameEs}" desbloqueado!`);
     return true;
+  }
+
+  selectOrBuyChefOutfit(
+    outfitId: ChefOutfitId,
+    rankTier: BakeryRankTier = 'masa_madre',
+    peakRankTier?: BakeryRankTier,
+  ): boolean {
+    const cfg = CHEF_OUTFITS_CATALOG.find((o) => o.id === outfitId);
+    if (!cfg) return false;
+    if (this.unlockedChefOutfits.has(outfitId)) {
+      this.chefOutfitId = outfitId;
+      this.setNotice(`Atuendo "${cfg.nameEs}" equipado en tu Chef 3D.`);
+      return true;
+    }
+    if (cfg.vipExclusive) {
+      this.setNotice(`"${cfg.nameEs}" es exclusivo de la Boutique VIP.`);
+      return false;
+    }
+    if (
+      !meetsStyleUnlockRequirement({
+        level: this.level,
+        requiredLevel: cfg.requiredLevel,
+        rankTier,
+        peakRankTier,
+        requiredRankTier: cfg.requiredRankTier,
+      })
+    ) {
+      this.setNotice(`Desbloquea primero: ${cfg.unlockHintEs}.`);
+      return false;
+    }
+    if (cfg.costMoney > 0 && this.money < cfg.costMoney) {
+      this.setNotice(`Requiere $${cfg.costMoney} para el atuendo "${cfg.nameEs}".`);
+      return false;
+    }
+    if (cfg.costMoney > 0) {
+      this.money -= cfg.costMoney;
+    }
+    this.unlockedChefOutfits.add(outfitId);
+    this.chefOutfitId = outfitId;
+    this.setNotice(`¡Atuendo "${cfg.nameEs}" desbloqueado y equipado!`);
+    return true;
+  }
+
+  syncVipUnlockedChefOutfits(outfitIds: ChefOutfitId[]): void {
+    for (const id of outfitIds) {
+      if (isValidChefOutfitId(id)) {
+        this.unlockedChefOutfits.add(id);
+      }
+    }
+  }
+
+  unlockAndEquipVipChefOutfit(outfitId: ChefOutfitId): boolean {
+    const cfg = CHEF_OUTFITS_CATALOG.find((o) => o.id === outfitId);
+    if (!cfg) return false;
+    this.unlockedChefOutfits.add(outfitId);
+    this.chefOutfitId = outfitId;
+    this.setNotice(`¡Skin VIP "${cfg.nameEs}" equipada en tu Chef 3D!`);
+    return true;
+  }
+
+  selectOrBuyFacadeSignStyle(
+    styleId: FacadeSignStyleId,
+    rankTier: BakeryRankTier = 'masa_madre',
+    peakRankTier?: BakeryRankTier,
+  ): boolean {
+    const cfg = FACADE_SIGN_STYLES_CATALOG.find((s) => s.id === styleId);
+    if (!cfg) return false;
+    if (this.unlockedFacadeSignStyles.has(styleId)) {
+      this.facadeSignStyleId = styleId;
+      this.setNotice(`Letrero luminoso "${cfg.nameEs}" aplicado a tu fachada.`);
+      return true;
+    }
+    if (
+      !meetsStyleUnlockRequirement({
+        level: this.level,
+        requiredLevel: cfg.requiredLevel,
+        rankTier,
+        peakRankTier,
+        requiredRankTier: cfg.requiredRankTier,
+      })
+    ) {
+      this.setNotice(`Requiere Nivel ${cfg.requiredLevel} o subir de liga para "${cfg.nameEs}".`);
+      return false;
+    }
+    if (cfg.costMoney > 0 && this.money < cfg.costMoney) {
+      this.setNotice(`Requiere $${cfg.costMoney} para el letrero "${cfg.nameEs}".`);
+      return false;
+    }
+    if (cfg.costMoney > 0) {
+      this.money -= cfg.costMoney;
+    }
+    this.unlockedFacadeSignStyles.add(styleId);
+    this.facadeSignStyleId = styleId;
+    this.setNotice(`¡Letrero luminoso "${cfg.nameEs}" instalado!`);
+    return true;
+  }
+
+  selectOrBuyFacadePlanterStyle(
+    styleId: FacadePlanterStyleId,
+    rankTier: BakeryRankTier = 'masa_madre',
+    peakRankTier?: BakeryRankTier,
+  ): boolean {
+    const cfg = FACADE_PLANTER_STYLES_CATALOG.find((p) => p.id === styleId);
+    if (!cfg) return false;
+    if (this.unlockedFacadePlanterStyles.has(styleId)) {
+      this.facadePlanterStyleId = styleId;
+      this.setNotice(`Macetas de entrada "${cfg.nameEs}" aplicadas.`);
+      return true;
+    }
+    if (
+      !meetsStyleUnlockRequirement({
+        level: this.level,
+        requiredLevel: cfg.requiredLevel,
+        rankTier,
+        peakRankTier,
+        requiredRankTier: cfg.requiredRankTier,
+      })
+    ) {
+      this.setNotice(`Requiere Nivel ${cfg.requiredLevel} o subir de liga para "${cfg.nameEs}".`);
+      return false;
+    }
+    if (cfg.costMoney > 0 && this.money < cfg.costMoney) {
+      this.setNotice(`Requiere $${cfg.costMoney} para "${cfg.nameEs}".`);
+      return false;
+    }
+    if (cfg.costMoney > 0) {
+      this.money -= cfg.costMoney;
+    }
+    this.unlockedFacadePlanterStyles.add(styleId);
+    this.facadePlanterStyleId = styleId;
+    this.setNotice(`¡Decoración exterior "${cfg.nameEs}" instalada!`);
+    return true;
+  }
+
+  claimFriendGiftReward(coins: number, flourKgBonus: number, senderBakeryName: string): void {
+    const safeCoins = Math.max(0, Math.min(2000, Math.floor(coins)));
+    const safeFlour = Math.max(0, Math.min(30, Math.floor(flourKgBonus)));
+    if (safeCoins > 0) {
+      this.money += safeCoins;
+      this.economy.totalRevenue += safeCoins;
+    }
+    if (safeFlour > 0) {
+      this.flourKg = Math.min(this.maxFlourKg + safeFlour, this.flourKg + safeFlour);
+    }
+    const rewardText =
+      safeFlour > 0
+        ? `+$${safeCoins} y +${safeFlour} kg de harina especial`
+        : `+$${safeCoins}`;
+    this.setNotice(`Regalo de ${senderBakeryName} reclamado: ${rewardText}.`);
   }
 
   getDirtyTableIds(): MovableObjectId[] {
@@ -7565,11 +7872,20 @@ export class BakerySimulation {
       this.careerCustomersServed + 1,
       this.economy.customersServed,
     );
+    const primaryProductCfg = PRODUCTS_CATALOG[c.desiredProduct];
+    const leagueRecipeExtraXp = primaryProductCfg?.bonusXpPerSale ?? 0;
+    const leagueRecipeExtraRating = primaryProductCfg?.bonusRatingPerSale ?? 0;
     const totalSaleXp = Math.max(
       1,
-      Math.round((4 + salonExtraXp + personalityExtraXp) * flashMult.xpMult),
+      Math.round((4 + salonExtraXp + personalityExtraXp + leagueRecipeExtraXp) * flashMult.xpMult),
     );
     this.addXp(totalSaleXp);
+    if (leagueRecipeExtraRating > 0) {
+      this.bakeryRating = Math.min(
+        5.0,
+        Math.round((this.bakeryRating + leagueRecipeExtraRating) * 100) / 100,
+      );
+    }
 
     if (regularNeighbor) {
       const loyaltyGain = (waitRatio < 0.48 ? 22 : 14) + (c.regularCustomOrder ? 6 : 0);
@@ -7618,6 +7934,7 @@ export class BakerySimulation {
     // Reseña rápida y reputación viva según espera, frescura, personalidad y limpieza
     const shouldEmitReview =
       Boolean(personalityReviewReason) ||
+      leagueRecipeExtraRating > 0 ||
       usedPerfectFreshX3 ||
       usedGoldenLoaf ||
       comboTriggered ||
@@ -7627,19 +7944,19 @@ export class BakerySimulation {
     if (shouldEmitReview) {
       let sentiment: CustomerReviewSentiment = 'good';
       let reason: CustomerReviewReason = 'tasty';
-      let ratingDelta = 0.02;
+      let ratingDelta = 0.02 + leagueRecipeExtraRating;
       if (personalityReviewReason && this.cleanliness >= 42) {
         sentiment = 'great';
         reason = personalityReviewReason;
-        ratingDelta = personalityReviewReason === 'birthday' ? 0.04 : 0.03;
+        ratingDelta = (personalityReviewReason === 'birthday' ? 0.04 : 0.03) + leagueRecipeExtraRating;
       } else if (this.cleanliness < 42) {
         sentiment = 'ok';
         reason = 'messy';
         ratingDelta = -0.01;
-      } else if (usedPerfectFreshX3 || usedGoldenLoaf || comboTriggered) {
+      } else if (usedPerfectFreshX3 || usedGoldenLoaf || comboTriggered || leagueRecipeExtraRating > 0) {
         sentiment = 'great';
         reason = 'fast_fresh';
-        ratingDelta = 0.04;
+        ratingDelta = 0.04 + leagueRecipeExtraRating;
       } else if (this.cleanliness >= 82 && waitRatio < 0.5) {
         sentiment = 'great';
         reason = 'spotless';
@@ -10769,6 +11086,12 @@ export class BakerySimulation {
       unlockedFloorStyles: Array.from(this.unlockedFloorStyles),
       awningStyleId: this.awningStyleId,
       unlockedAwningStyles: Array.from(this.unlockedAwningStyles),
+      chefOutfitId: this.chefOutfitId,
+      unlockedChefOutfits: Array.from(this.unlockedChefOutfits),
+      facadeSignStyleId: this.facadeSignStyleId,
+      unlockedFacadeSignStyles: Array.from(this.unlockedFacadeSignStyles),
+      facadePlanterStyleId: this.facadePlanterStyleId,
+      unlockedFacadePlanterStyles: Array.from(this.unlockedFacadePlanterStyles),
       shiftMiniGoals: this.shiftMiniGoals.map((g) => ({ ...g })),
       cleanliness: Math.round(Math.max(0, Math.min(100, this.cleanliness))),
       upgrades: { ...this.upgrades },
@@ -10938,6 +11261,33 @@ export class BakerySimulation {
     if (data.awningStyleId) this.awningStyleId = data.awningStyleId;
     if (Array.isArray(data.unlockedAwningStyles)) {
       this.unlockedAwningStyles = new Set(['classic_boulangerie', ...data.unlockedAwningStyles]);
+    }
+    if (isValidChefOutfitId(data.chefOutfitId)) {
+      this.chefOutfitId = data.chefOutfitId;
+    }
+    if (Array.isArray(data.unlockedChefOutfits)) {
+      this.unlockedChefOutfits = new Set([
+        DEFAULT_CHEF_OUTFIT,
+        ...data.unlockedChefOutfits.filter(isValidChefOutfitId),
+      ]);
+    }
+    if (isValidFacadeSignStyleId(data.facadeSignStyleId)) {
+      this.facadeSignStyleId = data.facadeSignStyleId;
+    }
+    if (Array.isArray(data.unlockedFacadeSignStyles)) {
+      this.unlockedFacadeSignStyles = new Set([
+        DEFAULT_FACADE_SIGN_STYLE,
+        ...data.unlockedFacadeSignStyles.filter(isValidFacadeSignStyleId),
+      ]);
+    }
+    if (isValidFacadePlanterStyleId(data.facadePlanterStyleId)) {
+      this.facadePlanterStyleId = data.facadePlanterStyleId;
+    }
+    if (Array.isArray(data.unlockedFacadePlanterStyles)) {
+      this.unlockedFacadePlanterStyles = new Set([
+        DEFAULT_FACADE_PLANTER_STYLE,
+        ...data.unlockedFacadePlanterStyles.filter(isValidFacadePlanterStyleId),
+      ]);
     }
     if (Array.isArray(data.shiftMiniGoals) && data.shiftMiniGoals.length > 0) {
       this.shiftMiniGoals = data.shiftMiniGoals.slice(0, 2).map((g) => ({ ...g }));
@@ -11456,6 +11806,12 @@ export class BakerySimulation {
       unlockedFloorStyles: Array.from(this.unlockedFloorStyles),
       awningStyleId: this.awningStyleId,
       unlockedAwningStyles: Array.from(this.unlockedAwningStyles),
+      chefOutfitId: this.chefOutfitId,
+      unlockedChefOutfits: Array.from(this.unlockedChefOutfits),
+      facadeSignStyleId: this.facadeSignStyleId,
+      unlockedFacadeSignStyles: Array.from(this.unlockedFacadeSignStyles),
+      facadePlanterStyleId: this.facadePlanterStyleId,
+      unlockedFacadePlanterStyles: Array.from(this.unlockedFacadePlanterStyles),
       shiftMiniGoals: this.shiftMiniGoals.map((g) => ({ ...g })),
       expressCustomerCount: this.customers.filter(
         (c) =>

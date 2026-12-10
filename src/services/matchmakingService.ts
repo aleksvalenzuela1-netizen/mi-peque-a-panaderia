@@ -812,6 +812,7 @@ export const matchmakingService = {
         disposed = true;
         cleanupLocal();
         await matchmakingService.leaveQueue();
+        void multiplayerDuelService.setPresenceStatus('online');
       },
     };
   },

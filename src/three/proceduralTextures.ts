@@ -864,6 +864,7 @@ export interface GlowingSignPaletteSpec {
   signBgBottomHex: string;
   signBorderHex: string;
   signSubtitleHex: string;
+  signTextHex?: string;
 }
 
 /** Pinta el toldo rayado tejido de lona artesanal sobre un canvas existente según el estilo visual de la sucursal */
@@ -994,7 +995,7 @@ export function paintGlowingSignCanvas(
   ctx.strokeStyle = bgBottom;
   ctx.lineWidth = 6;
   ctx.strokeText(title, w / 2, 56, w - 56);
-  ctx.fillStyle = '#fff8dc';
+  ctx.fillStyle = palette?.signTextHex ?? '#fff8dc';
   ctx.fillText(title, w / 2, 56, w - 56);
 
   ctx.shadowBlur = 5;
